@@ -753,6 +753,30 @@ of which it keeps only a hash, as of the sessions. A hub's users act on the robo
 refused, even with `--anonymous-role viewer`, and removing a token, or lowering its role, closes
 its hubs' connections. A hub's buttons run their commands on a robot only with an administrator's
 token of it.
+**Company accounts.** Users can also sign in with a directory, **LDAP** or **Active Directory**,
+and with an **OpenID Connect** identity provider (single sign-on: Microsoft Entra ID, Okta,
+Keycloak, Google, ADFS, Auth0, Authentik…). Their groups give their role, at each sign-in. They are
+set up in `~/.local/share/tassello/auth/providers.json`, and the server is then restarted:
+
+```json
+{"providers": [
+  {"id": "corp", "type": "ldap", "flavor": "ad", "label": "Corporate account",
+   "url": "ldaps://dc1.corp.example", "baseDn": "DC=corp,DC=example",
+   "bindDn": "CN=svc-tassello,OU=Service,DC=corp,DC=example", "bindPasswordFile": "/etc/tassello/ldap",
+   "roles": {"admin": ["CN=Robot Admins,OU=Groups,DC=corp,DC=example"],
+             "operator": ["CN=Robot Operators,OU=Groups,DC=corp,DC=example"]},
+   "defaultRole": "viewer"},
+  {"id": "sso", "type": "oidc", "label": "Microsoft",
+   "issuer": "https://login.microsoftonline.com/<tenant id>/v2.0",
+   "clientId": "<application id>", "clientSecretEnv": "TASSELLO_SSO_SECRET",
+   "redirectUri": "https://robot.example/api/auth/oidc/sso/callback",
+   "groupsClaim": "roles", "roles": {"admin": ["Robot.Admin"], "operator": ["Robot.Operator"]}}
+]}
+```
+
+`tassello users check corp ada` tries a directory's sign-in and shows the groups it finds. Every
+option, and how to set up each provider: [docs/sign-in.md](docs/sign-in.md#company-accounts).
+Local users stay: keep a local administrator, to sign in when the directory cannot be reached.
 
 How it is protected:
 
@@ -777,6 +801,12 @@ How it is protected:
   or the `X-Forwarded-Host` a reverse proxy sets), changes need a header another site's page
   cannot send, and the page cannot be put in another site's frame (`frame-ancestors 'none'`)
   but those of `--frame-ancestors`, e.g. another Tassello's Web Page widget.
+- **Directories and identity providers**: LDAP only over TLS (`ldaps://` or StartTLS; the server
+  warns otherwise), the user found by a filter whose input is escaped, an empty password never
+  sent (it would be an anonymous bind). OpenID Connect with the authorization code flow and
+  PKCE, a state bound to the browser by a cookie, and an ID token whose signature, issuer,
+  audience, time and nonce are checked (asymmetric algorithms only, never `none`). Their sessions
+  end after `sessionHours` (12), so that one disabled in the directory is out within it.
 - **HTTPS**: over HTTP, passwords and sessions cross the network readable by whoever is on it.
   Serve HTTPS with `--tls-cert` and `--tls-key` (a certificate for the robot's name, e.g. from
   your organization's CA, or `mkcert`), or put Tassello behind a reverse proxy that does (it

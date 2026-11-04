@@ -3,7 +3,7 @@
 // change of role, loads the page again.
 
 import type { AuthStatus, AuthUser, NewToken, Role, TokenInfo, UserInfo } from '../shared/auth.ts';
-import { roleAtLeast } from '../shared/auth.ts';
+import { LOCAL_PROVIDER, roleAtLeast } from '../shared/auth.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 
 let status: AuthStatus | null = null;
@@ -37,6 +37,16 @@ export async function loadAuth(): Promise<AuthStatus> {
 // Who signed in: an administrator if sign-in is off
 export function currentUser(): AuthUser | null {
   return status?.user ?? null;
+}
+
+// Signed in with Tassello's own users: a password to change here
+export function hasLocalPassword(): boolean {
+  return currentUser()?.provider === LOCAL_PROVIDER;
+}
+
+// The label of the provider a user signs in with
+export function providerLabel(id: string): string {
+  return status?.providers.find((p) => p.id === id)?.label ?? id;
 }
 
 export function signInEnabled(): boolean {
@@ -83,8 +93,8 @@ export function signInUrl(): string {
 }
 
 export const auth = {
-  login: (username: string, password: string) =>
-    request<AuthStatus>('POST', '/api/auth/login', { username, password }).then(restart),
+  login: (username: string, password: string, provider?: string) =>
+    request<AuthStatus>('POST', '/api/auth/login', { username, password, provider }).then(restart),
   logout: () => request<void>('POST', '/api/auth/logout').finally(restart),
   changePassword: (current: string, password: string) =>
     request<void>('POST', '/api/auth/password', { current, password }),

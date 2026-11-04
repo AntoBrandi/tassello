@@ -124,6 +124,11 @@ noted here.
   failed sign-ins slowed down by username and address; sign-ins and changes of users logged.
 - Users managed in the page (account menu, *Users…*) or on the robot: `tassello users list`,
   `add`, `passwd`, `role`, `disable`, `enable`, `remove`. Users change their own password.
+- Company accounts: sign-in with **LDAP** and **Active Directory** (nested groups too), and with
+  **OpenID Connect** identity providers (Entra ID, Okta, Keycloak, Google, ADFS…), set up in
+  `providers.json` next to the users. Groups give the roles, at each sign-in; such users appear
+  in *Users…* at their first sign-in, and can be disabled or removed there.
+  `tassello users check <provider> <username>` tries a directory's settings.
 - HTTPS: `--tls-cert` and `--tls-key`.
 - Other sites' pages can no longer reach the robot through a visitor's browser: WebSockets open
   from the dashboard's own pages only (before: terminals, networks and deleting rosbags only),

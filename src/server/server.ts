@@ -45,6 +45,7 @@ import { SystemMonitor } from './system.ts';
 import { SystemdServices } from './systemd.ts';
 import { Terminals } from './terminals.ts';
 import { TokenStore } from './tokens.ts';
+import { loadProviders } from './providers.ts';
 import { UserStore } from './users.ts';
 import {
   defaultAuthDirectory,
@@ -156,6 +157,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
   const system = new SystemMonitor(logger);
   const behaviorTreeFiles = new BehaviorTreeFiles(uploadsDir, logger);
   const authDir = options.authDir ?? defaultAuthDirectory();
+  const providers = options.auth ? await loadProviders(authDir) : [];
   const auth = new Auth({
     enabled: options.auth,
     users: new UserStore(path.join(authDir, 'users.json')),
@@ -168,6 +170,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
     logger,
     tokens: new TokenStore(path.join(authDir, 'tokens.json')),
     hub: isHub,
+    providers,
   });
   await auth.init();
   // The password hashes: never in a page, whatever reads files for one
@@ -176,6 +179,9 @@ export async function startServer(options: ServerOptions): Promise<void> {
     logger.info(`Users in ${authDir}`);
     if (options.anonymousRole === 'viewer') {
       logger.warn('--anonymous-role viewer: anyone who opens the page watches the robot without signing in');
+    }
+    for (const provider of providers) {
+      logger.info(`Signing in with ${provider.label} too: ${provider.type === 'ldap' ? provider.url : provider.issuer} (${provider.id})`);
     }
   } else {
     logger.warn('Sign-in is turned off (--no-auth): anyone who opens the page can do anything');

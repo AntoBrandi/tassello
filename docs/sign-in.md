@@ -130,18 +130,140 @@ files but not the password hashes, which could be cracked offline into an admin 
 ├── sessions.json                  0600: SHA-256 of the session tokens, who, when, from where
 ├── tokens.json                    0600: SHA-256 of the access tokens given hubs, their roles
 ├── robots.json                    0600, a hub's: its robots, their addresses and tokens
-└── initial-admin-password         0600: admin's first password, until it is changed
+├── initial-admin-password         0600: admin's first password, until it is changed
+└── providers.json                 0600 (yours to make): directories, identity providers
 ```
 
 Back up `users.json` with the robot's configuration. Deleting `sessions.json` signs everybody
 out. Deleting `users.json` makes a new `admin` at the next start.
 
-### Adding identity providers
+## Company accounts
 
-LDAP, Active Directory and OIDC/SAML come next. `AuthUser.provider` (`'local'` today, `'none'`
-with `--no-auth`, `'hub'` for a hub's users) says where an account comes from. A provider only has to produce an
-`AuthUser`, with a role mapped from its groups; sessions, roles, the WebSocket checks and the page
-stay as they are.
+Besides the robot's own users, people can sign in with a **directory** (LDAP, Active Directory),
+on the same form, choosing it under *Account*, or with an **identity provider** (OpenID Connect),
+on its own page through a *Continue with…* button. Each is set up in `providers.json`, next to
+`users.json`; the server reads it at start, and refuses to start if it is wrong, saying where.
+
+**Roles come from groups**, at each sign-in: the highest role one of the user's groups is listed
+under in `roles`, else `defaultRole`, else the sign-in is refused (*in no group allowed on this
+robot*). Groups compare without case, and DNs without spaces around their commas.
+
+**Such users are kept with the others**, from their first sign-in, without a password: they show
+in *Users…* with where they come from, and can be disabled (they cannot sign in until enabled,
+whatever the directory says) or removed. Their role and password cannot be changed here. Their
+sessions end `sessionHours` after the sign-in (12), so that someone disabled in the directory is
+out within it. A provider's username that is already a local user's, or another provider's, is
+refused: nobody named `admin` in the directory becomes the robot's `admin`.
+
+**Keep a local administrator.** The robot refuses to disable or remove the last local one: when
+the directory cannot be reached, someone can still sign in.
+
+| File | What it holds |
+|---|---|
+| `src/server/providers.ts` | `providers.json`: reading and checking it, roles from groups |
+| `src/server/ldap.ts` | LDAP and Active Directory sign-in, with [ldapts](https://github.com/ldapts/ldapts) |
+| `src/server/oidc.ts` | OpenID Connect: discovery, PKCE, ID token checks (no dependency) |
+
+### LDAP and Active Directory
+
+```json
+{"providers": [
+  {"id": "corp", "type": "ldap", "flavor": "ad", "label": "Corporate account",
+   "url": "ldaps://dc1.corp.example",
+   "baseDn": "DC=corp,DC=example",
+   "bindDn": "CN=svc-tassello,OU=Service Accounts,DC=corp,DC=example",
+   "bindPasswordFile": "/etc/tassello/ldap-password",
+   "roles": {"admin": ["CN=Robot Admins,OU=Groups,DC=corp,DC=example"],
+             "operator": ["CN=Robot Operators,OU=Groups,DC=corp,DC=example"]},
+   "defaultRole": "viewer"}
+]}
+```
+
+With a service account (`bindDn`), the server binds as it, finds the user with `userFilter`,
+binds as the user's DN with their password, then reads their groups as the service account.
+Without one, it binds directly as `userDn` (`"{username}@corp.example"` in AD,
+`"uid={username},ou=people,dc=example,dc=org"` in OpenLDAP) and reads their own entry.
+
+| Option | Default | |
+|---|---|---|
+| `id` | | 1 to 32 of a-z, 0-9, `-`; in the URLs and the users file |
+| `label` | the id | On the sign-in page |
+| `flavor` | `ldap` | `ad`: Active Directory's attributes, and groups through groups |
+| `url` | | `ldaps://host[:port]`, or `ldap://` with `startTls` |
+| `startTls` | `false` | StartTLS on `ldap://`; without either, passwords cross the network readable (the server warns) |
+| `caFile` | the system's | PEM file of the directory's certificate authority |
+| `baseDn` | | Where users (and groups) are searched |
+| `bindDn`, `bindPassword` / `bindPasswordFile` / `bindPasswordEnv` | | The service account |
+| `userDn` | | Without a service account: who to bind as, with `{username}` |
+| `userFilter` | AD: `sAMAccountName` or `userPrincipalName`; LDAP: `uid` | With `{username}`, escaped |
+| `usernameAttribute` | AD `sAMAccountName`, LDAP `uid` | The username kept on the robot |
+| `displayNameAttribute` | AD `displayName`, LDAP `cn` | |
+| `groupAttribute` | `memberOf` | The user's groups, as DNs |
+| `nestedGroups` | AD `true` | Also the groups of their groups (`LDAP_MATCHING_RULE_IN_CHAIN`) |
+| `groupFilter`, `groupBaseDn` | | Directories without `memberOf`: e.g. `(&(objectClass=groupOfNames)(member={dn}))` |
+| `roles`, `defaultRole`, `sessionHours` | `{}`, `null`, `12` | As above |
+| `timeoutSeconds` | `10` | |
+
+Try it on the robot, as the server's user: `tassello users check corp ada` asks for ada's
+password, and prints the groups found (a `*` before those listed in `roles`) and the role they
+give. A directory that cannot be reached answers *cannot be reached: try again, or sign in with
+a local account* (503), and is logged; a wrong password, *Wrong username or password*, slowed
+down as the local ones.
+
+### OpenID Connect
+
+```json
+{"providers": [
+  {"id": "sso", "type": "oidc", "label": "Microsoft",
+   "issuer": "https://login.microsoftonline.com/<tenant id>/v2.0",
+   "clientId": "<application (client) id>",
+   "clientSecretEnv": "TASSELLO_SSO_SECRET",
+   "redirectUri": "https://robot.example/api/auth/oidc/sso/callback",
+   "groupsClaim": "roles",
+   "roles": {"admin": ["Robot.Admin"], "operator": ["Robot.Operator"]}}
+]}
+```
+
+Register the robot at the provider as a web application, with `redirectUri` as its redirect (or
+reply) URI: the robot's address as people open it, then `/api/auth/oidc/<id>/callback`. The
+browser goes to the provider and comes back; the robot itself must reach the provider's
+discovery, keys and token endpoint (for a private CA: `NODE_EXTRA_CA_CERTS`).
+
+| Option | Default | |
+|---|---|---|
+| `issuer` | | Its discovery is at `<issuer>/.well-known/openid-configuration` |
+| `clientId` | | |
+| `clientSecret` / `clientSecretFile` / `clientSecretEnv` | | None: a public client, PKCE only |
+| `redirectUri` | | `https://…/api/auth/oidc/<id>/callback` (`http://` only on localhost) |
+| `scopes` | `openid profile email` | Add `groups` where the provider needs it |
+| `usernameClaim` | `preferred_username` | `email`, `upn`… |
+| `displayNameClaim` | `name` | |
+| `groupsClaim` | `groups` | `roles` for Entra ID's app roles |
+| `roles`, `defaultRole`, `sessionHours`, `timeoutSeconds` | | As above |
+
+| Provider | `issuer` | Groups |
+|---|---|---|
+| Microsoft Entra ID | `https://login.microsoftonline.com/<tenant id>/v2.0` | App roles in the registration, assigned to groups: `"groupsClaim": "roles"`. (The `groups` claim lists group ids, and none past 200.) |
+| Okta | `https://<org>.okta.com/oauth2/default` | A `groups` claim in the authorization server, and the `groups` scope |
+| Keycloak | `https://<host>/realms/<realm>` | A *Group Membership* mapper (full path off), or client roles |
+| Google | `https://accounts.google.com` | No groups: `defaultRole`, with the users allowed by the OAuth consent screen |
+| ADFS | `https://<host>/adfs` | A claim rule sending the groups as `groups` |
+
+The server checks, as OpenID Connect asks: the authorization code flow with **PKCE** (S256); a
+**state** kept on the server and in a cookie of the browser that started (`SameSite=Lax`, 10
+minutes, used once), so that nobody's code can be slipped into another's browser; the ID token's
+**signature** with the provider's published keys, fetched again when a new key appears (RS, PS,
+ES and EdDSA only: never `none`, nor HMAC), its **issuer**, **audience** (and `azp`), **time**
+(2 minutes of clock skew) and **nonce**. When the ID token lacks the username or the groups,
+they are read from the userinfo endpoint, for the same subject only. A refusal sends the browser
+back to the sign-in with the reason.
+
+### Adding other providers
+
+`AuthUser.provider` says where an account comes from (`'local'`, `'none'` with `--no-auth`,
+`'hub'` for a hub's users, or a provider's id: those three are reserved). A new kind of provider only has to produce an `ExternalProfile` (username, name,
+groups); `Auth.signInExternal` gives the role, keeps the user and opens the session. SAML 2.0 is
+the next one, for the providers that offer nothing else; most offer OpenID Connect too.
 
 ## What happens when it ships
 
@@ -178,6 +300,7 @@ change asked: for fleets provisioned by script.
 | Robots on a trusted network that want things as before | Nothing, with `--no-auth` | Add `--no-auth` to the command; the server warns at every start |
 | Behind a reverse proxy | Works as before. The proxy's own login may now be redundant | Forward `X-Forwarded-Proto` and `X-Forwarded-Host`; note that failed sign-ins slow down by the proxy's address |
 | Served over plain HTTP | Works, but passwords cross the network readable; the server warns | `--tls-cert` and `--tls-key`, or HTTPS at the proxy |
+| Organizations with LDAP, AD or single sign-on | Nothing until `providers.json` is made | See *Company accounts*: keep a local administrator |
 | Pages open on a robot while it upgrades | They reconnect, are refused, and go to the sign-in | Nothing |
 
 **For plugins** (`tassello/sdk` and `tassello/server` change, as a new minor version may):
@@ -204,5 +327,8 @@ for the next upgrade.
 - [ ] A role changed in *Users…* reaches that user's open page at once
 - [ ] HTTPS with `--tls-cert`, and behind a proxy (nginx, Caddy): cookie `Secure`, WebSocket upgrades
 - [ ] Phones: the sign-in page, password managers filling it, the account menu
+- [ ] Company accounts, against real ones: Active Directory over `ldaps://` (nested groups), an
+      OpenLDAP with StartTLS, Entra ID or Keycloak; `tassello users check`; a user disabled in
+      *Users…*; a directory switched off (the 503, local sign-in still working)
 - [ ] The CHANGELOG's breaking change is at the top of the release notes, with the one-line
       `tassello users add` for those who upgrade

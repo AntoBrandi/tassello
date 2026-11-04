@@ -1,10 +1,12 @@
 // The users, for the administrators: their roles changed, disabled and
 // enabled, a new password given, removed; new users added with a password
-// made for them, to pass on.
+// made for them, to pass on. A directory's or an identity provider's users
+// appear at their first sign-in, their role given by their groups.
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import {
+  LOCAL_PROVIDER,
   passwordProblem,
   ROLE_DESCRIPTIONS,
   ROLE_LABELS,
@@ -13,7 +15,7 @@ import {
   type UserInfo,
 } from '../../shared/auth.ts';
 import { errorText } from '../api.ts';
-import { auth, currentUser, makePassword } from '../auth.ts';
+import { auth, currentUser, makePassword, providerLabel } from '../auth.ts';
 import { Modal, useDialogs } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
 import { RoleSelect } from './RoleSelect.tsx';
@@ -114,6 +116,7 @@ export function UsersDialog({ onClose }: { onClose: () => void }) {
               <tbody>
                 {users.map((user) => {
                   const self = user.username === me?.username;
+                  const external = user.provider !== LOCAL_PROVIDER;
                   return (
                     <tr key={user.username} className={user.disabled ? 'disabled' : undefined}>
                       <td>
@@ -121,6 +124,7 @@ export function UsersDialog({ onClose }: { onClose: () => void }) {
                         <div className="users-username">
                           {user.username}
                           {self && ' · you'}
+                          {external && ` · ${providerLabel(user.provider)}`}
                           {user.disabled && ' · disabled'}
                           {user.mustChangePassword && ' · to choose their password'}
                         </div>
@@ -129,14 +133,18 @@ export function UsersDialog({ onClose }: { onClose: () => void }) {
                         <RoleSelect
                           aria-label={`Role of ${user.username}`}
                           value={user.role}
+                          disabled={external}
+                          title={external ? `Given by their groups in ${providerLabel(user.provider)}, at each sign-in` : undefined}
                           onChange={(role) => void change(user, { role })}
                         />
                       </td>
                       <td className="users-when">{when(user.lastLogin)}</td>
                       <td className="users-actions">
-                        <button type="button" className="button" onClick={() => void resetPassword(user)}>
-                          New password
-                        </button>
+                        {!external && (
+                          <button type="button" className="button" onClick={() => void resetPassword(user)}>
+                            New password
+                          </button>
+                        )}
                         {!self && (
                           <button
                             type="button"

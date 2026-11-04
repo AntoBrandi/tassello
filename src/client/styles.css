@@ -12106,6 +12106,42 @@ textarea {
   font-size: 13px;
 }
 
+.login-providers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.login-provider {
+  justify-content: center;
+  text-decoration: none;
+}
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+
+.login-form .field select {
+  width: 100%;
+}
+
+.account-provider {
+  padding: 6px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .login-hint {
   margin: 0;
   color: var(--text-muted);

@@ -6,12 +6,17 @@
 //   {"version": 1, "users": [{"username": "ada", "displayName": "Ada",
 //     "role": "admin", "password": "scrypt$...", "disabled": false,
 //     "created": "<ISO>", "passwordChanged": "<ISO>", "lastLogin": null,
-//     "mustChangePassword": false}]}
+//     "mustChangePassword": false, "provider": "local"}]}
+//
+// Users of a directory or an identity provider (providers.ts) are kept here
+// too, from their first sign-in: without a password, their role set by their
+// groups at each sign-in. An administrator can disable or remove them.
 
 import { EventEmitter } from 'node:events';
 
 import {
   isRole,
+  LOCAL_PROVIDER,
   normalizeUsername,
   passwordProblem,
   USERNAME_PATTERN,
@@ -23,8 +28,16 @@ import { HttpError } from './panels.ts';
 import { hashPassword } from './passwords.ts';
 
 export interface StoredUser extends UserInfo {
-  // Its scrypt hash (passwords.ts)
+  // Its scrypt hash (passwords.ts); '' for a provider's users
   password: string;
+}
+
+// A provider's user, as it signed in
+export interface ExternalUser {
+  username: string;
+  displayName: string;
+  role: Role;
+  provider: string;
 }
 
 export interface NewUser {
@@ -83,6 +96,7 @@ function readUser(value: unknown): StoredUser | null {
   ) {
     return null;
   }
+  const provider = typeof user.provider === 'string' && user.provider ? user.provider : LOCAL_PROVIDER;
   const now = new Date(0).toISOString();
   return {
     username: user.username,
@@ -94,6 +108,7 @@ function readUser(value: unknown): StoredUser | null {
     passwordChanged: typeof user.passwordChanged === 'string' ? user.passwordChanged : now,
     lastLogin: typeof user.lastLogin === 'string' ? user.lastLogin : null,
     mustChangePassword: user.mustChangePassword === true,
+    provider,
   };
 }
 
@@ -160,10 +175,52 @@ export class UserStore extends EventEmitter<{ changed: [username: string] }> {
         passwordChanged: now,
         lastLogin: null,
         mustChangePassword: input.mustChangePassword === true,
+        provider: LOCAL_PROVIDER,
       };
       users.set(username, user);
       return user;
     });
+  }
+
+  // A provider's user signed in: added, or their role and name as the
+  // provider has them now. Refused if the username is another provider's (or
+  // a local user's), or disabled here.
+  async signInExternal(input: ExternalUser): Promise<StoredUser> {
+    const username = checkUsername(input.username);
+    const displayName = checkDisplayName(input.displayName, username);
+    let changed = false;
+    // Silent: a sign-in is not a change, unless the role or name is (below)
+    const user = await this.change<StoredUser>((users) => {
+      const now = new Date().toISOString();
+      const existing = users.get(username);
+      if (existing && existing.provider !== input.provider) {
+        throw new HttpError(409, `The username ${username} is of ${existing.provider === LOCAL_PROVIDER ? 'a local user' : `another provider (${existing.provider})`}`);
+      }
+      if (existing?.disabled) {
+        throw new HttpError(403, `${username} is disabled on this robot`);
+      }
+      const next: StoredUser = existing
+        ? { ...existing, displayName, role: input.role, lastLogin: now }
+        : {
+            username,
+            displayName,
+            role: input.role,
+            password: '',
+            disabled: false,
+            created: now,
+            passwordChanged: now,
+            lastLogin: now,
+            mustChangePassword: false,
+            provider: input.provider,
+          };
+      changed = !existing || existing.role !== next.role || existing.displayName !== next.displayName;
+      users.set(username, next);
+      return next;
+    }, { silent: true });
+    if (changed) {
+      this.emit('changed', username);
+    }
+    return user;
   }
 
   async update(username: string, changes: UserChanges): Promise<StoredUser> {
@@ -179,6 +236,14 @@ export class UserStore extends EventEmitter<{ changed: [username: string] }> {
         throw new HttpError(404, `No user "${name}"`);
       }
       const next: StoredUser = { ...user };
+      if (user.provider !== LOCAL_PROVIDER) {
+        if (changes.role !== undefined && changes.role !== user.role) {
+          throw new HttpError(409, `${name}'s role comes from their groups in ${user.provider}, at each sign-in`);
+        }
+        if (hash !== undefined) {
+          throw new HttpError(409, `${name}'s password is ${user.provider}'s to change`);
+        }
+      }
       if (changes.displayName !== undefined) {
         next.displayName = checkDisplayName(changes.displayName, name);
       }
@@ -232,6 +297,8 @@ export class UserStore extends EventEmitter<{ changed: [username: string] }> {
   }
 }
 
+// A local one: when the directory or the identity provider cannot be
+// reached, someone can still sign in to the robot
 function hasActiveAdmin(users: Map<string, StoredUser>): boolean {
-  return [...users.values()].some((user) => user.role === 'admin' && !user.disabled);
+  return [...users.values()].some((user) => user.role === 'admin' && !user.disabled && user.provider === LOCAL_PROVIDER);
 }

@@ -24,6 +24,12 @@
 // gave it (tokens.ts), in an Authorization: Bearer header, on behalf of one of
 // its users, whom it names in the X-Tassello-Acting-* headers: that user
 // (<user>@<token name>) has their own role, but never above the token's.
+//
+// Directories (LDAP, Active Directory) and identity providers (OIDC) in
+// providers.json sign users in too (providers.ts): a directory's users with
+// the same form, choosing it; an identity provider's on its own page, back at
+// /api/auth/oidc/<id>/callback. Their sessions end sessionHours after the
+// sign-in, their role set by their groups at each.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -33,20 +39,26 @@ import path from 'node:path';
 
 import {
   isRole,
+  LOCAL_PROVIDER,
   minRole,
   MIN_PASSWORD_LENGTH,
+  normalizeUsername,
   passwordProblem,
   roleAtLeast,
   USERNAME_PATTERN,
   type AuthStatus,
   type AuthUser,
   type NewToken,
+  type ProviderInfo,
   type Role,
 } from '../shared/auth.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 import { readJsonObject, sendJson } from './http_json.ts';
+import { LdapProvider, LdapRefused, type LdapConnect } from './ldap.ts';
+import { OidcProvider, type PendingSignIn } from './oidc.ts';
 import { HttpError } from './panels.ts';
 import { hashPassword, needsRehash, verifyNothing, verifyPassword } from './passwords.ts';
+import { providerInfo, resolveRole, type ExternalProfile, type ProviderConfig } from './providers.ts';
 import type { TokenStore } from './tokens.ts';
 import { checkUsername, publicUser, type StoredUser, type UserStore } from './users.ts';
 import { errorMessage, ownPage, writePrivateFile, type Logger } from './util.ts';
@@ -57,6 +69,11 @@ const SESSION_MS = 7 * 24 * 3600_000;
 const TOUCH_MS = 60_000;
 const SAVE_MS = 60_000;
 const MAX_BODY_BYTES = 64 * 1024;
+// An identity provider's sign-in, from leaving to coming back
+const PENDING_MS = 10 * 60_000;
+const MAX_PENDING = 1000;
+
+const LOCAL_INFO: ProviderInfo = { id: LOCAL_PROVIDER, kind: 'password', label: 'Local account' };
 
 export const DEFAULT_ADMIN = 'admin';
 export const INITIAL_PASSWORD_FILE = 'initial-admin-password';
@@ -77,6 +94,8 @@ interface StoredSession {
   passwordChanged: string;
   address: string;
   agent: string;
+  // A provider's: ends then (ms since the epoch), whatever the idle time
+  expires?: number;
 }
 
 // Who a request comes from, and their session (null without sign-in)
@@ -119,6 +138,11 @@ export interface AuthOptions {
   tokens: TokenStore;
   // This server is a hub (tassello --hub): told the pages
   hub?: boolean;
+  // providers.json's
+  providers?: ProviderConfig[];
+  // The tests' directory and identity provider
+  ldapConnect?: LdapConnect;
+  fetch?: typeof fetch;
 }
 
 // ── Failed attempts ──
@@ -194,7 +218,7 @@ export function randomPassword(): string {
 }
 
 function authUser(user: StoredUser): AuthUser {
-  return { username: user.username, displayName: user.displayName, role: user.role, provider: 'local' };
+  return { username: user.username, displayName: user.displayName, role: user.role, provider: user.provider };
 }
 
 function clientAddress(req: IncomingMessage): string {
@@ -217,6 +241,12 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
   private saveTimer: NodeJS.Timeout | null = null;
   private readonly byUser = new Throttle(FREE_FAILURES.user);
   private readonly byAddress = new Throttle(FREE_FAILURES.address);
+  private readonly configs = new Map<string, ProviderConfig>();
+  private readonly ldap = new Map<string, LdapProvider>();
+  private readonly oidc = new Map<string, OidcProvider>();
+  // By state
+  private readonly pending = new Map<string, PendingSignIn>();
+  private readonly pendingCookie: string;
 
   constructor(options: AuthOptions) {
     super();
@@ -226,6 +256,19 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     this.tokens = options.tokens;
     this.tokens.on('changed', (id) => this.emit('token', id));
     this.cookieName = `tassello_session_${options.port}`;
+    this.pendingCookie = `tassello_oidc_${options.port}`;
+    for (const config of options.providers ?? []) {
+      this.configs.set(config.id, config);
+      if (config.type === 'ldap') {
+        const provider = new LdapProvider(config, options.ldapConnect);
+        this.ldap.set(config.id, provider);
+        if (provider.plaintext && options.enabled) {
+          options.logger.warn(`${config.id}: ${config.url} without startTls: the directory's passwords cross the network readable`);
+        }
+      } else {
+        this.oidc.set(config.id, new OidcProvider(config, options.fetch));
+      }
+    }
     this.sessionsFile = path.join(options.dir, 'sessions.json');
     this.idleMs = options.idleHours * 3600_000;
     this.users.on('changed', (username) => this.emit('changed', username));
@@ -374,7 +417,14 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     }
     await this.users.reload().catch((e: unknown) => this.options.logger.error(`Users: ${errorMessage(e)}`));
     const user = this.users.get(session.username);
-    if (!user || user.disabled || user.passwordChanged !== session.passwordChanged || !this.alive(session)) {
+    if (
+      !user ||
+      user.disabled ||
+      user.passwordChanged !== session.passwordChanged ||
+      // A provider no longer configured
+      (user.provider !== LOCAL_PROVIDER && !this.configs.has(user.provider)) ||
+      !this.alive(session)
+    ) {
       this.end(key);
       return null;
     }
@@ -450,6 +500,14 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     if (resource === 'password' && name === undefined && method === 'POST') {
       return this.changeOwnPassword(req, res);
     }
+    if (resource === 'oidc' && name !== undefined && rest.length === 1 && method === 'GET') {
+      if (rest[0] === 'start') {
+        return this.startOidc(req, res, name);
+      }
+      if (rest[0] === 'callback') {
+        return this.finishOidc(req, res, name);
+      }
+    }
     if (resource === 'users' && rest.length === 0) {
       const { user } = await this.require(req, 'admin');
       return this.manageUsers(req, res, method, name, user);
@@ -467,7 +525,12 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       hostname: this.options.hostname,
       minPasswordLength: MIN_PASSWORD_LENGTH,
       hub: this.options.hub ?? false,
+      providers: this.providerList(),
     };
+  }
+
+  private providerList(): ProviderInfo[] {
+    return this.enabled ? [LOCAL_INFO, ...[...this.configs.values()].map(providerInfo)] : [];
   }
 
   // The access tokens: made, listed and removed by the administrators signed
@@ -531,10 +594,16 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       username = '';
     }
     const address = clientAddress(req);
+    const providerId = typeof body.provider === 'string' && body.provider ? body.provider : LOCAL_PROVIDER;
+    if (providerId !== LOCAL_PROVIDER) {
+      return this.loginToDirectory(req, res, providerId, username, password, address);
+    }
     this.checkThrottle(username, address);
 
     await this.users.reload();
-    const user = username ? this.users.get(username) : undefined;
+    const found = username ? this.users.get(username) : undefined;
+    // A directory's user signs in with it, not here
+    const user = found?.provider === LOCAL_PROVIDER ? found : undefined;
     const valid = user ? await verifyPassword(password, user.password) : await verifyNothing(password);
     if (!user || !valid || user.disabled) {
       this.byUser.fail(username || '');
@@ -551,6 +620,132 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     this.options.logger.info(`Signed in: ${user.username} (${user.role}) from ${address}`);
     this.startSession(req, res, this.users.get(user.username) ?? user);
     sendJson(res, 200, this.statusFor(this.users.get(user.username) ?? user));
+  }
+
+  // LDAP, Active Directory
+  private async loginToDirectory(
+    req: IncomingMessage,
+    res: ServerResponse,
+    providerId: string,
+    username: string,
+    password: string,
+    address: string,
+  ): Promise<void> {
+    const directory = this.ldap.get(providerId);
+    if (!directory) {
+      throw new HttpError(400, `No directory "${providerId.slice(0, 32)}" to sign in with`);
+    }
+    const key = `${providerId}:${username}`;
+    this.checkThrottle(key, address);
+    let profile: ExternalProfile;
+    try {
+      profile = await directory.authenticate(username, password);
+    } catch (e) {
+      if (e instanceof LdapRefused) {
+        this.byUser.fail(key);
+        this.byAddress.fail(address);
+        this.options.logger.warn(`Sign-in refused by ${providerId}: ${JSON.stringify(username)} from ${address} (${e.message})`);
+        throw new HttpError(401, 'Wrong username or password');
+      }
+      this.options.logger.error(`${providerId}: ${directory.config.url}: ${errorMessage(e)}`);
+      throw new HttpError(503, `${directory.config.label} cannot be reached: try again, or sign in with a local account`);
+    }
+    this.byUser.succeed(key);
+    this.byAddress.succeed(address);
+    const user = await this.signInExternal(req, res, directory.config, profile, address);
+    sendJson(res, 200, this.statusFor(user));
+  }
+
+  // OIDC: to the identity provider's sign-in page, the state kept here and
+  // in a cookie of this browser (Lax: sent back with the provider's redirect)
+  private async startOidc(req: IncomingMessage, res: ServerResponse, providerId: string): Promise<void> {
+    const provider = this.oidc.get(providerId);
+    if (!provider) {
+      return redirectHome(res, `No identity provider "${providerId.slice(0, 32)}"`);
+    }
+    let start: Awaited<ReturnType<OidcProvider['start']>>;
+    try {
+      start = await provider.start();
+    } catch (e) {
+      this.options.logger.error(`${providerId}: ${errorMessage(e)}`);
+      return redirectHome(res, `${provider.config.label} cannot be reached: try again, or sign in with a local account`);
+    }
+    const now = Date.now();
+    for (const [state, pending] of this.pending) {
+      if (now - pending.created > PENDING_MS || this.pending.size >= MAX_PENDING) {
+        this.pending.delete(state);
+      }
+    }
+    this.pending.set(start.pending.state, start.pending);
+    res.setHeader('Set-Cookie', this.stateCookie(req, start.pending.state, PENDING_MS / 1000));
+    res.writeHead(302, { Location: start.url, 'Cache-Control': 'no-store' }).end();
+  }
+
+  // Back from the identity provider: signed in, to the dashboard; or to the
+  // sign-in, saying why not
+  private async finishOidc(req: IncomingMessage, res: ServerResponse, providerId: string): Promise<void> {
+    const query = new URL(req.url ?? '/', 'http://robot').searchParams;
+    const state = query.get('state') ?? '';
+    const pending = this.pending.get(state);
+    this.pending.delete(state);
+    res.setHeader('Set-Cookie', this.stateCookie(req, '', 0));
+    const provider = this.oidc.get(providerId);
+    const address = clientAddress(req);
+    if (
+      !provider ||
+      !pending ||
+      pending.provider !== providerId ||
+      Date.now() - pending.created > PENDING_MS ||
+      // Started in this browser: not someone else's sign-in slipped in
+      parseCookies(req.headers.cookie).get(this.pendingCookie) !== state
+    ) {
+      this.options.logger.warn(`Sign-in with ${providerId.slice(0, 32)} refused from ${address}: unknown or expired state`);
+      return redirectHome(res, 'This sign-in expired or was started elsewhere: try again');
+    }
+    try {
+      const profile = await provider.finish(query, pending);
+      await this.signInExternal(req, res, provider.config, profile, address);
+    } catch (e) {
+      const message = e instanceof HttpError ? e.message : errorMessage(e);
+      this.options.logger.warn(`Sign-in with ${providerId} refused from ${address}: ${message}`);
+      // The session cookie, if any, is not sent: only the state's
+      res.setHeader('Set-Cookie', this.stateCookie(req, '', 0));
+      return redirectHome(res, message);
+    }
+    res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' }).end();
+  }
+
+  // A provider's user: their role from their groups, kept with the users,
+  // and a session
+  private async signInExternal(
+    req: IncomingMessage,
+    res: ServerResponse,
+    config: ProviderConfig,
+    profile: ExternalProfile,
+    address: string,
+  ): Promise<StoredUser> {
+    const username = normalizeUsername(profile.username);
+    const role = resolveRole(config, profile.groups);
+    if (!role) {
+      this.options.logger.warn(
+        `Sign-in refused by the roles of ${config.id}: ${JSON.stringify(username)} from ${address}, in ${profile.groups.length} groups, none of them listed`,
+      );
+      throw new HttpError(403, `${username} is in no group allowed on this robot`);
+    }
+    const user = await this.users.signInExternal({
+      username,
+      displayName: profile.displayName,
+      role,
+      provider: config.id,
+    });
+    this.options.logger.info(`Signed in: ${user.username} (${user.role}) with ${config.id}, from ${address}`);
+    this.startSession(req, res, user, Date.now() + config.sessionHours * 3600_000);
+    return user;
+  }
+
+  private stateCookie(req: IncomingMessage, value: string, maxAge: number): string {
+    const secure = this.options.tls || req.headers['x-forwarded-proto'] === 'https';
+    return `${this.pendingCookie}=${value}; Path=/api/auth/oidc; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
   }
 
   private checkThrottle(username: string, address: string): void {
@@ -581,6 +776,9 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     const body = await readJsonObject(req, MAX_BODY_BYTES);
     const address = clientAddress(req);
     const { username } = identity.user;
+    if (identity.user.provider !== LOCAL_PROVIDER) {
+      throw new HttpError(409, `Your password is ${this.configs.get(identity.user.provider)?.label ?? identity.user.provider}'s to change`);
+    }
     this.checkThrottle(username, address);
     const user = this.users.get(username);
     if (!user || !(await verifyPassword(String(body.current ?? ''), user.password))) {
@@ -679,12 +877,14 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       hostname: this.options.hostname,
       minPasswordLength: MIN_PASSWORD_LENGTH,
       hub: this.options.hub ?? false,
+      providers: this.providerList(),
     };
   }
 
-  private startSession(req: IncomingMessage, res: ServerResponse, user: StoredUser): void {
+  private startSession(req: IncomingMessage, res: ServerResponse, user: StoredUser, expires?: number): void {
     const token = randomBytes(32).toString('base64url');
     const now = Date.now();
+    const lifetime = Math.min(SESSION_MS, (expires ?? Infinity) - now);
     this.sessions.set(tokenKey(token), {
       username: user.username,
       created: now,
@@ -692,10 +892,11 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       passwordChanged: user.passwordChanged,
       address: clientAddress(req),
       agent: String(req.headers['user-agent'] ?? '').slice(0, 200),
+      ...(expires === undefined ? {} : { expires }),
     });
     this.dirty = true;
     void this.save();
-    res.setHeader('Set-Cookie', this.cookie(req, token, Math.floor(SESSION_MS / 1000)));
+    res.appendHeader('Set-Cookie', this.cookie(req, token, Math.floor(lifetime / 1000)));
   }
 
   private cookie(req: IncomingMessage, value: string, maxAge: number): string {
@@ -704,7 +905,11 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
   }
 
   private alive(session: StoredSession, now = Date.now()): boolean {
-    return now - session.created < SESSION_MS && now - session.lastSeen < this.idleMs;
+    return (
+      now - session.created < SESSION_MS &&
+      now - session.lastSeen < this.idleMs &&
+      (session.expires === undefined || now < session.expires)
+    );
   }
 
   private end(key: string): void {
@@ -739,4 +944,9 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       this.options.logger.error(`Cannot save the sessions: ${errorMessage(e)}`);
     }
   }
+}
+
+// To the dashboard's sign-in, which shows the message
+function redirectHome(res: ServerResponse, message: string): void {
+  res.writeHead(302, { Location: `/?signin-error=${encodeURIComponent(message.slice(0, 300))}`, 'Cache-Control': 'no-store' }).end();
 }
