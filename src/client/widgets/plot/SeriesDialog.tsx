@@ -7,9 +7,9 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'rea
 
 import type { GraphSnapshot } from '../../../shared/monitor.ts';
 import type { StreamStatus } from '../../../shared/protocol.ts';
-import { connection } from '../../connection.ts';
 import { Modal } from '../../dialogs.tsx';
 import { CheckIcon, CloseIcon, PlusIcon, SearchIcon } from '../../icons.tsx';
+import { useConnection } from '../../target.tsx';
 import { isHiddenName } from '../monitor/model.ts';
 import { fieldLabel, MAX_SERIES, numericFields, seriesName, seriesPath, valueText, type Series } from './model.ts';
 
@@ -21,6 +21,7 @@ const REFRESH_MS = 500;
 
 // A topic's latest message, as echoed, every REFRESH_MS
 function useLatest(topic: string | null): { status: { state: StreamStatus['state']; message: string } | null; message: unknown } {
+  const connection = useConnection();
   const [status, setStatus] = useState<{ state: StreamStatus['state']; message: string } | null>(null);
   const [message, setMessage] = useState<unknown>(undefined);
   const latest = useRef<unknown>(undefined);
@@ -56,7 +57,7 @@ function useLatest(topic: string | null): { status: { state: StreamStatus['state
         clearTimeout(timer);
       }
     };
-  }, [topic]);
+  }, [connection, topic]);
   return { status, message };
 }
 
@@ -70,8 +71,9 @@ export function SeriesDialog({
   onClose: () => void;
 }) {
   const id = useId();
+  const connection = useConnection();
   const [graph, setGraph] = useState<GraphSnapshot | null>(null);
-  useEffect(() => connection.subscribeGraph(setGraph), []);
+  useEffect(() => connection.subscribeGraph(setGraph), [connection]);
   const [topicText, setTopicText] = useState(() => series[series.length - 1]?.topic ?? '');
   const [filter, setFilter] = useState('');
   const [typed, setTyped] = useState('');

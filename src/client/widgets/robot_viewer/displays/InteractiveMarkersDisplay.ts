@@ -162,7 +162,7 @@ export class InteractiveMarkersDisplay extends Display<InteractiveMarkersDisplay
       let mesh = this.meshes.get(url);
       if (!mesh) {
         this.loadingMeshes.add(url);
-        mesh = loadMeshResource(url, this.placeholder);
+        mesh = loadMeshResource(url, this.placeholder, this.api);
         // Whether or not a marker still waits for it
         mesh.then(
           () => {

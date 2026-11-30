@@ -4,10 +4,11 @@ import { createRoot } from 'react-dom/client';
 import { LoginPage } from './account/LoginPage.tsx';
 import { App } from './App.tsx';
 import { checkSession, loadAuth } from './auth.ts';
-import { connection } from './connection.ts';
+import { home } from './connections.ts';
 import { DialogProvider } from './dialogs.tsx';
 import { notify } from './notifications.tsx';
 import { loadPlugins } from './plugins.ts';
+import { startRobots } from './robots.ts';
 import './styles.css';
 
 // A guest (--anonymous-role viewer) chose to sign in: ?signin
@@ -31,9 +32,11 @@ if (!status) {
     </StrictMode>,
   );
 } else {
-  connection.connect();
+  const connection = home();
   // Signed out meanwhile (expired, elsewhere), or another role now
   connection.onStatusChange(() => connection.status === 'closed' && void checkSession());
+  // A hub's robots
+  startRobots();
   // Before rendering: the panels show the plugins' widgets
   const problems = await loadPlugins();
 

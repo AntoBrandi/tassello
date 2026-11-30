@@ -6,8 +6,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { useTopic } from '../../connection.ts';
 import { SpeedometerIcon } from '../../icons.tsx';
+import { useTopic } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import {
   DIAL_END,

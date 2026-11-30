@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 import { Auth, parseCookies, Throttle } from './auth.ts';
 import { HttpError } from './panels.ts';
+import { TokenStore } from './tokens.ts';
 import { UserStore } from './users.ts';
 
 const PASSWORD = 'a long enough passphrase';
@@ -41,6 +42,7 @@ async function withAuth(
     hostname: 'robot',
     logger,
     anonymousRole: options.anonymousRole,
+    tokens: new TokenStore(path.join(dir, 'tokens.json')),
   });
   await auth.init();
   const server: Server = createServer((req, res) => {
@@ -411,5 +413,93 @@ test('WebSockets open for signed-in users of the dashboard’s own pages', async
     // Behind a proxy, the host it was reached at
     const proxied = await upgrade({ origin: 'https://robots.example', 'x-forwarded-host': 'robots.example', cookie: browser.cookie });
     assert.ok('user' in proxied);
+  });
+});
+
+test('a hub reaches the robot with a token, for its users, never above the token’s role', async () => {
+  await withAuth(async ({ auth, url, users }) => {
+    await users.add({ username: 'ada', role: 'admin', password: PASSWORD });
+    const made = await auth.tokens.add('hub-ops', 'operator');
+    const hub = new Browser(url);
+    const as = (role: string, user = 'bob', name?: string) => ({
+      Authorization: `Bearer ${made.token}`,
+      'X-Tassello-Acting-User': user,
+      'X-Tassello-Acting-Role': role,
+      ...(name !== undefined && { 'X-Tassello-Acting-Name': encodeURIComponent(name) }),
+    });
+    // An operator of the hub drives
+    const driving = await hub.call('GET', '/api/drive', undefined, as('operator', 'bob', 'Bob Ross'));
+    assert.equal(driving.status, 200);
+    assert.deepEqual(driving.body, { username: 'bob@hub-ops', displayName: 'Bob Ross', role: 'operator', provider: 'hub' });
+    // An administrator of the hub: an operator here, as the token
+    assert.equal((await hub.call('GET', '/api/drive', undefined, as('admin', 'ada', 'José 李'))).body.role, 'operator');
+    assert.equal((await hub.call('GET', '/api/drive', undefined, as('admin', 'ada', 'José 李'))).body.displayName, 'José 李');
+    // A viewer of the hub only watches
+    assert.equal((await hub.call('GET', '/api/drive', undefined, as('viewer'))).status, 403);
+    assert.equal((await hub.call('GET', '/api/watch', undefined, as('viewer'))).status, 200);
+    // Without acting headers: the hub itself, with the token's role
+    const self = await hub.call('GET', '/api/drive', undefined, { Authorization: `Bearer ${made.token}` });
+    assert.deepEqual([self.body.username, self.body.role], ['hub-ops', 'operator']);
+    // Not anonymous
+    assert.equal((await hub.call('GET', '/api/auth/session', undefined, as('viewer'))).body.anonymous, false);
+    // A wrong token is refused
+    assert.equal((await hub.call('GET', '/api/watch', undefined, { Authorization: 'Bearer tsl_wrong' })).status, 401);
+    assert.equal((await hub.call('GET', '/api/watch', undefined, { Authorization: 'Basic abc' })).status, 401);
+    assert.equal(auth.tokenRole(made.info.id), 'operator');
+  });
+});
+
+test('a wrong token is refused even where anyone watches, and with sign-in off the hub says who', async () => {
+  await withAuth(
+    async ({ url }) => {
+      const hub = new Browser(url);
+      assert.equal((await hub.call('GET', '/api/watch')).status, 200);
+      assert.equal((await hub.call('GET', '/api/watch', undefined, { Authorization: 'Bearer tsl_nope' })).status, 401);
+    },
+    { anonymousRole: 'viewer' },
+  );
+  await withAuth(
+    async ({ auth, url }) => {
+      const made = await auth.tokens.add('hub', 'admin');
+      const hub = new Browser(url);
+      const viewer = await hub.call('GET', '/api/drive', undefined, {
+        Authorization: `Bearer ${made.token}`,
+        'X-Tassello-Acting-User': 'vic',
+        'X-Tassello-Acting-Role': 'viewer',
+      });
+      // Not everyone's admin: the hub's viewer
+      assert.equal(viewer.status, 403);
+    },
+    { enabled: false },
+  );
+});
+
+test('administrators signed in make and remove tokens; a token makes none, and removes itself', async () => {
+  await withAuth(async ({ auth, url, users }) => {
+    await users.add({ username: 'ada', role: 'admin', password: PASSWORD });
+    await users.add({ username: 'otto', role: 'operator', password: PASSWORD });
+    const admin = new Browser(url);
+    await admin.login('ada');
+    const made = await admin.call('POST', '/api/auth/tokens', { name: 'hub-lab', role: 'admin' });
+    assert.equal(made.status, 201);
+    assert.match(made.body.token, /^tsl_[A-Za-z0-9_-]{43}$/);
+    assert.deepEqual((await admin.call('GET', '/api/auth/tokens')).body.map((t: { name: string }) => t.name), ['hub-lab']);
+    assert.equal((await admin.call('POST', '/api/auth/tokens', { name: 'hub-lab', role: 'admin' })).status, 409);
+    // Not an operator
+    const operator = new Browser(url);
+    await operator.login('otto');
+    assert.equal((await operator.call('GET', '/api/auth/tokens')).status, 403);
+    // Not with a token
+    const bearer = { Authorization: `Bearer ${made.body.token}` };
+    const hub = new Browser(url);
+    assert.equal((await hub.call('POST', '/api/auth/tokens', { name: 'more', role: 'admin' }, bearer)).status, 403);
+    // A hub forgetting the robot removes its own token
+    const tokenEvents: string[] = [];
+    auth.on('token', (id) => tokenEvents.push(id));
+    assert.equal((await hub.call('DELETE', '/api/auth/tokens/self', undefined, bearer)).status, 204);
+    assert.equal((await hub.call('GET', '/api/watch', undefined, bearer)).status, 401);
+    assert.deepEqual(tokenEvents, [made.body.info.id]);
+    assert.equal(auth.tokenRole(made.body.info.id), null);
+    assert.equal((await admin.call('DELETE', '/api/auth/tokens/nope')).status, 404);
   });
 });

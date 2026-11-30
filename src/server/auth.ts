@@ -19,6 +19,11 @@
 // own before anything else, as anyone whose password an administrator made:
 // until then, their session can only change it. TASSELLO_ADMIN_PASSWORD gives
 // that first password instead (a fleet's provisioning), not to be changed.
+//
+// A hub (tassello --hub) reaches this server with an access token this server
+// gave it (tokens.ts), in an Authorization: Bearer header, on behalf of one of
+// its users, whom it names in the X-Tassello-Acting-* headers: that user
+// (<user>@<token name>) has their own role, but never above the token's.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -28,16 +33,20 @@ import path from 'node:path';
 
 import {
   isRole,
+  minRole,
   MIN_PASSWORD_LENGTH,
   passwordProblem,
   roleAtLeast,
+  USERNAME_PATTERN,
   type AuthStatus,
   type AuthUser,
+  type NewToken,
   type Role,
 } from '../shared/auth.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 import { HttpError } from './panels.ts';
 import { hashPassword, needsRehash, verifyNothing, verifyPassword } from './passwords.ts';
+import type { TokenStore } from './tokens.ts';
 import { checkUsername, publicUser, type StoredUser, type UserStore } from './users.ts';
 import { errorMessage, ownPage, type Logger } from './util.ts';
 
@@ -73,8 +82,22 @@ interface StoredSession {
 export interface Identity {
   user: AuthUser;
   session: string | null;
+  // The id of the access token a hub came with, null if none
+  token: string | null;
   // Their password was made for them: they can only change it
   mustChangePassword: boolean;
+}
+
+// What a hub says of the user it acts for (hub.ts sends them): their
+// username, their name (percent-encoded: headers are Latin-1) and role
+export const ACTING_USER_HEADER = 'x-tassello-acting-user';
+export const ACTING_NAME_HEADER = 'x-tassello-acting-name';
+export const ACTING_ROLE_HEADER = 'x-tassello-acting-role';
+
+// The token of an Authorization: Bearer header; undefined without one
+export function bearerToken(header: string | undefined): string | undefined {
+  const match = /^Bearer\s+(\S+)\s*$/i.exec(header ?? '');
+  return header === undefined ? undefined : (match?.[1] ?? '');
 }
 
 export interface AuthOptions {
@@ -91,6 +114,10 @@ export interface AuthOptions {
   logger: Logger;
   // Who has not signed in: a viewer (kiosk screens), or nobody (null)
   anonymousRole?: 'viewer' | null;
+  // The access tokens given hubs
+  tokens: TokenStore;
+  // This server is a hub (tassello --hub): told the pages
+  hub?: boolean;
 }
 
 // ── Failed attempts ──
@@ -174,11 +201,13 @@ function clientAddress(req: IncomingMessage): string {
 }
 
 // Emits 'changed' (username) when what a user may do changed, or their
-// sessions ended: their pages connect again, as who they are now
-export class Auth extends EventEmitter<{ changed: [username: string] }> {
+// sessions ended: their pages connect again, as who they are now; 'token' (id)
+// when an access token changed or was removed: its hubs' connections too
+export class Auth extends EventEmitter<{ changed: [username: string]; token: [id: string] }> {
   readonly enabled: boolean;
   private readonly options: AuthOptions;
   private readonly users: UserStore;
+  readonly tokens: TokenStore;
   private readonly cookieName: string;
   private readonly sessionsFile: string;
   private readonly idleMs: number;
@@ -193,6 +222,8 @@ export class Auth extends EventEmitter<{ changed: [username: string] }> {
     this.options = options;
     this.enabled = options.enabled;
     this.users = options.users;
+    this.tokens = options.tokens;
+    this.tokens.on('changed', (id) => this.emit('token', id));
     this.cookieName = `tassello_session_${options.port}`;
     this.sessionsFile = path.join(options.dir, 'sessions.json');
     this.idleMs = options.idleHours * 3600_000;
@@ -200,6 +231,8 @@ export class Auth extends EventEmitter<{ changed: [username: string] }> {
   }
 
   async init(): Promise<void> {
+    // With sign-in off too: a hub's users then have the role it says
+    await this.tokens.load();
     if (!this.enabled) {
       return;
     }
@@ -263,24 +296,65 @@ export class Auth extends EventEmitter<{ changed: [username: string] }> {
     if (this.saveTimer) {
       clearInterval(this.saveTimer);
     }
-    await this.save();
+    await Promise.all([this.save(), this.tokens.flush()]);
   }
 
   // ── Who it is ──
 
   // Who the request comes from; null if not signed in
   async identify(req: IncomingMessage): Promise<Identity | null> {
+    // First: a wrong token is refused, never taken for who has not signed in
+    const bearer = bearerToken(req.headers.authorization);
+    if (bearer !== undefined) {
+      return this.hubIdentity(req, bearer);
+    }
     if (!this.enabled) {
-      return { user: ANONYMOUS, session: null, mustChangePassword: false };
+      return { user: ANONYMOUS, session: null, token: null, mustChangePassword: false };
     }
     const token = parseCookies(req.headers.cookie).get(this.cookieName);
     const key = token && token.length <= 128 ? tokenKey(token) : null;
     const user = key && (await this.sessionUser(key));
     if (!key || !user) {
-      return this.options.anonymousRole === 'viewer' ? { user: GUEST, session: null, mustChangePassword: false } : null;
+      return this.options.anonymousRole === 'viewer'
+        ? { user: GUEST, session: null, token: null, mustChangePassword: false }
+        : null;
     }
     this.touch(key);
-    return { user: authUser(user), session: key, mustChangePassword: user.mustChangePassword };
+    return { user: authUser(user), session: key, token: null, mustChangePassword: user.mustChangePassword };
+  }
+
+  // A hub, with a token of this server's, acting for one of its users (or
+  // for itself, without the acting headers: its link, hub_link.ts)
+  private async hubIdentity(req: IncomingMessage, bearer: string): Promise<Identity | null> {
+    const token = bearer ? await this.tokens.verify(bearer).catch(() => null) : null;
+    if (!token) {
+      this.options.logger.warn(`Access token refused, from ${clientAddress(req)}`);
+      return null;
+    }
+    const header = (name: string) => {
+      const value = req.headers[name];
+      return typeof value === 'string' ? value : undefined;
+    };
+    const acting = header(ACTING_USER_HEADER)?.toLowerCase();
+    const actingRole = header(ACTING_ROLE_HEADER);
+    let name = acting ?? token.name;
+    try {
+      name = decodeURIComponent(header(ACTING_NAME_HEADER) ?? '').trim().slice(0, 100) || name;
+    } catch {
+      // Not percent-encoded: the username then
+    }
+    const user: AuthUser = {
+      username: acting && USERNAME_PATTERN.test(acting) ? `${acting}@${token.name}` : token.name,
+      displayName: name,
+      role: isRole(actingRole) ? minRole(actingRole, token.role) : token.role,
+      provider: 'hub',
+    };
+    return { user, session: null, token: token.id, mustChangePassword: false };
+  }
+
+  // The role a hub's token gives now, at most; null if it was removed
+  tokenRole(id: string): Role | null {
+    return this.tokens.get(id)?.role ?? null;
   }
 
   // The user of a session, if it is still one; ends it otherwise
@@ -360,6 +434,9 @@ export class Auth extends EventEmitter<{ changed: [username: string] }> {
     if (resource === 'session' && name === undefined && method === 'GET') {
       return send(res, 200, await this.status(req));
     }
+    if (resource === 'tokens' && rest.length === 0) {
+      return this.manageTokens(req, res, method, name);
+    }
     if (!this.enabled) {
       throw new HttpError(404, 'Sign-in is turned off (--no-auth)');
     }
@@ -384,11 +461,63 @@ export class Auth extends EventEmitter<{ changed: [username: string] }> {
     return {
       enabled: this.enabled,
       user: identity?.user ?? null,
-      anonymous: this.enabled && identity !== null && identity.session === null,
+      anonymous: this.enabled && identity !== null && identity.session === null && identity.token === null,
       mustChangePassword: identity?.mustChangePassword ?? false,
       hostname: this.options.hostname,
       minPasswordLength: MIN_PASSWORD_LENGTH,
+      hub: this.options.hub ?? false,
     };
+  }
+
+  // The access tokens: made, listed and removed by the administrators signed
+  // in here (never with a token: a token makes no other), or with sign-in off
+  // (anyone does anything then); a hub removes its own (self) when it forgets
+  // the robot
+  private async manageTokens(req: IncomingMessage, res: ServerResponse, method: string, id: string | undefined): Promise<void> {
+    const { logger } = this.options;
+    const identity = await this.identify(req);
+    if (id === 'self' && method === 'DELETE') {
+      if (!identity?.token) {
+        throw new HttpError(401, 'Only with an access token');
+      }
+      const info = this.tokens.get(identity.token);
+      await this.tokens.remove(identity.token);
+      logger.info(`Access token removed by its hub: ${info?.name ?? identity.token}`);
+      res.writeHead(204).end();
+      return;
+    }
+    if (!identity) {
+      throw new HttpError(401, 'Sign in first');
+    }
+    if (identity.token) {
+      throw new HttpError(403, 'An access token cannot manage the access tokens: sign in');
+    }
+    if (identity.mustChangePassword) {
+      throw new HttpError(403, 'Choose a new password first: sign in on this robot’s own page');
+    }
+    if (identity.user.role !== 'admin') {
+      throw new HttpError(403, 'Only for administrators');
+    }
+    await this.tokens.reload();
+    if (id === undefined && method === 'GET') {
+      return send(res, 200, this.tokens.list());
+    }
+    if (id === undefined && method === 'POST') {
+      const body = await readJson(req);
+      const made: NewToken = await this.tokens.add(body.name, body.role);
+      logger.info(`Access token made by ${identity.user.username}: ${made.info.name} (${made.info.role})`);
+      return send(res, 201, made);
+    }
+    if (id !== undefined && method === 'DELETE') {
+      const info = this.tokens.find(id);
+      if (!(await this.tokens.remove(id))) {
+        throw new HttpError(404, `No token ${id}`);
+      }
+      logger.info(`Access token removed by ${identity.user.username}: ${info?.name ?? id}`);
+      res.writeHead(204).end();
+      return;
+    }
+    throw new HttpError(405, `${method} not allowed on ${req.url}`);
   }
 
   private async login(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -548,6 +677,7 @@ export class Auth extends EventEmitter<{ changed: [username: string] }> {
       mustChangePassword: user.mustChangePassword,
       hostname: this.options.hostname,
       minPasswordLength: MIN_PASSWORD_LENGTH,
+      hub: this.options.hub ?? false,
     };
   }
 

@@ -9,8 +9,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { StreamStatus } from '../../../shared/protocol.ts';
-import { connection } from '../../connection.ts';
+import type { Connection } from '../../connection.ts';
 import { DownloadIcon, PauseIcon, PlayIcon, PlotIcon, PlusIcon, SlidersIcon } from '../../icons.tsx';
+import { useConnection } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { chartNow, PlotChart, type ChartSeries } from './PlotChart.tsx';
 import {
@@ -57,8 +58,8 @@ function download(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// plot_myrobot_20261022_140327.csv
-function fileName(prefix: string): string {
+// plot_myrobot_20261022_140327.csv: of the robot the connection reaches
+function fileName(prefix: string, connection: Connection): string {
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, '0');
   const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
@@ -67,6 +68,7 @@ function fileName(prefix: string): string {
 }
 
 function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) {
+  const connection = useConnection();
   const { series, invalid } = useMemo(() => parseSeries(config.series), [config.series]);
   const defaultSpan = Math.round(Math.min(BUFFER_MS / 1000, Math.max(1, config.window)) * 1000);
   const [view, setView] = useState<View>({ live: true, span: defaultSpan });
@@ -117,7 +119,7 @@ function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) 
             const targets = fields.map((field) => buffers.current.get(seriesPath(topic, field)));
             addSamples(targets, samples);
             // Paused, those shown are kept
-            const before = viewRef.current.live ? chartNow() - BUFFER_MS : -Infinity;
+            const before = viewRef.current.live ? chartNow(connection) - BUFFER_MS : -Infinity;
             targets.forEach((buffer) => buffer?.trim(before));
             refresh();
           },
@@ -130,11 +132,11 @@ function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) 
         clearTimeout(timer);
       }
     };
-  }, [fieldsKey]);
+  }, [connection, fieldsKey]);
 
   const changeSeries = (next: Series[]) => updateConfig({ series: seriesText(next) });
 
-  const { from, to } = viewSpan(view, chartNow());
+  const { from, to } = viewSpan(view, chartNow(connection));
   const plotted = series.map((s, index) => ({ s, color: COLORS[index], buffer: buffers.current.get(s.path)! }));
   const shown: ChartSeries[] = plotted
     .filter(({ s }) => !hidden.has(s.path))
@@ -170,9 +172,9 @@ function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) 
   const label = `Plot ${when}: ${plotted.map(({ s, buffer }) => `${seriesName(s)} ${valueText(buffer.valueAt(to))}`).join('; ')}`;
 
   const exportCsv = () => {
-    const span = viewSpan(viewRef.current, chartNow());
+    const span = viewSpan(viewRef.current, chartNow(connection));
     const columns = plotted.map(({ s, buffer }) => ({ name: seriesName(s), topic: s.topic, buffer }));
-    download(fileName('plot'), csvText(columns, span.from, span.to));
+    download(fileName('plot', connection), csvText(columns, span.from, span.to));
   };
 
   return (
@@ -224,7 +226,7 @@ function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) 
                   aria-label="Pause"
                   title="Pause (Space)"
                   disabled={editing}
-                  onClick={() => setView({ live: false, ...viewSpan(viewRef.current, chartNow()) })}
+                  onClick={() => setView({ live: false, ...viewSpan(viewRef.current, chartNow(connection)) })}
                 >
                   <PauseIcon width={16} height={16} />
                 </button>

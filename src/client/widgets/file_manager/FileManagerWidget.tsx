@@ -27,7 +27,8 @@ import {
 } from 'react';
 
 import type { FsConflict, FsDisk, FsEntry, FsOperation, FsPlaces, FsResult } from '../../../shared/file_manager.ts';
-import { ApiError, fsApi, type Upload } from '../../api.ts';
+import { LOCAL_ROBOT } from '../../../shared/robots.ts';
+import { ApiError, type Upload } from '../../api.ts';
 import { useDialogs } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import {
@@ -49,6 +50,7 @@ import {
   WrapIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useApi, useTarget } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { Details } from './Details.tsx';
 import { FileList, type ListHandlers } from './FileList.tsx';
@@ -100,9 +102,9 @@ const BESIDE_DETAILS_PX = 420;
 const DISKS_MS = 30_000;
 // Folders unfolded read at once, at most
 const MAX_UNFOLDED = 12;
-// Bookmarks made in a page, by widget: kept by the browser
+// Bookmarks made in a page, by widget and robot: kept by the browser
 const BOOKMARKS_KEY = 'tassello.fileManager.bookmarks';
-// Of the entries dragged from a file manager: their paths
+// Of the entries dragged from a file manager: their robot and paths
 const DRAG_TYPE = 'application/x-tassello-files';
 // Typing a name's first letters goes to it: within this
 const TYPE_AHEAD_MS = 800;
@@ -111,8 +113,8 @@ const TYPE_AHEAD_MS = 800;
 const MAX_CRUMBS = 5;
 const NARROW_CRUMBS_PX = 520;
 
-// Cut or copied: pasted into any file manager of the page
-let clipboard: { paths: string[]; cut: boolean } | null = null;
+// Cut or copied: pasted into any file manager of the page on the same robot
+let clipboard: { robot: string; paths: string[]; cut: boolean } | null = null;
 const clipboardListeners = new Set<() => void>();
 
 function setClipboard(next: typeof clipboard): void {
@@ -125,12 +127,17 @@ function subscribeClipboard(listener: () => void): () => void {
   return () => clipboardListeners.delete(listener);
 }
 
-// Entries moved or deleted by one file manager: the tabs of every one follow
-const fileEvents = new Set<(action: FileManagerAction) => void>();
+// Entries moved or deleted by one file manager: the tabs of every one on the
+// same robot follow
+const fileEvents = new Set<{ robot: string; dispatch: (action: FileManagerAction) => void }>();
 
-function announce(action: FileManagerAction): void {
-  fileEvents.forEach((listener) => listener(action));
+function announce(robot: string, action: FileManagerAction): void {
+  fileEvents.forEach((listener) => listener.robot === robot && listener.dispatch(action));
 }
+
+// Entries cut, copied or dragged on another robot: not pasted here. Those of
+// another ROS domain of the robot are, its files being the same.
+const ELSEWHERE = 'they are on another robot: download them, and upload them here';
 
 // A page leaving with changes not saved asks first
 let guarding = false;
@@ -185,7 +192,10 @@ function useNow(periodMs: number): number {
 }
 
 function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManagerConfig>) {
-  const sessionKey = `${panelId}/${instance.id}`;
+  const api = useApi();
+  const { robot } = useTarget();
+  // Its session and bookmarks, by robot: this server's under the key of before
+  const sessionKey = `${panelId}/${instance.id}${robot === LOCAL_ROBOT ? '' : `@${robot}`}`;
   const start = config.folder.trim() || '~';
   const [session] = useState(() => {
     const kept = sessions.get(sessionKey);
@@ -246,9 +256,10 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
   useEffect(guardUnload, []);
 
   useEffect(() => {
-    fileEvents.add(dispatch);
-    return () => void fileEvents.delete(dispatch);
-  }, []);
+    const listener = { robot, dispatch };
+    fileEvents.add(listener);
+    return () => void fileEvents.delete(listener);
+  }, [robot]);
 
   useEffect(() => {
     sessions.set(sessionKey, { config: startedFrom.current, state });
@@ -266,8 +277,8 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
   useEffect(() => setWrap(config.wrap), [config.wrap]);
 
   useEffect(() => {
-    fsApi.places().then(setPlaces, () => setPlaces({ home: '', user: '', ros: [] }));
-  }, []);
+    api.fs.places().then(setPlaces, () => setPlaces({ home: '', user: '', ros: [] }));
+  }, [api]);
 
   // A folder named as typed: ~/maps, package://my_robot/maps
   useEffect(() => {
@@ -276,14 +287,14 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
       return;
     }
     let current = true;
-    fsApi.list(state.folder).then(
+    api.fs.list(state.folder).then(
       (listing) => current && listing && dispatch({ type: 'resolved', from: state.folder, folder: listing.path }),
       (e: unknown) => current && setStartError(errorMessage(e)),
     );
     return () => {
       current = false;
     };
-  }, [state.folder]);
+  }, [api, state.folder]);
 
   // The folder the widget stays in
   useEffect(() => {
@@ -295,11 +306,11 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
       setRoot(typedPath(start, '/', ''));
       return;
     }
-    fsApi.list(start).then(
+    api.fs.list(start).then(
       (listing) => listing && setRoot(listing.path),
       () => setRoot(null),
     );
-  }, [config.confine, start]);
+  }, [api, config.confine, start]);
 
   useEffect(() => {
     const element = rootRef.current;
@@ -326,7 +337,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
     let current = true;
     const read = () => {
       if (document.visibilityState === 'visible') {
-        fsApi.disks().then(
+        api.fs.disks().then(
           (found) => current && setDisks(found),
           () => {},
         );
@@ -338,7 +349,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
       current = false;
       clearInterval(timer);
     };
-  }, [showSidebar, view, config.confine, disksAsked]);
+  }, [api, showSidebar, view, config.confine, disksAsked]);
 
   // The folders read: the one shown, and those unfolded under it
   const wanted = useMemo(
@@ -363,7 +374,10 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
     }
     return byPath;
   }, [rows]);
-  const cut = useMemo(() => new Set(shownClipboard?.cut ? shownClipboard.paths : []), [shownClipboard]);
+  const cut = useMemo(
+    () => new Set(shownClipboard?.cut && shownClipboard.robot === robot ? shownClipboard.paths : []),
+    [shownClipboard, robot],
+  );
 
   // Another folder: nothing selected, but what was asked for
   useEffect(() => {
@@ -454,7 +468,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
   const goTyped = async (typed: string) => {
     const target = typedPath(typed, folder || '/', home);
     try {
-      const details = await fsApi.details(target);
+      const details = await api.fs.details(target);
       if (details.kind === 'dir') {
         go(details.path);
       } else {
@@ -471,7 +485,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
 
   const operate = async (operation: FsOperation): Promise<FsResult | null> => {
     try {
-      return await fsApi.operate(operation);
+      return await api.fs.operate(operation);
     } catch (e) {
       notify(errorMessage(e), 'error');
       return null;
@@ -504,7 +518,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
       for (const source of sources) {
         const target = joinPath(to, baseName(source));
         if (made.includes(target)) {
-          announce({ type: 'moved', from: source, to: target });
+          announce(robot, { type: 'moved', from: source, to: target });
         }
       }
     }
@@ -556,7 +570,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
     }
     const result = await operate({ op: 'delete', paths });
     if (result) {
-      announce({ type: 'deleted', paths });
+      announce(robot, { type: 'deleted', paths });
       setSelected(new Set());
       notify(`Deleted ${listNames(paths.map(baseName), 2)}`);
     }
@@ -575,7 +589,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
     const result = await operate({ op: 'rename', path, name });
     if (result) {
       const target = result.paths[0];
-      announce({ type: 'moved', from: path, to: target });
+      announce(robot, { type: 'moved', from: path, to: target });
       revealPath(target);
     }
   };
@@ -620,7 +634,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
       notify('Download entries of one folder at a time', 'error');
       return;
     }
-    startDownload(fsApi.downloadUrl(paths));
+    startDownload(api.fs.downloadUrl(paths));
   };
 
   const upload = async (files: { file: File; name: string }[], into: string) => {
@@ -632,7 +646,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
       return;
     }
     // Of a folder not shown, read for its names
-    const known = listings.get(into)?.entries ?? (await fsApi.list(into).catch(() => undefined))?.entries;
+    const known = listings.get(into)?.entries ?? (await api.fs.list(into).catch(() => undefined))?.entries;
     const tops = [...new Set(files.map(({ name }) => name.split('/')[0]))];
     const taken = takenNames(known, tops);
     let conflict: FsConflict = 'ask';
@@ -669,7 +683,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
       const name = rest.length > 0 && renamed.has(top) ? [renamed.get(top)!, ...rest].join('/') : dropped;
       setUploads({ name: baseName(name), index, count: files.length, sent: sentBefore, total, abort });
       const sent = sentBefore;
-      current = fsApi.upload(into, name, file, conflict, (bytes) =>
+      current = api.fs.upload(into, name, file, conflict, (bytes) =>
         setUploads((shown) => shown && { ...shown, sent: sent + bytes }),
       );
       try {
@@ -704,6 +718,10 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
     if (!clipboard || readOnly) {
       return;
     }
+    if (clipboard.robot !== robot) {
+      notify(`Cannot paste the entries ${clipboard.cut ? 'cut' : 'copied'}: ${ELSEWHERE}`, 'error');
+      return;
+    }
     const { paths, cut: moving } = clipboard;
     if (moving) {
       setClipboard(null);
@@ -715,7 +733,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
     if (paths.length === 0 || (moving && readOnly)) {
       return;
     }
-    setClipboard({ paths, cut: moving });
+    setClipboard({ robot, paths, cut: moving });
     // For a terminal, too
     copyText(paths.join('\n')).catch(() => {});
     notify(`${moving ? 'Cut' : 'Copied'} ${listNames(paths.map(baseName), 2)}: paste ${paths.length === 1 ? 'it' : 'them'} into a folder`);
@@ -916,12 +934,12 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
       }
       dragged.current = paths;
       event.dataTransfer.effectAllowed = readOnly ? 'copy' : 'copyMove';
-      event.dataTransfer.setData(DRAG_TYPE, JSON.stringify(paths));
+      event.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ robot, paths }));
       event.dataTransfer.setData('text/plain', paths.join('\n'));
       const entry = entries.get(path);
       // Chrome downloads a file dragged out of the page
       if (paths.length === 1 && entry?.kind === 'file') {
-        event.dataTransfer.setData('DownloadURL', `application/octet-stream:${entry.name}:${new URL(fsApi.downloadUrl([path]), location.href).href}`);
+        event.dataTransfer.setData('DownloadURL', `application/octet-stream:${entry.name}:${new URL(api.fs.downloadUrl([path]), location.href).href}`);
       }
     },
     onDragEnd: () => {
@@ -965,7 +983,12 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
     }
     const ours = event.dataTransfer.getData(DRAG_TYPE);
     if (ours) {
-      void transfer(event.ctrlKey ? 'copy' : 'move', JSON.parse(ours) as string[], target);
+      const from = JSON.parse(ours) as { robot: string; paths: string[] };
+      if (from.robot !== robot) {
+        notify(`Cannot ${event.ctrlKey ? 'copy' : 'move'} the entries dragged: ${ELSEWHERE}`, 'error');
+        return;
+      }
+      void transfer(event.ctrlKey ? 'copy' : 'move', from.paths, target);
     } else if (event.dataTransfer.types.includes('Files')) {
       droppedFiles(event.dataTransfer).then(
         (files) => void upload(files, target),
@@ -1090,12 +1113,12 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
         continue;
       }
       requested.current.add(key);
-      fsApi.readText(tab.path).then(
+      api.fs.readText(tab.path).then(
         (file) => file && dispatch({ type: 'read', id: tab.id, file }),
         (e: unknown) => dispatch({ type: 'failed', id: tab.id, error: errorMessage(e) }),
       );
     }
-  }, [state.tabs]);
+  }, [api, state.tabs]);
 
   // Changed on the robot: polled
   useEffect(() => {
@@ -1107,14 +1130,14 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
         if (tab.kind !== 'text' || tab.stamp === null || tab.missing) {
           continue;
         }
-        fsApi.readText(tab.path, tab.stamp).then(
+        api.fs.readText(tab.path, tab.stamp).then(
           (file) => file && dispatch({ type: 'changed', id: tab.id, file }),
           (e: unknown) => e instanceof ApiError && e.status === 404 && dispatch({ type: 'missing', id: tab.id }),
         );
       }
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [api]);
 
   const textOf = (tab: TextTab) => (tab.eol === '\r\n' ? tab.text!.replace(/\n/g, '\r\n') : tab.text!);
 
@@ -1133,7 +1156,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
     const text = tab.text;
     setSaving(tab.id);
     try {
-      const result = await fsApi.saveText(tab.path, textOf(tab), tab.missing ? null : tab.base, tab.missing);
+      const result = await api.fs.saveText(tab.path, textOf(tab), tab.missing ? null : tab.base, tab.missing);
       if (result.conflict) {
         dispatch({ type: 'conflict', id: tab.id, version: result.version, stamp: result.stamp });
         notify('Not saved: the file changed on the robot since it was read', 'error');

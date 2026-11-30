@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { PublishQos, TopicDetails as Details, TopicEcho, TopicEndpoint, TopicStats } from '../../../shared/monitor.ts';
-import { connection } from '../../connection.ts';
+import { targetKey } from '../../../shared/robots.ts';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -21,6 +21,7 @@ import {
   StopIcon,
   TopicIcon,
 } from '../../icons.tsx';
+import { useConnection, useTarget } from '../../target.tsx';
 import { MessageForm } from './MessageForm.tsx';
 import { MessageView } from './MessageView.tsx';
 import {
@@ -62,6 +63,7 @@ interface Draft {
   qos: PublishQos;
 }
 
+// By target, topic and type
 const drafts = new Map<string, Draft>();
 
 // The options, and the value chosen if another (the widget's property)
@@ -365,11 +367,12 @@ function Endpoint({ endpoint, self }: { endpoint: TopicEndpoint; self: string })
 }
 
 function InfoView({ topic, self }: { topic: string; self: string }) {
+  const connection = useConnection();
   const [details, setDetails] = useState<Details | null>(null);
   useEffect(() => {
     setDetails(null);
     return connection.subscribeTopicInfo(topic, setDetails);
-  }, [topic]);
+  }, [connection, topic]);
   if (!details) {
     return <p className="mon-muted">Reading its endpoints…</p>;
   }
@@ -614,6 +617,8 @@ export function TopicDetails({
   publishings: Publishings;
   onClose: () => void;
 }) {
+  const connection = useConnection();
+  const target = useTarget();
   const [tab, setTab] = useState<TopicTab>(initialTab);
   const type = topic.types[0] ?? '';
   const [windowSize, setWindowSize] = useState(window);
@@ -625,7 +630,7 @@ export function TopicDetails({
   const [echoes, setEchoes] = useState<TopicEcho[]>([]);
   const [stats, setStats] = useState<TopicStats | null>(null);
   const [status, setStatus] = useState({ state: 'waiting', message: '' });
-  const draftKey = `${topic.name} ${type}`;
+  const draftKey = `${targetKey(target)} ${topic.name} ${type}`;
   const [draft, setDraft] = useState<Draft | null>(() => drafts.get(draftKey) ?? null);
   const { info } = useInterface(tab === 'rate' && type ? type : null);
   const hasHeader = info?.schemas[type]?.fields[0]?.type === 'std_msgs/msg/Header';
@@ -654,7 +659,7 @@ export function TopicDetails({
         },
       },
     );
-  }, [topic.name, following, windowSize, field, truncateLength]);
+  }, [connection, topic.name, following, windowSize, field, truncateLength]);
 
   // Other messages: those of before are not of them
   useEffect(() => setEchoes([]), [topic.name, field, truncateLength]);

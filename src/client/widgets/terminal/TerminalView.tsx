@@ -15,7 +15,8 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 
 import { TERMINAL_SCROLLBACK, type StreamStatus } from '../../../shared/protocol.ts';
-import { connection, useConnectionStatus } from '../../connection.ts';
+import { targetKey } from '../../../shared/robots.ts';
+import { HOME_TARGET } from '../../connections.ts';
 import { Modal } from '../../dialogs.tsx';
 import {
   ClipboardIcon,
@@ -26,6 +27,7 @@ import {
   TextLargerIcon,
   TextSmallerIcon,
 } from '../../icons.tsx';
+import { useConnection, useConnectionStatus, useTarget } from '../../target.tsx';
 import { ExtraKeys, type ModifierState } from './ExtraKeys.tsx';
 import { keySequence, parseKeys, withModifiers, type ExtraKey, type Modifier, type Modifiers } from './keys.ts';
 import type { TerminalConfig } from './TerminalWidget.tsx';
@@ -97,9 +99,12 @@ const LIGHT: ITheme = {
 };
 
 // The name of the widget's terminal on the robot: kept for as long as the
-// browser's tab, so that the tab finds its terminal again after a reload
-function terminalName(panelId: string, widgetId: string): string {
-  const key = `tassello.terminal:${panelId}/${widgetId}`;
+// browser's tab, so that the tab finds its terminal again after a reload. One
+// for each target it reaches (targetKey), as a terminal opened by its name on
+// another ROS domain would start again on it; this server's on its own domain
+// keeps the key of before.
+function terminalName(panelId: string, widgetId: string, reached: string): string {
+  const key = `tassello.terminal:${panelId}/${widgetId}${reached === targetKey(HOME_TARGET) ? '' : `:${reached}`}`;
   try {
     const known = sessionStorage.getItem(key);
     if (known && /^[\w-]{1,64}$/.test(known)) {
@@ -258,7 +263,9 @@ export default function TerminalView({
   widgetId: string;
   editing: boolean;
 }) {
-  const name = useMemo(() => terminalName(panelId, widgetId), [panelId, widgetId]);
+  const connection = useConnection();
+  const reached = targetKey(useTarget());
+  const name = useMemo(() => terminalName(panelId, widgetId, reached), [panelId, widgetId, reached]);
   const screenRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
@@ -320,7 +327,7 @@ export default function TerminalView({
     if (idRef.current !== null && connection.restartTerminal(idRef.current)) {
       restartingRef.current = true;
     }
-  }, []);
+  }, [connection]);
 
   const send = useCallback(
     (data: string) => {
@@ -336,7 +343,7 @@ export default function TerminalView({
       }
       connection.terminalInput(idRef.current, data);
     },
-    [restart],
+    [connection, restart],
   );
 
   // The terminal, for the widget's life
@@ -472,7 +479,7 @@ export default function TerminalView({
       idRef.current = null;
       unsubscribe();
     };
-  }, [name, config.command, config.folder]);
+  }, [connection, name, config.command, config.folder]);
 
   useEffect(() => {
     const term = termRef.current!;

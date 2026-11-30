@@ -4,23 +4,26 @@
 import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
 
 import type { InterfaceInfo } from '../../../shared/monitor.ts';
-import { connection } from '../../connection.ts';
 import { CloseIcon, CopyIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection } from '../../target.tsx';
 import { copyText } from '../file_manager/folders.ts';
 
+// The time on the clock of the server the widget reaches
 export function useNow(periodMs: number): number {
+  const connection = useConnection();
   const [now, setNow] = useState(() => connection.serverNow());
   useEffect(() => {
     const timer = setInterval(() => setNow(connection.serverNow()), periodMs);
     return () => clearInterval(timer);
-  }, [periodMs]);
+  }, [connection, periodMs]);
   return now;
 }
 
 // An interface's definition and schemas, null while asked; its error if it
 // could not be had
 export function useInterface(type: string | null): { info: InterfaceInfo | null; error: string | null } {
+  const connection = useConnection();
   const [state, setState] = useState<{ info: InterfaceInfo | null; error: string | null; type: string | null }>({
     info: null,
     error: null,
@@ -38,7 +41,7 @@ export function useInterface(type: string | null): { info: InterfaceInfo | null;
     return () => {
       live = false;
     };
-  }, [type]);
+  }, [connection, type]);
   return state.type === type ? state : { info: null, error: null };
 }
 

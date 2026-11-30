@@ -5,8 +5,8 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import type { NetworkUpdate } from '../../../shared/protocol.ts';
-import { connection } from '../../connection.ts';
 import { WifiIcon, WifiOffIcon } from '../../icons.tsx';
+import { useConnection } from '../../target.tsx';
 import { SignalIcon } from '../networking/parts.tsx';
 import { defineStatusWidget, type StatusWidgetProps } from '../types.ts';
 import { wifiReading } from './model.ts';
@@ -19,8 +19,9 @@ interface WifiStatusConfig {
 }
 
 function useNetwork(): NetworkUpdate | null {
+  const connection = useConnection();
   const [state, setState] = useState<NetworkUpdate | null>(null);
-  useEffect(() => connection.subscribeNetwork(setState, { scan: false }), []);
+  useEffect(() => connection.subscribeNetwork(setState, { scan: false }), [connection]);
   return state;
 }
 

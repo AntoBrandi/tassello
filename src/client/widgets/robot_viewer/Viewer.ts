@@ -37,7 +37,8 @@ import { CSS2DRenderer, type CSS2DObject } from 'three/examples/jsm/renderers/CS
 
 import type { DisplayInstance } from '../../../shared/panel.ts';
 import type { Pose3D, TfFramesUpdate } from '../../../shared/protocol.ts';
-import { connection } from '../../connection.ts';
+import type { TargetApi } from '../../api.ts';
+import type { Connection } from '../../connection.ts';
 import type { RegisteredDisplay } from '../types.ts';
 import {
   normalizeFrame,
@@ -196,6 +197,9 @@ function shown(object: Object3D): boolean {
 
 export class Viewer {
   private readonly container: HTMLElement;
+  // What it reaches, and its displays
+  private readonly connection: Connection;
+  private readonly api: TargetApi;
   private readonly onState: (state: ViewerState) => void;
   private readonly renderer: WebGLRenderer;
   private readonly labels = new CSS2DRenderer();
@@ -244,8 +248,10 @@ export class Viewer {
   private hoverQueued = 0;
   private menu: { element: HTMLElement; slot: Slot } | null = null;
 
-  constructor(container: HTMLElement, onState: (state: ViewerState) => void) {
+  constructor(container: HTMLElement, connection: Connection, api: TargetApi, onState: (state: ViewerState) => void) {
     this.container = container;
+    this.connection = connection;
+    this.api = api;
     this.onState = onState;
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -583,6 +589,8 @@ export class Viewer {
   private contextOf(slot: Slot): DisplayContext {
     const viewer = this;
     return {
+      connection: this.connection,
+      api: this.api,
       get fixedFrame() {
         return viewer.fixedFrame;
       },
@@ -713,8 +721,9 @@ export class Viewer {
 
   private subscribeFrames(): void {
     this.unsubscribeFrames?.();
-    this.unsubscribeFrames = connection.subscribeTfFrames({ fixedFrame: this.fixedFrame, rate: TF_RATE }, (update) =>
-      this.onFrames(update),
+    this.unsubscribeFrames = this.connection.subscribeTfFrames(
+      { fixedFrame: this.fixedFrame, rate: TF_RATE },
+      (update) => this.onFrames(update),
     );
   }
 

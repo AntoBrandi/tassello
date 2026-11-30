@@ -12,7 +12,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import type { LogEntry, StreamStatus } from '../../../shared/protocol.ts';
-import { connection } from '../../connection.ts';
+import type { Connection } from '../../connection.ts';
 import {
   ArrowDownToLineIcon,
   BanIcon,
@@ -27,6 +27,7 @@ import {
   TrashIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { LogList } from './LogList.tsx';
 import {
@@ -97,8 +98,8 @@ function download(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// rosout_myrobot_20261020_140327.log
-function fileName(): string {
+// rosout_myrobot_20261020_140327.log: of the robot the connection reaches
+function fileName(connection: Connection): string {
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, '0');
   const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
@@ -239,6 +240,7 @@ function LogDetails({
 }
 
 function LogsWidget({ config }: WidgetProps<LogsConfig>) {
+  const connection = useConnection();
   const [model, dispatch] = useReducer(reduce, EMPTY);
   const [status, setStatus] = useState<{ state: StreamStatus['state']; message: string }>({
     state: 'waiting',
@@ -278,7 +280,7 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
         update: (update) => dispatch({ type: 'update', update }),
       },
     );
-  }, [topic]);
+  }, [connection, topic]);
 
   // Another log: from its newest
   useEffect(() => {
@@ -488,7 +490,7 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
             title="Download the messages shown"
             aria-label="Download the messages shown"
             disabled={view.shown.length === 0}
-            onClick={() => download(fileName(), view.shown.map(logLine).join('\n') + '\n')}
+            onClick={() => download(fileName(connection), view.shown.map(logLine).join('\n') + '\n')}
           >
             <DownloadIcon width={17} height={17} />
           </button>

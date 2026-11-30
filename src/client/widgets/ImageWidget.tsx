@@ -4,8 +4,8 @@
 
 import { useEffect, useState } from 'react';
 
-import { imageUrl } from '../api.ts';
 import { ImageIcon } from '../icons.tsx';
+import { useApi } from '../target.tsx';
 import { defineWidget, type WidgetProps } from './types.ts';
 
 interface ImageConfig {
@@ -15,7 +15,7 @@ interface ImageConfig {
 }
 
 function ImageWidget({ config }: WidgetProps<ImageConfig>) {
-  const url = imageUrl(config.image);
+  const url = useApi().imageUrl(config.image);
   const [version, setVersion] = useState(0);
   const [failed, setFailed] = useState(false);
 

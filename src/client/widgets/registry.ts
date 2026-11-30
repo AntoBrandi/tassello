@@ -19,6 +19,7 @@ import { buttonWidget } from './ButtonWidget.tsx';
 import { cameraWidget } from './CameraWidget.tsx';
 import { diagnosticsWidget } from './diagnostics/DiagnosticsWidget.tsx';
 import { fileManagerWidget } from './file_manager/FileManagerWidget.tsx';
+import { fleetWidget } from './fleet/FleetWidget.tsx';
 import { imageWidget } from './ImageWidget.tsx';
 import { logsWidget } from './logs/LogsWidget.tsx';
 import { monitorWidget } from './monitor/MonitorWidget.tsx';
@@ -68,6 +69,7 @@ const CORE: RegisteredWidget[] = [
   terminalWidget,
   networkingWidget,
   systemMonitorWidget,
+  fleetWidget,
 ];
 
 const CORE_STATUS: RegisteredStatusWidget[] = [wifiStatusWidget, cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget];
@@ -93,6 +95,20 @@ export function widgetEntries() {
 
 export function widgetDefinition(type: string): RegisteredWidget | undefined {
   return registry.definition(type);
+}
+
+// The plugin whose widgets of that type are, null if Tassello's
+export function widgetPlugin(type: string): string | null {
+  return registry.pluginOf(type);
+}
+
+// Whether its widgets may reach a robot of their own (a hub's)
+export function widgetRobotAware(type: string): boolean {
+  return registry.robotAware(type);
+}
+
+export function statusWidgetRobotAware(type: string): boolean {
+  return statusRegistry.robotAware(type);
 }
 
 export function statusWidgetEntries() {

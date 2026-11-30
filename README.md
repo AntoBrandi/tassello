@@ -17,6 +17,8 @@ and plugins add more.
   downloaded and played back), a file manager, a terminal, its networks (Wi-Fi
   joined, connections switched, the robot as an access point), and its computer: CPU, memory,
   temperatures, a Raspberry Pi's throttling, a Jetson's GPU and power, disks and networks.
+- **Fleets**: one Tassello started with `--hub` shows every robot's: a panel reaches a robot (or
+  one chosen in the top bar), a widget its own, and the Fleet widget lists them side by side.
 - **Plugins**: widgets of your own, with server-side code if they need it, as npm or ROS packages.
 - **One process**: a ROS 2 node in Node.js. Nothing to install on the robot but Node.js.
 
@@ -81,12 +83,15 @@ tassello [options] [--ros-args ...]
       --anonymous-role <r>  viewer: anyone not signed in watches, as a viewer
                             (kiosks); signing in operates. none: everyone signs in
       --frame-ancestors <l> sites that may frame the page, e.g. "'self' https://ops.example.com" ('none')
+      --hub                 a hub: its panels and widgets also reach other robots' Tassellos, see Fleets
 
 tassello users <list|add|passwd|role|disable|enable|remove> ...   the users, see Security
+tassello tokens <list|add|role|remove> ...                        the hubs reaching this robot
+tassello robots <list|add|remove> ...                             a hub's robots, see Fleets
 ```
 
-ROS arguments go after `--ros-args`, e.g. `tassello --ros-args -p use_sim_time:=true`. The port
-and the panels directory are also the node's parameters `port` and `panels_dir`.
+ROS arguments go after `--ros-args`, e.g. `tassello --ros-args -p use_sim_time:=true`. The port,
+the panels directory and `--hub` are also the node's parameters `port`, `panels_dir` and `hub`.
 
 ### As a service
 
@@ -646,6 +651,31 @@ Notes on some of them:
   device's own interfaces (not docker's bridges, VPN clients' tunnels: their traffic is the
   devices' too), or those of its *interfaces* (`wlan0, tun*`). Each section can be hidden.
 
+## Fleets
+
+Each robot runs its Tassello. One more, started with `--hub` (on a PC, or a robot), shows them
+all, signed in once, its panels and widgets reaching the robots through it:
+
+```bash
+tassello --hub
+```
+
+- an administrator adds the robots (account menu, **Robots…**): each by signing in on it once as
+  one of its administrators, or with a token it gave (`tassello tokens add hub-ops` on the robot,
+  the same for a whole fleet);
+- a panel reaches a robot, or one **chosen when viewing** from the top bar (`#/navigation@tb1`):
+  one panel for the fleet, a widget added once (**⋯ → Robot…**), on a ROS domain of it (a bag
+  replayed apart from its topics);
+- a widget may reach its own robot and domain (its **Robot** and **ROS domain** properties): robot
+  A's camera next to robot B's;
+- the **Fleet** widget lists the robots side by side, with fields of their topics.
+
+The hub relays each widget's connection to its robot as it is: the robot compresses its images,
+thins its points and stops its teleop as it does for its own pages, and checks every message for
+the hub's user, whose role there is never above the token's. A hub's buttons run their commands
+on the robot, as saved in the hub's panel. Without `--hub`, Tassello is as before.
+See **[docs/fleet.md](docs/fleet.md)**.
+
 ## Plugins
 
 A plugin adds widgets, and server-side code if they need it, to any Tassello: an npm package or
@@ -794,7 +824,13 @@ Safety and bandwidth are the server's concern:
 - A button runs the command saved in its panel, never one sent by the page.
 - A page reaches one ROS domain, its panel's (`/ws?domain=<id>`), and the server keeps a node on
   each domain its pages asked for: what is said above of a topic, a map or a log is said of each
-  domain's.
+  domain's. A widget with a domain of its own has a connection of its own, on it.
+- A hub (`--hub`) relays a page's connection to a robot (`/robots/<id>/ws`) frame by frame, the
+  frames' acknowledgements included, so that the robot paces its cameras and points to the page
+  as to its own; a page slower than the robot's messages slows the robot's sending, not the hub's
+  memory. The robot's REST answers (meshes, downloads, uploads) are streamed through, not held.
+  The hub keeps one link to each robot, pinged every 10 s: a robot that stops answering is seen
+  within seconds.
 - A terminal's pseudo-terminal is opened by a few lines of Python (ROS 2's own), no native module
   to build. Its output is also played on a terminal of the server's own (xterm.js, headless), which
   paces the program, never the pages: a page gets at most 256 KB ahead of what it has drawn, and a

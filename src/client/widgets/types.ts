@@ -46,7 +46,12 @@ type PropertyKind<V> = [V] extends [boolean]
       : [V] extends [DisplayInstance[]]
         ? // A Robot Viewer's displays: a list, each of its own properties
           { kind: 'displays'; default: V }
-        : never;
+        : [V] extends [string[]]
+          ? // A hub's robots (tassello --hub): '*' (all of them), '#tag',
+            // robots' ids, 'local' (this server), for a multi-robot widget
+            // (useRobots, RobotScope)
+            { kind: 'robots'; default: V }
+          : never;
 
 // A property of a widget, edited in the properties panel. Its value is stored
 // in the widget's config; the default stands in for a missing or mistyped one.
@@ -80,6 +85,10 @@ export interface WidgetDefinition<C> {
   // Upgrades a config saved by an earlier version of the widget, before its
   // properties are read from it: e.g. properties renamed
   migrate?: (stored: Record<string, unknown>) => Record<string, unknown>;
+  // It reaches its robot through useConnection(), useApi() (tassello/sdk),
+  // not the SDK's connection: it may then reach a robot of its own, not its
+  // panel's (a hub's, tassello --hub). Tassello's own widgets do.
+  robotAware?: boolean;
 }
 
 // The same, with the config type erased: what the registry holds
@@ -97,6 +106,7 @@ export type Property = PropertyBase<Config, string> &
       }
     | { kind: 'image' | 'behavior-tree'; default: string; placeholder?: string }
     | { kind: 'displays'; default: DisplayInstance[] }
+    | { kind: 'robots'; default: string[] }
   );
 
 export interface RegisteredWidget extends Omit<WidgetDefinition<Config>, 'properties'> {
@@ -137,6 +147,8 @@ export interface StatusWidgetDefinition<C> {
   minWidth: number;
   properties: PropertySchema<C>[];
   component: ComponentType<StatusWidgetProps<C>>;
+  // As a widget's: it reaches its robot through useConnection(), useApi()
+  robotAware?: boolean;
 }
 
 export interface RegisteredStatusWidget extends Omit<StatusWidgetDefinition<Config>, 'properties'> {

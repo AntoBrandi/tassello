@@ -6,10 +6,10 @@ import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 
 import type { GraphSnapshot } from '../../../shared/monitor.ts';
 import type { BagCapabilities, BagInfo, Playback } from '../../../shared/rosbag.ts';
-import { connection } from '../../connection.ts';
 import { Modal } from '../../dialogs.tsx';
 import { SearchIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection } from '../../target.tsx';
 import { isHiddenName } from '../monitor/model.ts';
 import { elapsed, formatDuration, newBagPath, optionsSummary, topicRate } from './model.ts';
 import { BagPathField, FALLBACK_CAPABILITIES, loadRecordOptions, RecordOptionsFields, saveRecordOptions } from './parts.tsx';
@@ -49,9 +49,10 @@ export function RecordDialog({
   capabilities: BagCapabilities | null;
   onClose: () => void;
 }) {
+  const connection = useConnection();
   const id = useId();
   const [graph, setGraph] = useState<GraphSnapshot | null>(null);
-  useEffect(() => connection.subscribeGraph(setGraph), []);
+  useEffect(() => connection.subscribeGraph(setGraph), [connection]);
   const [path, setPath] = useState(() => newBagPath(folder, 'rosbag2'));
   const [all, setAll] = useState(false);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(topics));
@@ -218,6 +219,7 @@ export function RecordDialog({
 }
 
 export function PlayDialog({ bag, last, onClose }: { bag: BagInfo; last: Playback | null; onClose: () => void }) {
+  const connection = useConnection();
   const id = useId();
   const again = last?.path === bag.path ? last : null;
   const [rate, setRate] = useState(again?.rate ?? 1);

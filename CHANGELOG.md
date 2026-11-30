@@ -6,6 +6,45 @@ noted here.
 
 ## Unreleased
 
+- **Fleets: robots on one dashboard.** A Tassello started with `--hub` (the ROS parameter `hub`)
+  reaches other robots' Tassellos, listed by its administrators (account menu, **Robots…**, or
+  `tassello robots add`), each added by signing in on it once as one of its administrators, or
+  with an access token it gave (`tassello tokens add`, or **Hubs reaching this robot…** on it;
+  the same token for a whole fleet). The hub relays its pages' WebSockets and REST requests to the
+  robots (`/robots/<id>/ws`, `/robots/<id>/api/...`) as they are, signed in once, the robots
+  reached from the hub only. A robot's certificate no authority vouches for is pinned once
+  confirmed. Without `--hub`, nothing changes. See [docs/fleet.md](docs/fleet.md).
+  - **A panel's robot**: this server, a robot, or one **chosen when viewing** among all the
+    robots, a tag or some, from the top bar (`#/<panel>@<robot>`): one panel for a fleet. The
+    panel's **ROS domain** is a domain of its robot (**⋯ → Robot…**, `robot`, `robotPicker` and
+    `domainId` in its file).
+  - **A widget's robot and domain**: each widget and status widget may reach its own (**Robot**,
+    **ROS domain** in its properties, `robot` and `domainId` in the panel's file), shown in its
+    corner: robot A's camera next to robot B's, or a bag replayed on another domain next to the
+    robot live, on this server too.
+  - **Fleet**, a widget: the robots of a selection side by side, reached or not, with fields of
+    their topics as columns; a row opens a panel for that robot.
+  - **Import from a robot** (**⋯**): a robot's own panels become the hub's, reaching it.
+  - A widget whose robot the hub does not have, or does not reach (off, refused, another version),
+    says so and reaches nothing else; **⋯ → Robot…** replaces the robots a panel names that the
+    hub does not have.
+  - A hub's users act on a robot as `<user>@<token name>`, with their role on the hub never above
+    the token's; a wrong token is refused even with `--anonymous-role viewer`; removing a token
+    closes its connections. The hub's buttons run their commands on the robot over the hub's link
+    (`/hub-link`), with an administrator's token only; a page never sends one.
+  - `GET /api/info`: what a server runs (`ServerInfo`). `PROTOCOL_VERSION` (`hello.protocol`): a
+    hub reaches robots of the same.
+- **Plugin API** (`tassello/sdk`): `useConnection()`, `useApi()` (`TargetApi`: topics, files
+  (`fs`), uploads, `imageUrl`, `packageUrl`), `useTarget()`, `useMay(role)`, and for several
+  robots the `robots` property kind, `useRobots(selection)`, `RobotScope`, `useRobot()`,
+  `useRobotStatus()`. `robotAware: true` in a widget's (or status widget's) definition lets it
+  reach a robot of its own. `connection`, `fsApi` and `imageUrl` are now the shown panel's
+  (`connection` sends `command.*` to the page's server); `chartNow(connection?)`;
+  `useCommandState(panelId, widgetId, robot?)`, and `command.run` / `command.stop` take the
+  widget's `robot`. `tassello/viewer`: a display's `this.connection` and `this.api` are its
+  viewer's; `loadRobot`, `loadMeshResource` and `resourceUrl` take a `TargetApi`.
+- `tassello/server`: a hub's users' `session.user.provider` is `'hub'`.
+
 - **Rosbags: Repair.** A bag whose recording did not end (the recorder killed, the robot turned
   off) has no `metadata.yaml`, and `ros2 bag` does not play it: *Repair* (beside the bag's
   warning, or in its **⋯** menu) writes it from the bag's files, as `ros2 bag reindex` does, but

@@ -1,5 +1,6 @@
 // The dashboard: a top bar (panel, mode, edit tools) over the current panel's
-// board. The panel shown is the one in the URL (#/<panel id>), so that a panel
+// board. The panel shown is the one in the URL (#/<panel id>, #/<panel
+// id>@<robot> for a panel whose robot is chosen when viewing), so that a panel
 // can be bookmarked. In edit mode every change is saved on the fly, and can be
 // undone.
 //
@@ -12,24 +13,31 @@
 //
 // Above the board, the panel's status bar (see board/StatusBar.tsx): shown if
 // it has status widgets, edited, saved and undone with the rest of the panel.
+//
+// The panel's widgets reach its robot and ROS domain, or their own (on a hub,
+// tassello --hub: see target.tsx); the page's own server (HOME) tells it of
+// the panels' changes and runs the buttons' commands.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { Device, Panel, PanelSummary, Rect, StatusWidgetInstance, WidgetInstance } from '../shared/panel.ts';
-import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 import type { Role } from '../shared/auth.ts';
 import { NEW_PANEL_ROLE } from '../shared/panel.ts';
+import { LOCAL_ROBOT, resolveSelection, type TargetFields } from '../shared/robots.ts';
 import { AccountMenu } from './account/AccountMenu.tsx';
-import { domainLabel, PanelDomainDialog } from './PanelDomainDialog.tsx';
+import { RobotsDialog } from './account/RobotsDialog.tsx';
+import { ImportRobotPanelsDialog } from './ImportRobotPanelsDialog.tsx';
+import { PanelRobotDialog, targetLabel, withTarget } from './PanelRobotDialog.tsx';
 import { PanelVisibilityDialog, VISIBILITY_LABELS } from './PanelVisibilityDialog.tsx';
-import { api } from './api.ts';
-import { may, signInEnabled } from './auth.ts';
+import { api, clientHeader } from './api.ts';
+import { isHub, may, serverHostname, signInEnabled } from './auth.ts';
 import { Board } from './board/Board.tsx';
 import { freeSpot } from './board/geometry.ts';
 import { DEVICES, deviceFor, fits, layoutFor, movedBy, withHidden, withoutLayout, withRects } from './board/layouts.ts';
 import { StatusBar } from './board/StatusBar.tsx';
 import { freePlace, STATUS_COLUMNS, statusLayout } from './board/status_bar.ts';
-import { connection, useConnectionStatus } from './connection.ts';
+import type { Connection } from './connection.ts';
+import { connectionTo, home, onConnectionError, retain, setShownTarget } from './connections.ts';
 import { useDialogs } from './dialogs.tsx';
 import { PropertiesPanel } from './editor/PropertiesPanel.tsx';
 import { WidgetPalette } from './editor/WidgetPalette.tsx';
@@ -46,7 +54,23 @@ import {
 } from './icons.tsx';
 import { notify, Notifications } from './notifications.tsx';
 import { freeName, panelFile, panelFileName, panelFileText, readPanelFile } from './panel_files.ts';
-import { statusWidgetDefinition, statusWidgetEntries, widgetDefinition, widgetEntries } from './widgets/registry.ts';
+import { localRobot, robotName, useRobotsState } from './robots.ts';
+import {
+  PanelTargetProvider,
+  reachKey,
+  reachMessage,
+  TargetProvider,
+  useConnectionStatusOf,
+  useReach,
+} from './target.tsx';
+import {
+  statusWidgetDefinition,
+  statusWidgetEntries,
+  statusWidgetRobotAware,
+  widgetDefinition,
+  widgetEntries,
+  widgetRobotAware,
+} from './widgets/registry.ts';
 import type { RegisteredStatusWidget, RegisteredWidget } from './widgets/types.ts';
 
 type Mode = 'view' | 'edit';
@@ -71,12 +95,23 @@ function useWindowDevice(): Device {
   return device;
 }
 
-function hashPanelId(): string {
-  return decodeURIComponent(location.hash.replace(/^#\/?/, ''));
+// #/<panel id>, or #/<panel id>@<robot>: its robot, chosen when viewing
+export function parseHash(hash: string): { panelId: string; robot: string | null } {
+  const text = decodeURIComponent(hash.replace(/^#\/?/, ''));
+  const at = text.lastIndexOf('@');
+  return at < 0 ? { panelId: text, robot: null } : { panelId: text.slice(0, at), robot: text.slice(at + 1) || null };
 }
 
-function showPanel(id: string, replace = false): void {
-  const url = `#/${encodeURIComponent(id)}`;
+function hashPanelId(): string {
+  return parseHash(location.hash).panelId;
+}
+
+function hashRobot(): string | null {
+  return parseHash(location.hash).robot;
+}
+
+function showPanel(id: string, replace = false, robot: string | null = null): void {
+  const url = `#/${encodeURIComponent(id)}${robot ? `@${encodeURIComponent(robot)}` : ''}`;
   if (replace) {
     history.replaceState(null, '', url);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -156,7 +191,7 @@ function usePanelSaver() {
         pending.current = null;
         fetch(`/api/panels/${encodeURIComponent(panel.id)}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json', [DASHBOARD_CLIENT_HEADER]: connection.clientId ?? '' },
+          headers: { 'Content-Type': 'application/json', ...clientHeader() },
           body: JSON.stringify(panel),
           keepalive: true,
         });
@@ -174,12 +209,19 @@ function usePanelSaver() {
 }
 
 export function App() {
-  const status = useConnectionStatus();
+  // This server's: the panels' changes, the buttons' commands
+  const connection = home();
+  const status = useConnectionStatusOf(connection);
+  const robotsState = useRobotsState();
+  const hub = isHub();
   const dialogs = useDialogs();
   const [saveState, saver] = usePanelSaver();
 
   const [panels, setPanels] = useState<PanelSummary[] | null>(null);
   const [panelId, setPanelId] = useState(hashPanelId);
+  // The robot chosen in the top bar, for a panel whose robot is chosen when
+  // viewing
+  const [picked, setPicked] = useState(hashRobot);
   const panelIdRef = useRef(panelId);
   panelIdRef.current = panelId;
   const [panel, setPanelState] = useState<Panel | null>(null);
@@ -208,13 +250,8 @@ export function App() {
   deviceRef.current = device;
   const layout = useMemo(() => (panel ? layoutFor(panel, device, minSize) : null), [panel, device]);
 
-  // The page reaches the shown panel's ROS domain: connected on it before its
-  // widgets subscribe, so that they never see another's
   const setPanel = useCallback((next: Panel | null) => {
     panelRef.current = next;
-    if (next) {
-      connection.setDomain(next.domainId ?? null);
-    }
     setPanelState(next);
   }, []);
 
@@ -268,7 +305,10 @@ export function App() {
   }, [saver, setPanel]);
 
   useEffect(() => {
-    const onHashChange = () => setPanelId(hashPanelId());
+    const onHashChange = () => {
+      setPanelId(hashPanelId());
+      setPicked(hashRobot());
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
@@ -326,6 +366,17 @@ export function App() {
     };
   }, [panelId, panelListed, loadPanel, saver]);
 
+  // What the robots' servers report, named
+  useEffect(
+    () =>
+      onConnectionError((from, message) => {
+        if (from !== connection) {
+          notify(`${robotName(from.target.robot)}: ${message}`, 'error');
+        }
+      }),
+    [connection],
+  );
+
   // Changes made on other pages
   useEffect(
     () =>
@@ -341,7 +392,7 @@ export function App() {
           void loadPanel(message.id);
         }
       }),
-    [refreshPanels, loadPanel, saver],
+    [connection, refreshPanels, loadPanel, saver],
   );
 
   const switchMode = async (next: Mode) => {
@@ -469,7 +520,9 @@ export function App() {
   const duplicateStatusWidget = (id: string) => {
     const widget = panelRef.current?.statusBar?.find((w) => w.id === id);
     if (widget) {
-      insertStatusWidget({ id: newWidgetId(widget.type), type: widget.type, config: structuredClone(widget.config) }, widget.w, id);
+      // Where it reaches too
+      const { x: _x, w: _w, ...rest } = widget;
+      insertStatusWidget({ ...rest, id: newWidgetId(widget.type), config: structuredClone(widget.config) }, widget.w, id);
     }
   };
 
@@ -526,12 +579,19 @@ export function App() {
     await refreshPanels();
   };
 
-  const [domainOpen, setDomainOpen] = useState(false);
-  const changeDomain = async (domainId: number | undefined) => {
-    updatePanel(({ domainId: _previous, ...p }) => (domainId === undefined ? p : { ...p, domainId }));
+  const [targetOpen, setTargetOpen] = useState(false);
+  const changeTarget = async (change: Parameters<typeof withTarget>[1]) => {
+    updatePanel((p) => withTarget(p, change));
     await saver.flush();
     await refreshPanels();
   };
+  // A widget's or a status widget's own robot and domain
+  const reachOf = <T extends TargetFields>(instance: T, fields: TargetFields): T => {
+    const { robot: _robot, domainId: _domain, ...rest } = instance;
+    return { ...rest, ...fields } as T;
+  };
+  const [robotsOpen, setRobotsOpen] = useState(false);
+  const [importRobotOpen, setImportRobotOpen] = useState(false);
 
   const renamePanel = async () => {
     setMenuOpen(false);
@@ -698,9 +758,17 @@ export function App() {
     editing && selection.length === 1 ? panel?.widgets.find((w) => w.id === selection[0]) : undefined;
   const selectedStatus = editing ? panel?.statusBar?.find((w) => w.id === statusSelection) : undefined;
   const mayEdit = may('admin');
-  // Shown when the panel is not on the server's own domain
-  const otherDomain =
-    panel?.domainId !== undefined && panel.domainId !== connection.serverDomainId ? panel.domainId : null;
+  const pickerChoice = panel?.robotPicker ? (picked ?? panel.robot ?? '') : '';
+  const pickerRobots = panel?.robotPicker
+    ? resolveSelection(panel.robotPicker, robotsState.robots, localRobot(serverHostname()))
+    : [];
+  const panelLabel = !panel
+    ? ''
+    : panel.robotPicker
+      ? pickerChoice
+        ? robotName(pickerChoice, robotsState.robots)
+        : 'chosen when viewing'
+      : robotName(panel.robot ?? LOCAL_ROBOT, robotsState.robots);
   const statusText = {
     connecting: 'Connecting…',
     open: `Connected to ${connection.hostname}, ROS domain ${connection.domainId ?? '-'}`,
@@ -708,6 +776,8 @@ export function App() {
   }[status];
 
   return (
+    <PanelTargetProvider panel={panel ?? {}} picked={picked}>
+    <ShownTarget />
     <div className={`app${editing ? ' editing' : ''}`}>
       <header className="topbar">
         <div className="brand" title={statusText}>
@@ -730,15 +800,25 @@ export function App() {
             ))}
           </select>
         )}
-        {otherDomain !== null && (
-          <span
-            className="domain-badge"
-            title={`This panel’s widgets reach ROS domain ${otherDomain} (ROS_DOMAIN_ID), not the server’s ${connection.serverDomainId ?? ''}`}
+        {panel && hub && panel.robotPicker && (
+          <select
+            className="panel-select robot-picker"
+            aria-label="Robot"
+            title="This panel’s robot"
+            value={pickerChoice}
+            onChange={(e) => showPanel(panel.id, false, e.target.value || null)}
           >
-            <span className="hide-narrow">Domain </span>
-            {otherDomain}
-          </span>
+            {!pickerRobots.some((r) => r.id === pickerChoice) && (
+              <option value={pickerChoice}>{pickerChoice ? robotName(pickerChoice, robotsState.robots) : 'Choose a robot…'}</option>
+            )}
+            {pickerRobots.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
         )}
+        {panel && <PanelReachBadge serverDomainId={connection.serverDomainId} picker={!!panel.robotPicker} />}
 
         <div className="topbar-spacer" />
 
@@ -798,6 +878,30 @@ export function App() {
                   <button type="button" role="menuitem" onClick={chooseImport}>
                     Import panel…
                   </button>
+                  {hub && robotsState.robots.length > 0 && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setImportRobotOpen(true);
+                      }}
+                    >
+                      Import from a robot…
+                    </button>
+                  )}
+                  {hub && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setRobotsOpen(true);
+                      }}
+                    >
+                      Robots of this hub…
+                    </button>
+                  )}
                   {panel && (
                     <>
                       <button type="button" role="menuitem" onClick={renamePanel}>
@@ -818,10 +922,10 @@ export function App() {
                         role="menuitem"
                         onClick={() => {
                           setMenuOpen(false);
-                          setDomainOpen(true);
+                          setTargetOpen(true);
                         }}
                       >
-                        ROS domain: {domainLabel(panel.domainId, connection.serverDomainId)}…
+                        {targetLabel(panel, robotsState.robots, hub, connection.serverDomainId)}…
                       </button>
                       <button type="button" role="menuitem" onClick={duplicatePanel}>
                         Duplicate panel
@@ -851,13 +955,28 @@ export function App() {
         )}
         {signInEnabled() && <AccountMenu />}
       </header>
-      {domainOpen && panel && mayEdit && (
-        <PanelDomainDialog
-          name={panel.name}
-          domainId={panel.domainId}
+      {targetOpen && panel && mayEdit && (
+        <PanelRobotDialog
+          panel={panel}
+          robots={robotsState.robots}
+          hub={hub}
           serverDomainId={connection.serverDomainId}
-          onChange={(domainId) => void changeDomain(domainId)}
-          onClose={() => setDomainOpen(false)}
+          onChange={(change) => void changeTarget(change)}
+          onClose={() => setTargetOpen(false)}
+        />
+      )}
+      {robotsOpen && mayEdit && <RobotsDialog onClose={() => setRobotsOpen(false)} />}
+      {importRobotOpen && mayEdit && (
+        <ImportRobotPanelsDialog
+          robots={robotsState.robots}
+          taken={(panels ?? []).map((p) => p.name)}
+          onImported={(ids) => {
+            void refreshPanels();
+            if (ids.length > 0) {
+              showPanel(ids[ids.length - 1]);
+            }
+          }}
+          onClose={() => setImportRobotOpen(false)}
         />
       )}
       {visibilityOpen && panel && mayEdit && (
@@ -979,12 +1098,21 @@ export function App() {
               </div>
             )}
             {selected && (
+              <InstanceTarget instance={selected}>
               <PropertiesPanel
                 key={selected.id}
                 type={selected.type}
                 definition={widgetDefinition(selected.type)}
                 config={selected.config}
                 title={selected.title}
+                reach={
+                  widgetRobotAware(selected.type)
+                    ? { robot: selected.robot, domainId: selected.domainId, hub, panelLabel }
+                    : undefined
+                }
+                onReach={(fields) =>
+                  updatePanel((p) => ({ ...p, widgets: p.widgets.map((w) => (w.id === selected.id ? reachOf(w, fields) : w)) }))
+                }
                 meta={`${selected.w}×${selected.h} cells at column ${selected.x + 1}, row ${selected.y + 1}`}
                 label="Widget properties"
                 onConfig={(config) =>
@@ -997,13 +1125,23 @@ export function App() {
                 onRemove={() => removeWidget(selected.id)}
                 onClose={() => setSelection([])}
               />
+              </InstanceTarget>
             )}
             {selectedStatus && (
+              <InstanceTarget instance={selectedStatus}>
               <PropertiesPanel
                 key={selectedStatus.id}
                 type={selectedStatus.type}
                 definition={statusWidgetDefinition(selectedStatus.type)}
                 config={selectedStatus.config}
+                reach={
+                  statusWidgetRobotAware(selectedStatus.type)
+                    ? { robot: selectedStatus.robot, domainId: selectedStatus.domainId, hub, panelLabel }
+                    : undefined
+                }
+                onReach={(fields) =>
+                  updateStatusBar((widgets) => widgets.map((w) => (w.id === selectedStatus.id ? reachOf(w, fields) : w)))
+                }
                 meta={`${selectedStatus.w} of the status bar’s ${STATUS_COLUMNS} columns, from column ${selectedStatus.x + 1}`}
                 label="Status widget properties"
                 onConfig={(config) =>
@@ -1013,6 +1151,7 @@ export function App() {
                 onRemove={() => removeStatusWidget(selectedStatus.id)}
                 onClose={() => setStatusSelection(null)}
               />
+              </InstanceTarget>
             )}
           </>
         ) : null}
@@ -1043,5 +1182,68 @@ export function App() {
       />
       <Notifications />
     </div>
+    </PanelTargetProvider>
+  );
+}
+
+// What the panel itself reaches: what the plugins' widgets of before (the
+// SDK's connection) reach
+function ShownTarget() {
+  const reach = useReach(null);
+  const key = reachKey(reach);
+  useEffect(() => {
+    setShownTarget(reach.kind === 'target' ? reach.target : null);
+  }, [key]);
+  return null;
+}
+
+// A widget's properties panel reaches what the widget reaches: its topics,
+// its files, its options known at run time
+function InstanceTarget({ instance, children }: { instance: TargetFields; children: ReactNode }) {
+  const reach = useReach(instance);
+  return reach.kind === 'target' ? <TargetProvider target={reach.target}>{children}</TargetProvider> : <>{children}</>;
+}
+
+// The panel's robot and domain, when not this server's own: with how it is
+// reached
+function PanelReachBadge({ serverDomainId, picker }: { serverDomainId: number | null; picker: boolean }) {
+  const reach = useReach(null);
+  const { robots } = useRobotsState();
+  if (reach.kind !== 'target') {
+    // A picker panel says it in its picker
+    return picker && reach.kind === 'unpicked' ? null : (
+      <span className={`domain-badge${reach.kind === 'unknown' ? ' error' : ''}`} title={reachMessage(reach)}>
+        {reach.kind === 'unknown' ? `Unknown robot ${reach.robot}` : '…'}
+      </span>
+    );
+  }
+  const { robot, domainId } = reach.target;
+  if (robot === LOCAL_ROBOT) {
+    return domainId !== null && domainId !== serverDomainId ? (
+      <span
+        className="domain-badge"
+        title={`This panel’s widgets reach ROS domain ${domainId} (ROS_DOMAIN_ID), not the server’s ${serverDomainId ?? ''}`}
+      >
+        <span className="hide-narrow">Domain </span>
+        {domainId}
+      </span>
+    ) : null;
+  }
+  return <RobotBadge connection={connectionTo(reach.target)} name={picker ? null : robotName(robot, robots)} domainId={domainId} />;
+}
+
+function RobotBadge({ connection, name, domainId }: { connection: Connection; name: string | null; domainId: number | null }) {
+  const status = useConnectionStatusOf(connection);
+  useEffect(() => retain(connection), [connection]);
+  const title =
+    status === 'open'
+      ? `Reached: ${connection.hostname}, ROS domain ${connection.domainId ?? '-'}`
+      : (connection.problem ?? (status === 'connecting' ? 'Connecting…' : 'Not reached, retrying…'));
+  return (
+    <span className="domain-badge robot-badge" title={title}>
+      <span className={`connection-dot ${status}`} aria-label={title} />
+      {name && <span className="hide-narrow">{name}</span>}
+      {domainId !== null && <span>{name ? ` · ${domainId}` : `Domain ${domainId}`}</span>}
+    </span>
   );
 }

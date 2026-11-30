@@ -71,3 +71,20 @@ test('a panel file keeps its ROS domain, and has none when the panel has none', 
   assert.equal(readPanelFile(panelFileText({ ...panel, domainId: 7 })).domainId, 7);
   assert.equal('domainId' in panelFile(panel), false);
 });
+
+test('a panel file has the robots and domains of the panel and of its widgets', () => {
+  const fleet: Panel = {
+    ...panel,
+    robot: 'tb1',
+    robotPicker: ['#amr'],
+    domainId: 42,
+    widgets: [{ ...widget('map', 0, 0, 4, 4), robot: 'tb2', domainId: 3 }],
+    statusBar: [{ id: 'cpu', type: 'cpu', x: 0, w: 2, config: {}, robot: 'local' }],
+  };
+  const file = panelFile(fleet);
+  assert.equal(file.robot, 'tb1');
+  assert.deepEqual(file.robotPicker, ['#amr']);
+  assert.equal(file.domainId, 42);
+  assert.equal(file.widgets[0].robot, 'tb2');
+  assert.equal(file.statusBar?.[0].robot, 'local');
+});

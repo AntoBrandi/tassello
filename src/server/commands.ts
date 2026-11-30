@@ -1,49 +1,77 @@
 // Runs the bash commands of the button widgets, and of the plugins' widgets
 // that run one (PluginContext.commandWidget). A command is looked up in the
 // saved panel, never taken from the client, and runs at most once at a time
-// per widget. Its state (running, exit status, output) is broadcast to every
-// client, so that all of them show the same buttons running.
+// per widget and robot. Its state (running, exit status, output) is broadcast
+// to every client, so that all of them show the same buttons running.
+//
+// A widget reaching a robot (on a hub, tassello --hub: src/shared/robots.ts)
+// runs its command there: the hub asks the robot over its link (RemoteRuns,
+// robot_link.ts), and tells the pages its state as of a command of its own.
 
-import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import os from 'node:os';
 
-import type { CommandState } from '../shared/protocol.ts';
+import type { AuthUser } from '../shared/auth.ts';
+import type { CommandState, RunState } from '../shared/protocol.ts';
+import { LOCAL_ROBOT, resolveTarget, type RobotInfo } from '../shared/robots.ts';
 import type { CommandWidget } from './api.ts';
 import type { PanelStore } from './panels.ts';
-import { errorMessage, stripAnsi, type Logger } from './util.ts';
-// Characters of output kept, the latest
-const OUTPUT_LIMIT = 8000;
-// While a command runs, its output is broadcast at most this often
-const OUTPUT_PERIOD_MS = 250;
-// Stopping sends SIGINT, which ros2 launch & co. handle like Ctrl+C, then
-// SIGTERM and SIGKILL to what still runs after this long each
-const STOP_ESCALATION_MS = 5000;
+import type { ProcessRunner } from './processes.ts';
+import type { Logger } from './util.ts';
 
-interface Run {
-  child: ChildProcess;
-  state: CommandState;
-  outputTimer: NodeJS.Timeout | null;
-  stopTimers: NodeJS.Timeout[];
+// Where the commands of the widgets reaching a robot run: its link
+export interface RemoteRuns {
+  // Throws if the robot cannot run it (not reached, a token that is not an
+  // administrator's)
+  exec(robot: string, key: string, command: string, domainId: number | null, user: AuthUser, label: string): void;
+  kill(robot: string, key: string): void;
 }
 
 interface CommandEvents {
   state: [CommandState];
 }
 
+// "<panel id>/<widget id>@<robot>": no id has / or @
+export function commandKey(panelId: string, widgetId: string, robot: string): string {
+  return `${panelId}/${widgetId}@${robot}`;
+}
+
+function parseKey(key: string): { panelId: string; widgetId: string; robot: string } | null {
+  const match = /^([^/@]+)\/([^/@]+)@([^/@]+)$/.exec(key);
+  return match ? { panelId: match[1], widgetId: match[2], robot: match[3] } : null;
+}
+
+// The ProcessRunner's keys of this server's runs
+const LOCAL_PREFIX = 'panel:';
+
 export class CommandRunner extends EventEmitter<CommandEvents> {
   private readonly store: PanelStore;
   private readonly logger: Logger;
-  // The last run of every button, by "<panel id>/<widget id>"
-  private readonly states = new Map<string, CommandState>();
-  private readonly runs = new Map<string, Run>();
+  private readonly processes: ProcessRunner;
+  // The last state of every command run on a robot, by key
+  private readonly remoteStates = new Map<string, CommandState>();
+  private remote: RemoteRuns | null = null;
+  // The robots of the hub that a user's role reaches; none if not a hub
+  private robots: (user: AuthUser) => RobotInfo[] = () => [];
   // The widget types that run a command, by type
   private readonly widgets = new Map<string, CommandWidget>([['button', { property: 'command' }]]);
 
-  constructor(store: PanelStore, logger: Logger) {
+  constructor(store: PanelStore, logger: Logger, processes: ProcessRunner) {
     super();
     this.store = store;
     this.logger = logger;
+    this.processes = processes;
+    processes.on('state', (key, state) => {
+      const command = key.startsWith(LOCAL_PREFIX) ? parseKey(key.slice(LOCAL_PREFIX.length)) : null;
+      if (command) {
+        this.emit('state', toCommandState(command, state));
+      }
+    });
+  }
+
+  // A hub: where the commands of its robots' widgets run
+  useRobots(remote: RemoteRuns, robots: (user: AuthUser) => RobotInfo[]): void {
+    this.remote = remote;
+    this.robots = robots;
   }
 
   registerWidget(type: string, command: CommandWidget): void {
@@ -54,15 +82,19 @@ export class CommandRunner extends EventEmitter<CommandEvents> {
   }
 
   snapshot(): CommandState[] {
-    return [...this.states.values()].map((state) => ({ ...state }));
+    const local = this.processes
+      .snapshot((key) => key.startsWith(LOCAL_PREFIX))
+      .flatMap(({ key, state }) => {
+        const command = parseKey(key.slice(LOCAL_PREFIX.length));
+        return command ? [toCommandState(command, state)] : [];
+      });
+    return [...local, ...[...this.remoteStates.values()].map((state) => ({ ...state }))];
   }
 
-  // Throws if the button or its command cannot be found
-  async run(panelId: string, widgetId: string): Promise<void> {
-    const key = `${panelId}/${widgetId}`;
-    if (this.runs.has(key)) {
-      return;
-    }
+  // Runs the widget's command on its robot: picked is the robot the page
+  // shows the panel for, when chosen when viewing. Throws if the button or its
+  // command cannot be found, or its robot reached.
+  async run(panelId: string, widgetId: string, picked: string | null, user: AuthUser): Promise<void> {
     const panel = await this.store.get(panelId);
     const widget = panel?.widgets.find((w) => w.id === widgetId);
     const spec = widget && this.widgets.get(widget.type);
@@ -74,111 +106,79 @@ export class CommandRunner extends EventEmitter<CommandEvents> {
     if (!command) {
       throw new Error('This widget has no command to run');
     }
-    // Clicked twice while the panel was read
-    if (this.runs.has(key)) {
+    const resolution = resolveTarget(panel, picked, widget, this.robots(user));
+    if (resolution.kind === 'unpicked') {
+      throw new Error('Choose the robot of this panel first');
+    }
+    if (resolution.kind === 'unknown') {
+      throw new Error(resolution.reason);
+    }
+    const { robot, domainId } = resolution.target;
+    const key = commandKey(panelId, widgetId, robot);
+    const name = typeof widget.config.label === 'string' && widget.config.label ? widget.config.label : widgetId;
+    const label = `${panel.name} / ${name}${robot === LOCAL_ROBOT ? '' : ` on ${robot}`} (${user.username})`;
+    if (robot === LOCAL_ROBOT) {
+      this.processes.start(
+        LOCAL_PREFIX + key,
+        command,
+        // On the widget's ROS domain, as the widget
+        domainId === null ? {} : { ROS_DOMAIN_ID: String(domainId) },
+        label,
+      );
       return;
     }
-
-    const state: CommandState = {
-      panelId,
-      widgetId,
-      running: true,
-      startedAt: Date.now(),
-      finishedAt: null,
-      exitCode: null,
-      signal: null,
-      error: null,
-      output: '',
-    };
-    // detached: a process group of its own, so that stopping it reaches
-    // everything it started
-    const child = spawn('/bin/bash', ['-c', command], {
-      cwd: os.homedir(),
-      detached: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        PYTHONUNBUFFERED: '1',
-        RCUTILS_COLORIZED_OUTPUT: '0',
-        // On the panel's ROS domain, as its widgets
-        ...(panel.domainId !== undefined && { ROS_DOMAIN_ID: String(panel.domainId) }),
-      },
-    });
-    const run: Run = { child, state, outputTimer: null, stopTimers: [] };
-    this.runs.set(key, run);
-    const label = typeof widget.config.label === 'string' && widget.config.label ? widget.config.label : widgetId;
-    this.logger.info(`${panel.name} / ${label}: running \`${command}\` (pid ${child.pid ?? '-'})`);
-
-    const onOutput = (chunk: string) => {
-      state.output = (state.output + stripAnsi(chunk)).slice(-OUTPUT_LIMIT);
-      run.outputTimer ??= setTimeout(() => {
-        run.outputTimer = null;
-        this.publish(state);
-      }, OUTPUT_PERIOD_MS);
-    };
-    child.stdout?.setEncoding('utf8').on('data', onOutput);
-    child.stderr?.setEncoding('utf8').on('data', onOutput);
-    // 'exit', not 'close': what the command left running in the background may
-    // keep its output open long after it finished
-    child.on('exit', (exitCode, signal) => this.finish(key, run, { exitCode, signal, error: null }));
-    child.on('error', (e) => this.finish(key, run, { exitCode: null, signal: null, error: errorMessage(e) }));
-    this.publish(state);
-  }
-
-  stop(panelId: string, widgetId: string): void {
-    const run = this.runs.get(`${panelId}/${widgetId}`);
-    if (!run || run.stopTimers.length > 0) {
+    if (!this.remote) {
+      throw new Error('This server reaches no robots');
+    }
+    if (this.remoteStates.get(key)?.running) {
       return;
     }
-    this.logger.info(`Stopping the command of ${panelId}/${widgetId}`);
-    const signal = (name: NodeJS.Signals) => this.signal(run, name);
-    signal('SIGINT');
-    run.stopTimers.push(
-      setTimeout(() => signal('SIGTERM'), STOP_ESCALATION_MS),
-      setTimeout(() => signal('SIGKILL'), 2 * STOP_ESCALATION_MS),
-    );
+    this.remote.exec(robot, key, command, domainId, user, label);
   }
 
-  // The server is shutting down
+  // robot: of the run (its CommandState's)
+  stop(panelId: string, widgetId: string, robot: string = LOCAL_ROBOT): void {
+    const key = commandKey(panelId, widgetId, robot);
+    if (robot === LOCAL_ROBOT) {
+      this.processes.stop(LOCAL_PREFIX + key);
+    } else if (this.remoteStates.get(key)?.running) {
+      this.remote?.kill(robot, key);
+    }
+  }
+
+  // What a robot says of a command run there (its times in this server's
+  // clock)
+  remoteState(key: string, state: RunState): void {
+    const command = parseKey(key);
+    if (!command || command.robot === LOCAL_ROBOT) {
+      return;
+    }
+    const copy = toCommandState(command, state);
+    this.remoteStates.set(key, copy);
+    this.emit('state', { ...copy });
+  }
+
+  // The runs on a robot, as it knows them (on connection): those it does not
+  // know, it forgot (restarted)
+  remoteRuns(robot: string, known: Set<string>): void {
+    for (const [key, state] of this.remoteStates) {
+      if (state.running && parseKey(key)?.robot === robot && !known.has(key)) {
+        this.remoteState(key, { ...state, running: false, finishedAt: Date.now(), error: `${robot} restarted` });
+      }
+    }
+  }
+
+  // The server is shutting down: the runs on robots go on there
   stopAll(): void {
-    for (const run of this.runs.values()) {
-      this.signal(run, 'SIGTERM');
-    }
+    this.processes.stopAll();
   }
+}
 
-  private signal(run: Run, name: NodeJS.Signals): void {
-    if (run.child.pid === undefined) {
-      return;
-    }
-    try {
-      // The whole process group
-      process.kill(-run.child.pid, name);
-    } catch {
-      // Already gone
-    }
-  }
-
-  private finish(
-    key: string,
-    run: Run,
-    result: Pick<CommandState, 'exitCode' | 'signal' | 'error'>,
-  ): void {
-    if (this.runs.get(key) !== run) {
-      return;
-    }
-    this.runs.delete(key);
-    run.stopTimers.forEach(clearTimeout);
-    Object.assign(run.state, result, { running: false, finishedAt: Date.now() });
-    const { exitCode, signal, error } = run.state;
-    this.logger.info(
-      `Command of ${key} ${error ? `failed: ${error}` : signal ? `killed by ${signal}` : `exited with ${exitCode}`}`,
-    );
-    this.publish(run.state);
-  }
-
-  private publish(state: CommandState): void {
-    const copy = { ...state };
-    this.states.set(`${state.panelId}/${state.widgetId}`, copy);
-    this.emit('state', copy);
-  }
+function toCommandState(command: { panelId: string; widgetId: string; robot: string }, state: RunState): CommandState {
+  return {
+    ...state,
+    panelId: command.panelId,
+    widgetId: command.widgetId,
+    ...(command.robot !== LOCAL_ROBOT && { robot: command.robot }),
+  };
 }

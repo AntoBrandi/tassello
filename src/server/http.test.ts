@@ -12,6 +12,7 @@ import { apiRole, createRequestHandler } from './http.ts';
 import { checkFrameAncestors, frameHeaders } from './util.ts';
 import { PanelStore } from './panels.ts';
 import type { PluginHost } from './plugins.ts';
+import { TokenStore } from './tokens.ts';
 import { UserStore } from './users.ts';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
@@ -38,7 +39,17 @@ test('the server: its page for anyone, the API for its users by role, never fram
   const store = new PanelStore(path.join(dir, 'panels'), [], silent);
   await store.init();
   const users = new UserStore(path.join(dir, 'auth', 'users.json'));
-  const auth = new Auth({ enabled: true, users, dir: path.join(dir, 'auth'), port: 8080, tls: false, idleHours: 12, hostname: 'robot', logger: silent });
+  const auth = new Auth({
+    enabled: true,
+    users,
+    dir: path.join(dir, 'auth'),
+    port: 8080,
+    tls: false,
+    idleHours: 12,
+    hostname: 'robot',
+    logger: silent,
+    tokens: new TokenStore(path.join(dir, 'auth', 'tokens.json')),
+  });
   await auth.init();
   await users.add({ username: 'ada', role: 'admin', password: PASSWORD });
   await users.add({ username: 'vic', role: 'viewer', password: PASSWORD });

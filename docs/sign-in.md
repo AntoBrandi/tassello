@@ -40,6 +40,9 @@ use, so that nobody presses a button that will be refused.
 | `src/server/http.ts` | `apiRole`: the role of each REST route; security headers on every response; files never read for a page (below) |
 | `src/server/session.ts` | Refuses a message below its role, answering it as its kind expects (a request's error, a stream's status) |
 | `src/server/users_cli.ts` | `tassello users ...` |
+| `src/server/tokens.ts`, `tokens_cli.ts` | The access tokens this server gave hubs (`tokens.json`, SHA-256 only), `tassello tokens ...` |
+| `src/server/hub_link.ts` | A hub's link (`/hub-link`): the commands of a hub's buttons, for an administrator's token only |
+| `src/server/hub.ts`, `robots.ts`, `robot_link.ts`, `pairing.ts` | A hub's side (`--hub`): its robots (`robots.json`), what it relays to them, adding them |
 | `src/client/auth.ts`, `src/client/account/` | Who is signed in, the sign-in page, the account menu, the users dialog |
 
 **Panels say who sees them.** Each panel has a `minRole`, chosen by administrators in edit mode
@@ -93,6 +96,27 @@ username takes as long as a known one and gets the same answer.
 - REST changes need the `X-Dashboard-Client` header, which another site's page cannot send;
 - the page cannot be framed (`frame-ancestors 'none'`, `X-Frame-Options: DENY`).
 
+**Hubs.** A hub (`tassello --hub`, see [fleet.md](fleet.md)) reaches a robot with an access
+token the robot gave it: 32 random bytes, of which the robot keeps the SHA-256 (`tokens.json`),
+made by its administrators (account menu, *Hubs reaching this robot…*, or `tassello tokens
+add`), or by a hub's administrator signing in once as one of the robot's administrators, the
+password not kept. The hub sends `Authorization: Bearer <token>` and names the user it acts for
+(`X-Tassello-Acting-User`, `-Name`, `-Role`), never copying the page's headers or cookie. The robot
+takes them for `<user>@<token name>` (`provider: 'hub'`), with the hub's role **capped by the
+token's**:
+
+- a wrong token is refused (401), even where anyone may watch (`--anonymous-role viewer`): it is
+  never taken for someone who has not signed in;
+- a token makes no tokens: managing them takes a session of the robot's administrators;
+- removing a token, or lowering its role, closes its connections, as a sign-out does;
+- the commands of a hub's buttons run on the robot only over the hub's link (`/hub-link`), with an
+  administrator's token, never from a page's WebSocket (`/ws`), relayed or not;
+- the hub keeps its robots' tokens in `robots.json` (0600, in the sign-in folder, never read for
+  a page), and pins the certificate of a robot no authority vouches for, once confirmed.
+
+A hub's own users reach every robot their role reaches (each robot's *Who reaches it*), on its
+own ROS domain and those of the hub's panels they see; the hub checks it before relaying.
+
 **Files never read for a page.** The sign-in folder is never read for a page, whatever the
 role: not by the File Manager, its downloads (folders are archived without it), or the behavior
 tree readers. A symbolic link to it counts as the folder itself. An operator can read the robot's
@@ -104,6 +128,8 @@ files but not the password hashes, which could be cracked offline into an admin 
 ~/.local/share/tassello/auth/      0700, or --auth-dir
 ├── users.json                     0600: users, roles, scrypt hashes, last sign-in
 ├── sessions.json                  0600: SHA-256 of the session tokens, who, when, from where
+├── tokens.json                    0600: SHA-256 of the access tokens given hubs, their roles
+├── robots.json                    0600, a hub's: its robots, their addresses and tokens
 └── initial-admin-password         0600: admin's first password, until it is changed
 ```
 
@@ -113,7 +139,7 @@ out. Deleting `users.json` makes a new `admin` at the next start.
 ### Adding identity providers
 
 LDAP, Active Directory and OIDC/SAML come next. `AuthUser.provider` (`'local'` today, `'none'`
-with `--no-auth`) says where an account comes from. A provider only has to produce an
+with `--no-auth`, `'hub'` for a hub's users) says where an account comes from. A provider only has to produce an
 `AuthUser`, with a role mapped from its groups; sessions, roles, the WebSocket checks and the page
 stay as they are.
 

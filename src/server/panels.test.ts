@@ -5,7 +5,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { slugify } from '../shared/panel.ts';
-import { HttpError, mayUseDomain, PanelRoles, PanelStore, sanitizePanel, seesPanel } from './panels.ts';
+import type { RobotInfo } from '../shared/robots.ts';
+import { HttpError, mayUseTarget, PanelRoles, PanelStore, sanitizePanel, seesPanel, type PanelAccess } from './panels.ts';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 
@@ -241,18 +242,99 @@ test('the store lists the panels’ ROS domains', async () => {
 });
 
 test('a user reaches the server’s domain, and the others of the panels they see', () => {
-  const panels = [
-    { id: 'sim', name: 'Sim', minRole: 'viewer' as const, domainId: 42 },
-    { id: 'lab', name: 'Lab', minRole: 'operator' as const, domainId: 7 },
+  const panels: PanelAccess[] = [
+    { minRole: 'viewer', uses: [{ robot: 'local', domainId: 42 }] },
+    { minRole: 'operator', uses: [{ robot: 'local', domainId: 7 }] },
   ];
-  assert.equal(mayUseDomain('viewer', 0, 0, panels), true);
-  assert.equal(mayUseDomain('viewer', 42, 0, panels), true);
-  assert.equal(mayUseDomain('viewer', 7, 0, panels), false);
-  assert.equal(mayUseDomain('operator', 7, 0, panels), true);
-  assert.equal(mayUseDomain('operator', 9, 0, panels), false);
+  const local = (domainId: number) => ({ robot: 'local', domainId });
+  assert.equal(mayUseTarget('viewer', local(0), 0, panels, []), true);
+  assert.equal(mayUseTarget('viewer', { robot: 'local', domainId: null }, 0, panels, []), true);
+  assert.equal(mayUseTarget('viewer', local(42), 0, panels, []), true);
+  assert.equal(mayUseTarget('viewer', local(7), 0, panels, []), false);
+  assert.equal(mayUseTarget('operator', local(7), 0, panels, []), true);
+  assert.equal(mayUseTarget('operator', local(9), 0, panels, []), false);
   // Who makes the panels: any, before a panel is on it
-  assert.equal(mayUseDomain('admin', 9, 0, panels), true);
+  assert.equal(mayUseTarget('admin', local(9), 0, panels, []), true);
   // A server started on another domain
-  assert.equal(mayUseDomain('viewer', 5, 5, []), true);
-  assert.equal(mayUseDomain('viewer', 0, 5, []), false);
+  assert.equal(mayUseTarget('viewer', local(5), 5, [], []), true);
+  assert.equal(mayUseTarget('viewer', local(0), 5, [], []), false);
+});
+
+test('a user reaches the robots of their role, on their own domains and on those of the panels they see', () => {
+  const robots: RobotInfo[] = [
+    { id: 'tb1', name: 'TB 1', tags: ['amr'], minRole: 'viewer' },
+    { id: 'tb2', name: 'TB 2', tags: ['amr'], minRole: 'viewer' },
+    { id: 'arm', name: 'Arm', tags: [], minRole: 'operator' },
+  ];
+  const panels: PanelAccess[] = [
+    // A bag replayed on domain 42 of tb1, next to tb1 itself
+    { minRole: 'viewer', uses: [{ robot: 'tb1', domainId: null }, { robot: 'tb1', domainId: 42 }] },
+    // A panel of the AMRs, chosen when viewing, on their domain 9
+    { minRole: 'viewer', uses: [{ among: ['#amr'], domainId: 9 }] },
+    { minRole: 'admin', uses: [{ robot: 'tb2', domainId: 5 }] },
+  ];
+  assert.equal(mayUseTarget('viewer', { robot: 'tb1', domainId: null }, 0, panels, robots), true);
+  assert.equal(mayUseTarget('viewer', { robot: 'tb1', domainId: 42 }, 0, panels, robots), true);
+  assert.equal(mayUseTarget('viewer', { robot: 'tb2', domainId: 42 }, 0, panels, robots), false);
+  assert.equal(mayUseTarget('viewer', { robot: 'tb2', domainId: 9 }, 0, panels, robots), true);
+  // Only the administrators' panel is on it
+  assert.equal(mayUseTarget('operator', { robot: 'tb2', domainId: 5 }, 0, panels, robots), false);
+  // Above their role, or not a robot of the hub
+  assert.equal(mayUseTarget('viewer', { robot: 'arm', domainId: null }, 0, panels, robots), false);
+  assert.equal(mayUseTarget('operator', { robot: 'arm', domainId: null }, 0, panels, robots), true);
+  assert.equal(mayUseTarget('operator', { robot: 'tb9', domainId: null }, 0, panels, robots), false);
+  // The robot's own domain is not this server's
+  assert.equal(mayUseTarget('viewer', { robot: 'tb1', domainId: 0 }, 0, panels, robots), false);
+  assert.equal(mayUseTarget('admin', { robot: 'tb9', domainId: 3 }, 0, panels, robots), true);
+});
+
+test('sanitizePanel keeps the robots of the panel and of its widgets', () => {
+  const panel = sanitizePanel(
+    {
+      name: 'Fleet',
+      robot: 'tb1',
+      robotPicker: ['#amr', 'tb1', '#amr'],
+      domainId: 42,
+      widgets: [
+        { ...widget, robot: 'tb2', domainId: 3 },
+        { ...widget, id: 'w2', robot: null, domainId: null },
+      ],
+      statusBar: [{ id: 's1', type: 'cpu', x: 0, w: 2, robot: 'local' }],
+    },
+    'fleet',
+  );
+  assert.equal(panel.robot, 'tb1');
+  assert.deepEqual(panel.robotPicker, ['#amr', 'tb1']);
+  assert.equal(panel.domainId, 42);
+  assert.deepEqual([panel.widgets[0].robot, panel.widgets[0].domainId], ['tb2', 3]);
+  assert.equal('robot' in panel.widgets[1] || 'domainId' in panel.widgets[1], false);
+  assert.equal(panel.statusBar?.[0].robot, 'local');
+  // 'local' is what no robot means, but for a picker's first choice
+  assert.equal('robot' in sanitizePanel({ name: 'Here', robot: 'local' }, 'here'), false);
+  assert.equal(sanitizePanel({ name: 'Here', robot: 'local', robotPicker: ['local', '*'] }, 'here').robot, 'local');
+  assert.equal('robotPicker' in sanitizePanel({ name: 'Here', robotPicker: [] }, 'here'), false);
+  for (const bad of [{ robot: 'Tb 1' }, { robot: 3 }, { robotPicker: 'tb1' }, { robotPicker: ['#'] }, { robotPicker: ['tb1', 'TB'] }]) {
+    assert.throws(() => sanitizePanel({ name: 'Bad', ...bad }, 'bad'), (e: unknown) => e instanceof HttpError && e.status === 400);
+  }
+  assert.throws(() => sanitizePanel({ name: 'Bad', widgets: [{ ...widget, robot: '../x' }] }, 'bad'), /widgets\[0\]: robot must be/);
+  assert.throws(() => sanitizePanel({ name: 'Bad', widgets: [{ ...widget, domainId: 300 }] }, 'bad'), /widgets\[0\]: domainId must be/);
+});
+
+test('the store lists the panels’ robots, and what each reaches', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tassello-panels-'));
+  try {
+    const store = new PanelStore(dir, [], silent);
+    await store.create({ name: 'Fleet', robotPicker: ['*'], widgets: [{ ...widget, domainId: 4 }] }, null);
+    await store.create({ name: 'Tb', robot: 'tb1', minRole: 'operator', widgets: [{ ...widget, robot: 'local' }] }, null);
+    assert.deepEqual(await store.list(), [
+      { id: 'fleet', name: 'Fleet', minRole: 'viewer', robotPicker: ['*'] },
+      { id: 'tb', name: 'Tb', minRole: 'operator', robot: 'tb1' },
+    ]);
+    assert.deepEqual(await store.access(), [
+      { minRole: 'viewer', uses: [{ among: ['*'], domainId: null }, { among: ['*'], domainId: 4 }] },
+      { minRole: 'operator', uses: [{ robot: 'tb1', domainId: null }, { robot: 'local', domainId: null }] },
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

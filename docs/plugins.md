@@ -306,7 +306,8 @@ What it is given, as protected members:
 | | |
 |---|---|
 | `this.root` | Its `Group`, in the fixed frame |
-| `this.connection` | The page's connection (see The robot) |
+| `this.connection` | The viewer's connection: its robot's (see The robot) |
+| `this.api` | The viewer's robot's REST API (`useApi()`, see The robot): `loadRobot(urdf, onProgress, onMesh, this.api)` and `loadMeshResource(url, material, this.api)` (`tassello/viewer`) fetch its meshes from it |
 | `this.fixedFrame` | The frame the view is in |
 | `this.pose(frame)` | The frame's pose in the fixed frame (`{ position, quaternion }`), `null` if TF does not connect them |
 | `this.place(object, frame)` | Puts the object at the frame's pose now; `false` if unknown |
@@ -424,12 +425,14 @@ mistyped values, so properties can be added without touching the saved panels), 
 | `color` | `string`, `#rrggbb` | |
 | `topic` | `string`, a topic name, suggesting those of the ROS graph | `topicTypes`, e.g. `['sensor_msgs/msg/Image']` |
 | `select` | one of the options' values | `options: [{ value, label }]` |
-| `image` | `string`, an image of the robot or uploaded (see `imageUrl`) | `placeholder` |
+| `image` | `string`, an image of the robot or uploaded (see `useApi().imageUrl`) | `placeholder` |
 | `behavior-tree` | `string`, a behavior tree's XML (BT.CPP's) of the robot, or uploaded | `placeholder` |
 | `displays` | `DisplayInstance[]`, a list of Robot Viewer displays (`id`, `type`, `name`, `enabled`, `config`), edited as the Robot Viewer's | |
+| `robots` | `string[]`, a hub's robots: `'*'`, `'#tag'`, robots' ids, `'local'` (see Several robots) | |
 
 A `select`'s options can also be known only at run time, e.g. the robot's: `useOptions`, a hook
-the properties panel calls, gives those, shown after `options`. Its values are then not checked
+the properties panel calls (in the widget's context: `useConnection()` there is the widget's
+robot's), gives those, shown after `options`. Its values are then not checked
 against the options, and a value among neither is kept (it may be one later, e.g. once fetched):
 
 ```ts
@@ -444,7 +447,26 @@ function useArms() {
 
 ### The robot
 
-`connection`, the page's connection to the server:
+A widget reaches a robot: its panel's, or on a hub (`tassello --hub`, see
+[fleet.md](fleet.md)) a robot of its own, on a ROS domain of it. `useConnection()` is the
+widget's connection to it, `useApi()` its REST API (files, uploads, topics):
+
+```tsx
+function Battery({ config }: WidgetProps<BatteryConfig>) {
+  const connection = useConnection();
+  useEffect(() => connection.subscribeTopic({ topic: config.topic, maxRate: 1 }, handlers), [connection, config.topic]);
+  ...
+}
+export const batteryWidget = defineWidget<BatteryConfig>({ ..., robotAware: true });
+```
+
+`robotAware: true` says the widget reaches its robot through them: editors may then give it a
+robot and a ROS domain of its own. Without it, it reaches its panel's only. The `connection`
+import of before (`import { connection } from 'tassello/sdk'`) is the shown panel's: widgets
+using it still work, on their panel's robot, but cannot reach one of their own; a widget's part
+changes target only by being made again, so the hooks below are made again with it.
+
+The connection (`useConnection()`, or `connection`):
 
 | | |
 |---|---|
@@ -489,21 +511,29 @@ function useArms() {
 | `bagsAction(request)` | `BagsRequest`: `record` (`ros2 bag record`: topics, all of them or a regular expression, `RecordOptions`) resolves with the `Recording`; `stop` with the bag's folder; `delete` with the paths deleted (bags only, the dashboard's own pages only); `play` (`ros2 bag play`: rate, loop, topics, offset, `/clock`) with the `Playback`; `pause`, `resume`, `seek`, `rate` and `stop-playback` control it; `repair` (a bag's folder without its `metadata.yaml`, `BagInfo.repairable`) with the `BagRepair` once written, its progress in `BagInfo.repair` meanwhile, `cancel-repair` stopping it |
 | `subscribeSystem(callback)` | The robot's computer (`SystemUpdate`): its description (`SystemInfo`) and the last 5 minutes' chart points (`TrendPoint`) first, then a `SystemSample` every second: the cores' load and frequencies, memory, temperatures, fans, a Raspberry Pi's throttling bits, GPUs, power rails, disks and networks (`src/shared/system.ts`), and the file systems' space when it changes. Returns the unsubscribe function |
 | `serverNow()` | Now, on the robot's clock |
+| `target` | `{ robot, domainId }`: what it reaches (`robot` `'local'` for this server, `domainId` `null` for its own) |
+| `hostname`, `domainId`, `serverDomainId`, `user` | The robot's name, the domain reached and its own, the user as the robot has them (on a hub's robot, `ada@hub-ops`, their role never above the hub's token's) |
 
-The robot's files, as the File Manager widget has them (its REST API, `/api/fs`, see
-`src/shared/file_manager.ts`): `fsApi`. Reads resolve with what the server says, changes with
+The robot's REST API, `useApi()` (`TargetApi`): `listTopics()`, `listFiles(dir, kind)`,
+`uploadFile(blob)` (kept by the robot: resolves with `uploads/<name>`), `imageUrl(value)` (of an
+`image` property's value), `packageUrl(package, path)` (a file of a ROS package's share folder:
+meshes), `info()` (the Tassello it runs), `base` (`''`, or `/robots/<id>` on a hub: what its
+URLs start with), and `fs`, the robot's files, as the File Manager widget has them (`/api/fs`, see
+`src/shared/file_manager.ts`). Reads resolve with what the server says, changes with
 `{ paths, conflicts }`, and failures reject with an `ApiError`, which has the HTTP `status`.
+`fsApi` and `imageUrl` of before are the shown panel's.
 
 | | |
 |---|---|
-| `fsApi.list(path, known?)` | A folder's entries (`FsListing`); `undefined` while still the `known` version, for polling |
-| `fsApi.details(path)` | An entry's kind, size, times, owner, permissions, link and disk (`FsDetails`) |
-| `fsApi.disks()` | The robot's file systems, their size and free space (`FsDisk[]`) |
-| `fsApi.analyze(path)` | What takes a folder's space (`FsAnalysis`) |
-| `fsApi.readText(path, stamp?)` / `fsApi.saveText(path, text, base, create?)` | A text file and its version; saved only if still of the version `base` (`null`: whatever it is), else `{ conflict: true }` |
-| `fsApi.operate(operation)` | `mkdir`, `create`, `rename`, `move`, `copy`, `delete`, `chmod` (`FsOperation`). Moves and copies with `conflict: 'ask'` do nothing while names are taken, and say which |
-| `fsApi.upload(folder, name, file, conflict, onProgress)` | Uploads a `Blob`: `{ result, abort }` |
-| `fsApi.downloadUrl(paths)` / `fsApi.viewUrl(path)` | A file to download (folders, and several entries, as a `.tar.gz`); an image to show (PGM maps as PNG) |
+| `fs.places()` | Home, the ROS workspaces (`FsPlaces`) |
+| `fs.list(path, known?)` | A folder's entries (`FsListing`); `undefined` while still the `known` version, for polling |
+| `fs.details(path)` | An entry's kind, size, times, owner, permissions, link and disk (`FsDetails`) |
+| `fs.disks()` | The robot's file systems, their size and free space (`FsDisk[]`) |
+| `fs.analyze(path)` | What takes a folder's space (`FsAnalysis`) |
+| `fs.readText(path, stamp?)` / `fs.saveText(path, text, base, create?)` | A text file and its version; saved only if still of the version `base` (`null`: whatever it is), else `{ conflict: true }` |
+| `fs.operate(operation)` | `mkdir`, `create`, `rename`, `move`, `copy`, `delete`, `chmod` (`FsOperation`). Moves and copies with `conflict: 'ask'` do nothing while names are taken, and say which |
+| `fs.upload(folder, name, file, conflict, onProgress)` | Uploads a `Blob`: `{ result, abort }` |
+| `fs.downloadUrl(paths)` / `fs.viewUrl(path)` | A file to download (folders, and several entries, as a `.tar.gz`); an image to show (PGM maps as PNG) |
 
 Messages are JSON as rclnodejs has them: fields by name, numeric arrays as arrays, 64 bit
 integers as numbers. Subscriptions survive reconnections: they are renewed when the page
@@ -513,11 +543,45 @@ Hooks:
 
 | | |
 |---|---|
+| `useConnection()` | The widget's connection |
+| `useApi()` | The widget's robot's REST API |
+| `useTarget()` | `{ robot, domainId }`: what the widget reaches |
+| `useMay(role)` | Whether the user's role is at least `role` on the widget's robot (a hub's user: never above the hub's token's) |
 | `useTopic<T>(topic, maxRate?)` | `{ message, messageType, status, error }`: the latest message |
 | `useTf(targetFrame, sourceFrame, rate?)` | The latest transform, or `null` |
 | `useTfFrames(fixedFrame?, rate?)` | Every TF frame, as `subscribeTfFrames` gives them, or `null` |
 | `useConnectionStatus()` | `'connecting'`, `'open'` or `'closed'` |
-| `useCommandState(panelId, widgetId)` | The state of a command widget's command, see below |
+| `useCommandState(panelId, widgetId, robot?)` | The state of a command widget's command, see below |
+| `useRobot()`, `useRobots(selection)`, `useRobotStatus(robot?)` | A hub's robots: the widget's, those of a selection, how the hub reaches one. See below |
+
+#### Several robots
+
+On a hub, a widget may show several robots at once, as the Fleet widget does: a property of kind
+`robots` (`'*'` every robot, `'#tag'` those of a tag, robots' ids, `'local'` this server) chooses
+them, `useRobots(selection)` lists them (`RobotInfo`: `id`, `name`, `tags`), and each part inside
+`<RobotScope robot={id}>` (and `domainId`, its own domain if not given) reaches that robot: its
+hooks, `useConnection()` and `useApi()` are that robot's, and it shows why when it cannot be
+reached.
+
+```tsx
+function Batteries({ config }: WidgetProps<{ robots: string[] }>) {
+  const robots = useRobots(config.robots);
+  return robots.map((robot) => (
+    <RobotScope key={robot.id} robot={robot.id}>
+      <Battery name={robot.name} />
+    </RobotScope>
+  ));
+}
+function Battery({ name }: { name: string }) {
+  const { message } = useTopic<{ percentage: number }>('/battery_state', 1);
+  return <div>{name}: {message ? Math.round(message.percentage * 100) : '–'}%</div>;
+}
+// { key: 'robots', label: 'Robots', kind: 'robots', default: ['*'] }
+```
+
+`useRobotStatus(id)`: `state` (`'online'`, `'offline'`, `'refused'`, `'incompatible'`,
+`'connecting'`), its `hostname`, `version`, ROS `domainId`, `plugins` and `error`. Not a hub, no
+robots: `useRobots` lists `'local'` only if named.
 
 ### The page
 
@@ -529,8 +593,8 @@ Hooks:
 | `Joystick` | The teleop's pad: `axes` (`'xy'`, `'x'`, `'y'`), `onMove(x, y)` in -1..1 |
 | `PlaybackControls` | A player's controls, as the Rosbags widget's: `playing`, `position` and `duration` (ms), `rate`, `onPlay(playing)`, `onSeek(position)`, `onRate(rate)`, `disabled`, `error` (shown instead of the position), `children` (more buttons) |
 | `FileBrowser` | The robot's directories and files of a kind (`'bag'`, `'yaml'`, `'image'`, `'behavior-tree'`, `'folder'`), in a dialog: `kind`, `start` (a directory, or a file in it), `onChoose(path)`, `onClose()` |
-| `PlotChart` | The Plot widget's chart: `series` (`{ key, name, color, buffer }`, a `SeriesBuffer` of `push(at, value)`), `view` (`PlotView`: live, the latest `span` ms, or `from`-`to`) and `onView`, `defaultSpan`, `range` (fixed, or `null`: fitted), `disabled`, `label`, `message`. Its time is the server's (`chartNow`) unless given `now`, e.g. a replayed bag's time in ms, with `timeText(at, step)` for a view that is not live. Keep the buffers' samples as long as wanted: `trim(before)` drops older ones |
-| `imageUrl(value)` | The URL of an `image` property's value |
+| `PlotChart` | The Plot widget's chart: `series` (`{ key, name, color, buffer }`, a `SeriesBuffer` of `push(at, value)`), `view` (`PlotView`: live, the latest `span` ms, or `from`-`to`) and `onView`, `defaultSpan`, `range` (fixed, or `null`: fitted), `disabled`, `label`, `message`. Its time is its robot's (`chartNow(connection)`) unless given `now`, e.g. a replayed bag's time in ms, with `timeText(at, step)` for a view that is not live. Keep the buffers' samples as long as wanted: `trim(before)` drops older ones |
+| `imageUrl(value)` | Of before: the URL of an `image` property's value, on the shown panel's robot (`useApi().imageUrl` has the widget's) |
 | `currentUser()`, `may(role)` | Optional: who signed in (`username`, `displayName`, `role`), and whether their role is at least `role`, to hide or disable what they cannot do. The server refuses it anyway, and who sees a widget is its panel's choice (*Visible to*) |
 | `*Icon` | Tassello's icons, 24×24 line drawings in the current colour |
 
@@ -630,8 +694,13 @@ ctx.handle('dock', (_params, session) => {
 });
 ```
 
-In the page, `connection.domainId` is the domain the widgets reach, and
+In the page, `connection.domainId` is the domain the widget reaches, and
 `connection.serverDomainId` the server's.
+
+**Hubs.** A widget of a hub's panel reaching a robot sends its requests and streams to that
+robot's Tassello, through the hub: the plugin's server side runs on the robot, for the hub's user
+(`session.user`: `ada@hub-ops`, `provider` `'hub'`, their role there never above the hub's
+token's). Install the plugin on both: the hub loads its page code, the robot runs its server side.
 
 **Roles.** Each handler declares who may use it, and the server refuses the others before calling
 it, with *Not allowed for your role: it takes an operator*, which the page shows as the request's
@@ -656,9 +725,12 @@ A widget that runs a bash command on the robot, like the button, must not send t
 server reads it from the saved panel, so that a page can only run what an editor saved.
 `ctx.commandWidget('my-robot.restart', { property: 'command', fallback: 'systemctl restart my-robot' })`
 makes widgets of that type run their `command` property. The page asks with
-`connection.send({ type: 'command.run', panelId, widgetId: instance.id })` (`command.stop` to
-stop it), and follows it with `useCommandState(panelId, instance.id)`: running, exit code,
-output, on every page.
+`connection.send({ type: 'command.run', panelId, widgetId: instance.id, robot })` (`command.stop`
+to stop it), and follows it with `useCommandState(panelId, instance.id, robot)`: running, exit
+code, output, on every page. `robot` is the widget's (`useTarget().robot`): on a hub, the hub
+runs the command of its panel on that robot (with an administrator's token only). Commands are
+the page's server's to run: `connection` of `tassello/sdk` sends them there, whatever the
+panel's robot.
 
 ## Distributing it
 

@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Key
 import type { BtNodeModel } from '../../../shared/bt_nodes.ts';
 import { guessKind } from '../../../shared/bt_nodes.ts';
 import type { BehaviorTreeModels } from '../../../shared/protocol.ts';
-import { connection } from '../../connection.ts';
+import { LOCAL_ROBOT } from '../../../shared/robots.ts';
 import { useDialogs } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import {
@@ -31,6 +31,7 @@ import {
   UndoIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection, useTarget } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { EditorGraph, type EditorGraphHandle } from './EditorGraph.tsx';
 import { FileDialog, newTreeText, XmlView } from './EditorDialogs.tsx';
@@ -89,7 +90,7 @@ const NARROW_PX = 620;
 // cover it, which has no room to be beside them
 const PANEL_PX = 300 + 16;
 const BESIDE_PANEL_PX = 240;
-// Libraries loaded in a page, by widget: kept by the browser
+// Libraries loaded in a page, by widget and robot: kept by the browser
 const LIBRARIES_KEY = 'tassello.behaviorTreeEditor.libraries';
 
 // Copied or cut: pasted into any editor of the page
@@ -153,7 +154,10 @@ function download(name: string, text: string): void {
 }
 
 function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<BehaviorTreeEditorConfig>) {
-  const sessionKey = `${panelId}/${instance.id}`;
+  const connection = useConnection();
+  const { robot } = useTarget();
+  // Its session and libraries, by robot: this server's under the key of before
+  const sessionKey = `${panelId}/${instance.id}${robot === LOCAL_ROBOT ? '' : `@${robot}`}`;
   const configPath = config.tree.trim();
   const [session] = useState(() => {
     const kept = editorSessions.get(sessionKey);
@@ -207,7 +211,7 @@ function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<Beh
       { path: state.path, libraries: librariesKey ? librariesKey.split('\n') : [] },
       { file: (file) => dispatch({ type: 'file', file }), models: setModels },
     );
-  }, [state.path, state.opened, librariesKey]);
+  }, [connection, state.path, state.opened, librariesKey]);
 
   useEffect(() => {
     const root = rootRef.current;

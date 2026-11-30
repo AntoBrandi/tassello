@@ -1,8 +1,9 @@
-// The page's WebSocket to the server (see src/shared/protocol.ts), reconnected
-// whenever it drops. The subscriptions survive reconnections: they are renewed
-// on every new connection.
-
-import { useEffect, useState, useSyncExternalStore } from 'react';
+// A WebSocket of the page (see src/shared/protocol.ts) to what its widgets
+// reach: this server, on a ROS domain (/ws?domain=<id>), or a robot of a hub
+// (/robots/<id>/ws?domain=<id>, src/server/hub.ts), reconnected whenever it
+// drops. The subscriptions survive reconnections: they are renewed on every
+// new connection. The page keeps one per target (connections.ts), and the
+// widgets reach theirs through their context (target.tsx).
 
 import type {
   ActionGoal,
@@ -28,6 +29,8 @@ import {
   type BagsSubscribe,
   type BagsUpdate,
   type SystemSubscribe,
+  type RobotsSubscribe,
+  type RobotsUpdate,
   type SystemUpdate,
   type BehaviorTreeFile,
   type BehaviorTreeFileSubscribe,
@@ -84,6 +87,8 @@ import {
   type TwistMuxSubscribe,
   type TwistMuxUpdate,
 } from '../shared/protocol.ts';
+import type { AuthUser } from '../shared/auth.ts';
+import { LOCAL_ROBOT, type Target } from '../shared/robots.ts';
 import type { MuxControl } from '../shared/twist_mux.ts';
 
 export type ConnectionStatus = 'connecting' | 'open' | 'closed';
@@ -257,7 +262,8 @@ type Request =
   | Omit<ActionSubscribe, 'id'>
   | Omit<BagsSubscribe, 'id'>
   | Omit<SystemSubscribe, 'id'>
-  | Omit<TwistMuxSubscribe, 'id'>;
+  | Omit<TwistMuxSubscribe, 'id'>
+  | Omit<RobotsSubscribe, 'id'>;
 
 interface Subscription {
   // Or made anew on every connection
@@ -287,10 +293,20 @@ interface Subscription {
   bags?: (update: BagsUpdate) => void;
   system?: (update: SystemUpdate) => void;
   twistMux?: (update: TwistMuxUpdate) => void;
+  robots?: (update: RobotsUpdate) => void;
 }
 
 const MIN_RETRY_MS = 500;
 const MAX_RETRY_MS = 5000;
+// A robot that refused the hub's token, or runs another protocol: tried again
+// much later (or when the hub says it changed: retry())
+const SLOW_RETRY_MS = 30_000;
+// The close codes of a robot relayed by the hub (src/server/hub.ts)
+export const CLOSE_REFUSED = 4502;
+export const CLOSE_UNREACHABLE = 4504;
+export const CLOSE_INCOMPATIBLE = 4505;
+// What the page shows of those
+const PROBLEM_CODES = new Set([CLOSE_REFUSED, CLOSE_UNREACHABLE, CLOSE_INCOMPATIBLE]);
 // A plugin's request answered later than this is reported lost
 const REQUEST_TIMEOUT_MS = 10_000;
 // A service call's, by default
@@ -319,12 +335,26 @@ const GOAL_TIMEOUT_MS = 15_000;
 // characters: the server takes messages of 1 MB at most
 const TERMINAL_INPUT_CHUNK = 64 * 1024;
 
-function commandKey(panelId: string, widgetId: string): string {
-  return `${panelId}/${widgetId}`;
+// robot: 'local' (this server) if missing
+export function commandKey(panelId: string, widgetId: string, robot = LOCAL_ROBOT): string {
+  return `${panelId}/${widgetId}@${robot}`;
+}
+
+// Where a connection's WebSocket opens
+export function connectionUrl(target: Target): string {
+  const path = target.robot === LOCAL_ROBOT ? '/ws' : `/robots/${encodeURIComponent(target.robot)}/ws`;
+  const query = target.domainId === null ? '' : `?domain=${target.domainId}`;
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}${query}`;
 }
 
 export class Connection {
+  // What it reaches
+  readonly target: Target;
   status: ConnectionStatus = 'connecting';
+  // Why it closed, when the server or the hub said (a robot unreachable,
+  // refused, of another version); null while open
+  problem: string | null = null;
+  closeCode: number | null = null;
   // Given by the server on every connection
   clientId: string | null = null;
   hostname = '';
@@ -336,8 +366,7 @@ export class Connection {
   private clockOffsetMs = 0;
 
   private ws: WebSocket | null = null;
-  // The domain to connect on (the shown panel's), null: the server's own
-  private requestedDomain: number | null = null;
+  private disposed = false;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retryMs = MIN_RETRY_MS;
   private readonly statusListeners = new Set<() => void>();
@@ -353,14 +382,23 @@ export class Connection {
   // By type: they do not change while the page lives
   private readonly interfaces = new Map<string, Promise<InterfaceInfo>>();
 
+  constructor(target: Target) {
+    this.target = target;
+  }
+
+  // The user of the page, as the server it reaches has them: on a robot,
+  // their role there (never above the hub's token's); null until connected
+  user: AuthUser | null = null;
+
   connect(): void {
     this.retryTimer = null;
-    const query = this.requestedDomain === null ? '' : `?domain=${this.requestedDomain}`;
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws${query}`);
+    if (this.disposed) {
+      return;
+    }
+    const ws = new WebSocket(connectionUrl(this.target));
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     ws.onmessage = (event) => {
-      // One left for another domain: what it still says is of the other's
       if (this.ws !== ws) {
         return;
       }
@@ -370,40 +408,46 @@ export class Connection {
         this.onFrame(ws, event.data as ArrayBuffer);
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (this.ws !== ws) {
         return;
       }
       this.ws = null;
+      this.closeCode = event.code;
+      this.problem = PROBLEM_CODES.has(event.code) ? event.reason || 'The robot is not reached' : null;
       this.setStatus('closed');
       this.dropAnswers();
-      this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
+      if (this.disposed) {
+        return;
+      }
+      const slow = event.code === CLOSE_REFUSED || event.code === CLOSE_INCOMPATIBLE;
+      this.retryTimer = setTimeout(() => this.connect(), slow ? SLOW_RETRY_MS : this.retryMs);
       this.retryMs = Math.min(MAX_RETRY_MS, this.retryMs * 2);
     };
   }
 
-  // Connects on that ROS domain (null: the server's own), at once if it is
-  // another: the subscriptions are made again there, the requests waiting
-  // fail. The page does it for the panel it shows.
-  setDomain(domainId: number | null): void {
-    if (domainId === this.requestedDomain) {
-      return;
+  // Tries again now, if waiting to: what kept it closed changed
+  retry(): void {
+    if (this.retryTimer && !this.disposed) {
+      clearTimeout(this.retryTimer);
+      this.retryMs = MIN_RETRY_MS;
+      this.connect();
     }
-    this.requestedDomain = domainId;
-    if (!this.ws && !this.retryTimer) {
-      // Not started yet: connect() will
-      return;
-    }
-    const previous = this.ws;
-    this.ws = null;
-    previous?.close();
+  }
+
+  // No longer of use: closed for good
+  dispose(): void {
+    this.disposed = true;
     if (this.retryTimer) {
       clearTimeout(this.retryTimer);
+      this.retryTimer = null;
     }
+    const ws = this.ws;
+    this.ws = null;
+    ws?.close();
     this.dropAnswers();
-    this.retryMs = MIN_RETRY_MS;
-    this.setStatus('connecting');
-    this.connect();
+    this.subscriptions.clear();
+    this.setStatus('closed');
   }
 
   // Their answers went with the connection
@@ -784,6 +828,12 @@ export class Connection {
   subscribeSystem(callback: (update: SystemUpdate) => void): () => void {
     return this.subscribe({ type: 'system.subscribe' }, { system: callback });
   }
+  // A hub's robots, those the user's role reaches, and how the hub reaches
+  // each (on this server's connection)
+  subscribeRobots(callback: (update: RobotsUpdate) => void): () => void {
+    return this.subscribe({ type: 'robots.subscribe' }, { robots: callback });
+  }
+
 
   // Records (ros2 bag record), stops a recording, deletes bags, plays one
   // (ros2 bag play) and controls its playback, repairs one: see BagsRequest
@@ -854,8 +904,9 @@ export class Connection {
     return Date.now() + this.clockOffsetMs;
   }
 
-  commandState(panelId: string, widgetId: string): CommandState | undefined {
-    return this.commands.get(commandKey(panelId, widgetId));
+  // robot: the one it runs on, 'local' (this server) if not given
+  commandState(panelId: string, widgetId: string, robot?: string): CommandState | undefined {
+    return this.commands.get(commandKey(panelId, widgetId, robot));
   }
 
   private result<T>(id: number, sent: boolean, timeoutMs: number): Promise<T> {
@@ -899,6 +950,9 @@ export class Connection {
     switch (message.type) {
       case 'hello':
         this.clientId = message.clientId;
+        this.user = message.user;
+        this.problem = null;
+        this.closeCode = null;
         this.hostname = message.hostname;
         this.domainId = message.domainId;
         this.serverDomainId = message.serverDomainId;
@@ -911,13 +965,13 @@ export class Connection {
         break;
       case 'commands':
         this.commands = new Map(
-          message.states.map((state) => [commandKey(state.panelId, state.widgetId), state]),
+          message.states.map((state) => [commandKey(state.panelId, state.widgetId, state.robot), state]),
         );
         this.commandListeners.forEach((listener) => listener());
         break;
       case 'command':
         this.commands = new Map(this.commands).set(
-          commandKey(message.state.panelId, message.state.widgetId),
+          commandKey(message.state.panelId, message.state.widgetId, message.state.robot),
           message.state,
         );
         this.commandListeners.forEach((listener) => listener());
@@ -1040,6 +1094,9 @@ export class Connection {
       case 'bags':
         this.subscriptions.get(message.id)?.bags?.(message);
         break;
+      case 'robots':
+        this.subscriptions.get(message.id)?.robots?.(message);
+        break;
       case 'system':
         this.subscriptions.get(message.id)?.system?.(message);
         break;
@@ -1080,71 +1137,3 @@ export class Connection {
   }
 }
 
-export const connection = new Connection();
-
-export function useConnectionStatus(): ConnectionStatus {
-  return useSyncExternalStore(connection.onStatusChange, () => connection.status);
-}
-
-// The latest pose of source in target, null until the first arrives or when
-// target or source is empty
-export function useTf(target: string, source: string, rate = 10): TfUpdate | null {
-  const [update, setUpdate] = useState<TfUpdate | null>(null);
-  useEffect(() => {
-    setUpdate(null);
-    if (!target.trim() || !source.trim()) {
-      return;
-    }
-    return connection.subscribeTf({ targetFrame: target.trim(), sourceFrame: source.trim(), rate }, setUpdate);
-  }, [target, source, rate]);
-  return update;
-}
-
-// Every TF frame, with its pose in fixedFrame (none if empty), at most `rate`
-// times a second: null until the first update
-export function useTfFrames(fixedFrame = '', rate = 1): TfFramesUpdate | null {
-  const [update, setUpdate] = useState<TfFramesUpdate | null>(null);
-  useEffect(() => {
-    setUpdate(null);
-    return connection.subscribeTfFrames({ fixedFrame: fixedFrame.trim(), rate }, setUpdate);
-  }, [fixedFrame, rate]);
-  return update;
-}
-
-export interface TopicState<T> {
-  // The latest message, as JSON (numeric arrays as arrays, 64 bit integers as
-  // numbers), null until the first
-  message: T | null;
-  // e.g. std_msgs/msg/String
-  messageType: string | null;
-  status: StreamStatus['state'];
-  // Why there is no message, if known
-  error: string;
-}
-
-// The latest message of any topic, at most maxRate a second: e.g.
-// useTopic<{ data: number }>('/battery_percentage').message?.data
-export function useTopic<T = unknown>(topic: string, maxRate = 10): TopicState<T> {
-  const [state, setState] = useState<TopicState<T>>({ message: null, messageType: null, status: 'waiting', error: '' });
-  useEffect(() => {
-    setState({ message: null, messageType: null, status: 'waiting', error: '' });
-    if (!topic.trim()) {
-      return;
-    }
-    return connection.subscribeTopic(
-      { topic: topic.trim(), maxRate },
-      {
-        status: (status, error) => setState((previous) => ({ ...previous, status, error })),
-        message: (messageType, message) =>
-          setState({ message: message as T, messageType, status: 'streaming', error: '' }),
-      },
-    );
-  }, [topic, maxRate]);
-  return state;
-}
-
-export function useCommandState(panelId: string, widgetId: string): CommandState | undefined {
-  return useSyncExternalStore(connection.onCommandsChange, () =>
-    connection.commandState(panelId, widgetId),
-  );
-}

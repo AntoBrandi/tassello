@@ -15,8 +15,8 @@
 import { lazy, Suspense } from 'react';
 
 import type { DisplayInstance } from '../../../shared/panel.ts';
-import { useTfFrames } from '../../connection.ts';
 import { CubeIcon } from '../../icons.tsx';
+import { useTfFrames } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { DEFAULT_DISPLAYS, MAX_PAN, MAX_ZOOM, MIN_ZOOM, migrateRobotModelConfig } from './model.ts';
 

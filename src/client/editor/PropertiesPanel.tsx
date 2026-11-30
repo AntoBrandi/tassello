@@ -1,12 +1,21 @@
 // Edits the selected widget, of the board or of the status bar: its title
-// (the board's only) and the properties its definition declares. Text and
+// (the board's only), what it reaches (a robot of a hub's, a ROS domain) and
+// the properties its definition declares. Text and
 // numbers are applied when the field is left (or on Enter), not on every
 // keystroke: a camera would resubscribe for every letter typed.
 
 import { useEffect, useId, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
 
-import type { DisplayInstance, TopicInfo } from '../../shared/panel.ts';
-import { api } from '../api.ts';
+import { isDomainId, MAX_DOMAIN_ID, type DisplayInstance, type TopicInfo } from '../../shared/panel.ts';
+import {
+  ALL_ROBOTS,
+  LOCAL_ROBOT,
+  selectionLabel,
+  type RobotInfo,
+  type TargetFields,
+} from '../../shared/robots.ts';
+import { robotName, useRobotsState } from '../robots.ts';
+import { useApi } from '../target.tsx';
 import { CloseIcon, CopyIcon, QuestionIcon, TrashIcon } from '../icons.tsx';
 import { DisplaysEditor } from './DisplaysEditor.tsx';
 import { FileInput } from './FileInput.tsx';
@@ -38,6 +47,10 @@ export interface PropertiesPanelProps {
   label: string;
   onConfig: (config: Record<string, unknown>) => void;
   onTitle?: (title: string) => void;
+  // What it reaches, if it may reach its own (robotAware): the robot (a
+  // hub's) and the ROS domain it names, the panel's if missing
+  reach?: TargetFields & { hub: boolean; panelLabel: string };
+  onReach?: (fields: TargetFields) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   onClose: () => void;
@@ -52,6 +65,8 @@ export function PropertiesPanel({
   label,
   onConfig,
   onTitle,
+  reach,
+  onReach,
   onDuplicate,
   onRemove,
   onClose,
@@ -77,6 +92,7 @@ export function PropertiesPanel({
             {(id) => <CommittedInput id={id} value={title} onCommit={onTitle} />}
           </Field>
         )}
+        {reach && onReach && <ReachFields reach={reach} onReach={onReach} />}
         {definition?.properties
           .filter((property) => !property.visible || property.visible(config))
           .map((property) => (
@@ -133,6 +149,15 @@ function PropertyField({
           onChange={onChange}
           renderProperty={(p, v, change) => <PropertyField property={p} value={v} onChange={change} />}
         />
+      </div>
+    );
+  }
+  if (property.kind === 'robots') {
+    return (
+      <div className="field">
+        <span className="field-label">{property.label}</span>
+        <RobotsInput value={value as string[]} onChange={onChange} />
+        {property.help && <p className="field-help">{property.help}</p>}
       </div>
     );
   }
@@ -345,6 +370,7 @@ function TopicInput({
   placeholder?: string;
   onCommit: (value: string) => void;
 }) {
+  const api = useApi();
   const [topics, setTopics] = useState<TopicInfo[]>([]);
   const listId = `${id}-topics`;
   const refresh = () =>
@@ -371,5 +397,114 @@ function TopicInput({
         ))}
       </datalist>
     </>
+  );
+}
+
+// The robot (a hub's) and the ROS domain a widget reaches, if not its panel's
+function ReachFields({
+  reach,
+  onReach,
+}: {
+  reach: TargetFields & { hub: boolean; panelLabel: string };
+  onReach: (fields: TargetFields) => void;
+}) {
+  const { robots } = useRobotsState();
+  const robot = reach.robot ?? '';
+  const change = (fields: TargetFields) => {
+    const next: TargetFields = { robot: reach.robot, domainId: reach.domainId, ...fields };
+    onReach(
+      Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)) as TargetFields,
+    );
+  };
+  return (
+    <>
+      {reach.hub && (
+        <Field label="Robot" help="What it reaches: its panel’s robot, this server, or another robot of the hub">
+          {(id) => (
+            <select id={id} value={robot} onChange={(e) => change({ robot: e.target.value || undefined })}>
+              <option value="">The panel’s ({reach.panelLabel})</option>
+              <option value={LOCAL_ROBOT}>This server</option>
+              {robots.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+              {robot && robot !== LOCAL_ROBOT && !robots.some((r) => r.id === robot) && (
+                <option value={robot}>{robot} (unknown)</option>
+              )}
+            </select>
+          )}
+        </Field>
+      )}
+      <Field
+        label="ROS domain"
+        help={
+          reach.robot === undefined
+            ? 'Its own ROS_DOMAIN_ID, e.g. a bag played apart from the robot’s topics; empty: the panel’s'
+            : 'Its own ROS_DOMAIN_ID on that robot; empty: the robot’s'
+        }
+      >
+        {(id) => (
+          <CommittedInput
+            id={id}
+            type="number"
+            min={0}
+            max={MAX_DOMAIN_ID}
+            step={1}
+            placeholder={reach.robot === undefined ? 'The panel’s' : 'The robot’s own'}
+            value={reach.domainId === undefined ? '' : String(reach.domainId)}
+            onCommit={(text) => {
+              const number = Number(text);
+              if (!text.trim()) {
+                change({ domainId: undefined });
+              } else if (isDomainId(number)) {
+                change({ domainId: number });
+              }
+            }}
+          />
+        )}
+      </Field>
+    </>
+  );
+}
+
+// A selection of robots: all, those of a tag, some, this server
+export function RobotsInput({ value, onChange }: { value: string[]; onChange: (value: string[]) => void }) {
+  const { robots } = useRobotsState();
+  const tags = [...new Set(robots.flatMap((robot) => robot.tags))].sort();
+  const choices: { value: string; label: string }[] = [
+    { value: ALL_ROBOTS, label: 'All robots' },
+    ...tags.map((tag) => ({ value: `#${tag}`, label: `#${tag}` })),
+    ...robots.map((robot: RobotInfo) => ({ value: robot.id, label: robot.name })),
+    { value: LOCAL_ROBOT, label: 'This server' },
+  ].filter((choice) => !value.includes(choice.value));
+  return (
+    <div className="robots-input">
+      <div className="robots-chips">
+        {value.length === 0 && <span className="field-help">No robots</span>}
+        {value.map((item) => (
+          <span key={item} className="robot-chip">
+            {item.startsWith('#') || item === ALL_ROBOTS ? selectionLabel([item], robots) : robotName(item, robots)}
+            <button
+              type="button"
+              aria-label={`Remove ${item}`}
+              onClick={() => onChange(value.filter((other) => other !== item))}
+            >
+              <CloseIcon width={12} height={12} />
+            </button>
+          </span>
+        ))}
+      </div>
+      {choices.length > 0 && (
+        <select aria-label="Add robots" value="" onChange={(e) => e.target.value && onChange([...value, e.target.value])}>
+          <option value="">Add…</option>
+          {choices.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
   );
 }

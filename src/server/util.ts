@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, promises as fs, realpathSync } from 'node:fs';
-import type { IncomingHttpHeaders } from 'node:http';
+import { existsSync, promises as fs, readFileSync, realpathSync } from 'node:fs';
+import { STATUS_CODES, type IncomingHttpHeaders } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import type { Duplex } from 'node:stream';
 
 // What the server logs through: the ROS node's logger (rosout and stdout)
 export interface Logger {
@@ -43,6 +44,19 @@ export function tasselloRoot(): string {
 }
 
 // Topic names as the ROS graph reports them: absolute, no trailing slash
+// Tassello's version, from its package.json
+let version: string | null = null;
+export function tasselloVersion(): string {
+  if (version === null) {
+    try {
+      version = String((JSON.parse(readFileSync(path.join(tasselloRoot(), 'package.json'), 'utf8')) as { version?: unknown }).version ?? '');
+    } catch {
+      version = '';
+    }
+  }
+  return version;
+}
+
 export function absoluteTopic(topic: string): string {
   const trimmed = topic.trim().replace(/\/+$/, '');
   return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
@@ -177,4 +191,16 @@ export function frameHeaders(frameAncestors: string): Record<string, string> {
   return frameAncestors === DEFAULT_FRAME_ANCESTORS
     ? { 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Frame-Options': 'DENY' }
     : { 'Content-Security-Policy': `frame-ancestors ${frameAncestors}` };
+}
+
+// A WebSocket upgrade refused, with an HTTP answer
+export function refuseUpgrade(socket: Duplex, status: number, reason: string): void {
+  if (socket.writable) {
+    const body = `${reason}\n`;
+    socket.write(
+      `HTTP/1.1 ${status} ${STATUS_CODES[status] ?? ''}\r\nConnection: close\r\n` +
+        `Content-Type: text/plain; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+    );
+  }
+  socket.destroy();
 }

@@ -11,8 +11,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 
 import type { GraphSnapshot } from '../../../shared/monitor.ts';
 import { PARAM_TYPES, type ParamInfo, type ParamResult, type ParamType, type ParamValue } from '../../../shared/parameters.ts';
-import { ApiError, fsApi } from '../../api.ts';
-import { connection } from '../../connection.ts';
+import { ApiError } from '../../api.ts';
 import { useDialogs } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import {
@@ -30,6 +29,7 @@ import {
   UploadIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useApi, useConnection } from '../../target.tsx';
 import { ContextMenu, type MenuItem } from '../file_manager/parts.tsx';
 import { copyText } from '../file_manager/folders.ts';
 import { textMatch } from '../logs/model.ts';
@@ -349,6 +349,8 @@ function AddForm({ onAdd, onClose }: { onAdd: (name: string, value: ParamValue) 
 }
 
 function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
+  const connection = useConnection();
+  const api = useApi();
   const dialogs = useDialogs();
   const pinned = config.node.trim() ? nodeName(config.node) : '';
   const [graph, setGraph] = useState<GraphSnapshot | null>(null);
@@ -372,7 +374,7 @@ function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => setFilterText(config.filter), [config.filter]);
-  useEffect(() => (pinned ? undefined : connection.subscribeGraph(setGraph)), [pinned]);
+  useEffect(() => (pinned ? undefined : connection.subscribeGraph(setGraph)), [connection, pinned]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -413,7 +415,7 @@ function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
           return next;
         }),
     });
-  }, [node, reload]);
+  }, [connection, node, reload]);
 
   const nodes = useMemo(
     () =>
@@ -455,7 +457,7 @@ function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
         setPending((current) => new Set([...current].filter((n) => !names.includes(n))));
       }
     },
-    [node],
+    [connection, node],
   );
 
   const remove = async (param: ParamInfo) => {
@@ -528,7 +530,7 @@ function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
       return;
     }
     try {
-      await fsApi.saveText(path.trim(), yaml, null, true);
+      await api.fs.saveText(path.trim(), yaml, null, true);
       notify(`Saved ${path.trim()}`);
     } catch (e) {
       if (
@@ -536,7 +538,7 @@ function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
         e.status === 409 &&
         (await dialogs.confirm({ title: `Replace ${path.trim()}?`, message: 'The file exists.', confirmLabel: 'Replace', danger: true }))
       ) {
-        await fsApi.saveText(path.trim(), yaml, null, false).then(
+        await api.fs.saveText(path.trim(), yaml, null, false).then(
           () => notify(`Saved ${path.trim()}`),
           (err: unknown) => notify(`Could not save: ${err instanceof Error ? err.message : err}`, 'error'),
         );
@@ -797,7 +799,7 @@ function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
           onClose={() => setBrowsing(false)}
           onChoose={(path) => {
             setBrowsing(false);
-            fsApi.readText(path).then(
+            api.fs.readText(path).then(
               (file) => file && void load(file.text, path),
               (e: unknown) => notify(`Could not read ${path}: ${e instanceof Error ? e.message : e}`, 'error'),
             );

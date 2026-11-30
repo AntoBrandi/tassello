@@ -33,6 +33,16 @@ export const RobotIcon = icon(
   </>,
 );
 // Four tiles of a mosaic, the logo
+// Several robots: a fleet
+export const FleetIcon = icon(
+  <>
+    <rect x="3" y="11" width="8" height="7" rx="2" />
+    <rect x="13" y="11" width="8" height="7" rx="2" />
+    <path d="M7 11V8M17 11V8M5 21h4M15 21h4" />
+    <circle cx="12" cy="5" r="2" />
+  </>,
+);
+
 export const TasselloIcon = icon(
   <>
     <rect x="3" y="3" width="8" height="10" rx="1.5" />

@@ -6,13 +6,17 @@
 import { useState } from 'react';
 
 import type { FsAnalysis, FsDisk } from '../../../shared/file_manager.ts';
-import { fsApi } from '../../api.ts';
 import { HardDriveIcon, PieChartIcon, RefreshIcon } from '../../icons.tsx';
+import { useApi, useTarget } from '../../target.tsx';
 import { ago, baseName, counted, displayPath, formatSize, joinPath, parentOf, usageTone } from './model.ts';
 import { UsageBar } from './parts.tsx';
 
-// Of the page: analyses are long, kept by folder
+// Of the page: analyses are long, kept by robot and folder
 const analyses = new Map<string, { result: FsAnalysis; at: number }>();
+
+function analysisKey(robot: string, folder: string): string {
+  return `${robot} ${folder}`;
+}
 
 function share(part: number, whole: number): string {
   return whole > 0 ? `${Math.round((part / whole) * 100)}%` : '';
@@ -63,23 +67,25 @@ export function Overview({
   onReveal: (path: string) => void;
   onRefreshDisks: () => void;
 }) {
-  const [analysis, setAnalysis] = useState(() => analyses.get(folder) ?? null);
+  const api = useApi();
+  const { robot } = useTarget();
+  const [analysis, setAnalysis] = useState(() => analyses.get(analysisKey(robot, folder)) ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [shownFor, setShownFor] = useState(folder);
   if (shownFor !== folder) {
     setShownFor(folder);
-    setAnalysis(analyses.get(folder) ?? null);
+    setAnalysis(analyses.get(analysisKey(robot, folder)) ?? null);
     setError(null);
   }
 
   const analyze = () => {
     setBusy(true);
     setError(null);
-    fsApi.analyze(folder).then(
+    api.fs.analyze(folder).then(
       (result) => {
         const kept = { result, at: Date.now() };
-        analyses.set(result.path, kept);
+        analyses.set(analysisKey(robot, result.path), kept);
         if (result.path === folder) {
           setAnalysis(kept);
         }

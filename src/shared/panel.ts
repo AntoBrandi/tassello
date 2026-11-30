@@ -14,6 +14,11 @@
 // if missing. The page connects to the server on the panel's domain, and the
 // server keeps a ROS node on each domain a panel asks for (see
 // src/server/domains.ts).
+//
+// robot, robotPicker: on a hub (tassello --hub), the robot its widgets reach,
+// or the robots among which it is chosen when viewing; its domainId is then a
+// domain of that robot. A widget or a status widget may name a robot and a
+// domain of its own (see src/shared/robots.ts).
 
 import { isRole, roleAtLeast, type Role } from './auth.ts';
 
@@ -29,6 +34,9 @@ export interface WidgetInstance {
   h: number;
   // The widget's own properties, as its definition declares them
   config: Record<string, unknown>;
+  // What it reaches, if not the panel's (src/shared/robots.ts)
+  robot?: string;
+  domainId?: number;
 }
 
 // A display of a Robot Viewer widget (its `displays` property), as RViz's: a
@@ -78,6 +86,9 @@ export interface StatusWidgetInstance {
   w: number;
   // The status widget's own properties, as its definition declares them
   config: Record<string, unknown>;
+  // What it reaches, if not the panel's (src/shared/robots.ts)
+  robot?: string;
+  domainId?: number;
 }
 
 export interface Panel {
@@ -89,8 +100,13 @@ export interface Panel {
   statusBar?: StatusWidgetInstance[];
   // The lowest role that sees it; 'viewer' if missing (panels saved before)
   minRole: Role;
-  // The ROS domain of its widgets; the server's own if missing
+  // The ROS domain of its widgets, on its robot; the robot's own if missing
   domainId?: number;
+  // Its robot, this server's if missing; with a picker, the one shown until
+  // another is chosen
+  robot?: string;
+  // The robots among which its robot is chosen when viewing
+  robotPicker?: string[];
 }
 
 export interface PanelSummary {
@@ -98,6 +114,8 @@ export interface PanelSummary {
   name: string;
   minRole: Role;
   domainId?: number;
+  robot?: string;
+  robotPicker?: string[];
 }
 
 // ROS_DOMAIN_ID: 0 to 232 with DDS (higher ones have no UDP ports). On Linux,

@@ -34,7 +34,7 @@ The users are in ~/.local/share/tassello/auth/users.json unless --auth-dir:
 run the command as the server's user.`;
 
 // A line typed without showing it, or the next line of a pipe
-async function readSecret(prompt: string): Promise<string> {
+export async function readSecret(prompt: string): Promise<string> {
   const input = process.stdin;
   if (!input.isTTY) {
     const lines = createInterface({ input });

@@ -5,13 +5,15 @@
 // sideways swipe scrolls through time; two fingers pinch; a double click goes
 // back live. The pointer shows the series' values at its time.
 //
-// Its time is the server's (chartNow) unless given another `now`, e.g. a bag's
+// Its time is its server's (chartNow) unless given another `now`, e.g. a bag's
 // replayed time in ms: live, the right edge follows it; `timeText` writes the
 // times of a view that is not live (clockTime by default).
 
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 
-import { connection } from '../../connection.ts';
+import type { Connection } from '../../connection.ts';
+import { shownConnection } from '../../connections.ts';
+import { useConnection } from '../../target.tsx';
 import {
   clockTime,
   MIN_SPAN_MS,
@@ -43,7 +45,9 @@ const PAD = { top: 8, right: 10, bottom: 20 };
 // A drag shorter than this is a click
 const DRAG_PX = 4;
 
-export function chartNow(): number {
+// Of the server the connection reaches (the shown panel's if not given: the
+// plugins of before call it without)
+export function chartNow(connection: Connection = shownConnection()): number {
   return connection.serverNow() - LAG_MS;
 }
 
@@ -92,7 +96,7 @@ export function PlotChart({
   disabled,
   label,
   message,
-  now = chartNow,
+  now: givenNow,
   timeText = clockTime,
 }: {
   // Those shown
@@ -107,11 +111,14 @@ export function PlotChart({
   label: string;
   // Instead of the lines: waiting for messages
   message: string | null;
-  // The time, in ms, of the right edge while live
+  // The time, in ms, of the right edge while live: by default, the server's
+  // the widget reaches
   now?: () => number;
   // A time in ms of a view not live, written for a tick or the pointer
   timeText?: (at: number, step: number) => string;
 }) {
+  const connection = useConnection();
+  const now = givenNow ?? (() => chartNow(connection));
   const areaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);

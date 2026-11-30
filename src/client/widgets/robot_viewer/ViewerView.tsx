@@ -13,12 +13,13 @@
 //   ]} />
 //
 // Imported lazily, as above: tassello/viewer brings three.js, fetched only when
-// a viewer is shown.
+// a viewer is shown. It reaches what the widget it is in reaches.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { DisplayInstance } from '../../../shared/panel.ts';
 import { CubeIcon, FitIcon } from '../../icons.tsx';
+import { useApi, useConnection } from '../../target.tsx';
 import { displayDefinition, resolveConfig } from '../registry.ts';
 import type { DisplayNote, ViewMode } from './display.ts';
 import { clampPan, clampZoom, roundPan, roundZoom, wheelZoom, type ViewPan } from './model.ts';
@@ -77,6 +78,8 @@ export function ViewerView({
   emptyMessage = 'No displays',
   children,
 }: ViewerViewProps) {
+  const connection = useConnection();
+  const api = useApi();
   const containerRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
@@ -104,27 +107,28 @@ export function ViewerView({
     [],
   );
 
+  // Made again for another connection: what it was told, told again below
   useEffect(() => {
-    const created = new Viewer(containerRef.current!, setState);
+    const created = new Viewer(containerRef.current!, connection, api, setState);
     viewer.current = created;
     return () => {
       created.dispose();
       viewer.current = null;
     };
-  }, []);
+  }, [connection, api]);
 
-  useEffect(() => viewer.current?.setView(view), [view]);
-  useEffect(() => viewer.current?.setFixedFrame(fixedFrame), [fixedFrame]);
+  useEffect(() => viewer.current?.setView(view), [view, connection, api]);
+  useEffect(() => viewer.current?.setFixedFrame(fixedFrame), [fixedFrame, connection, api]);
   useEffect(() => {
     zoomRef.current = clampZoom(zoom);
     setShownZoom(zoomRef.current);
     viewer.current?.setZoom(zoomRef.current);
-  }, [zoom]);
+  }, [zoom, connection, api]);
   useEffect(() => {
     panRef.current = { x: panX, y: panY };
     setShownPan(panRef.current);
     viewer.current?.setPan(panRef.current);
-  }, [panX, panY]);
+  }, [panX, panY, connection, api]);
   useEffect(() => {
     zoomChangeRef.current = onZoomChange;
     panChangeRef.current = onPanChange;
@@ -256,7 +260,7 @@ export function ViewerView({
     if (choosing) {
       viewer.current?.resetView();
     }
-  }, [choosing]);
+  }, [choosing, connection, api]);
 
   const resolved = useMemo<ViewerDisplay[]>(
     () =>
@@ -266,7 +270,7 @@ export function ViewerView({
       }),
     [displays],
   );
-  useEffect(() => viewer.current?.setDisplays(resolved), [resolved]);
+  useEffect(() => viewer.current?.setDisplays(resolved), [resolved, connection, api]);
 
   // What hides the view: nothing to show, and why
   const shown = state?.displays.some((d) => d.level === 'ok' || d.level === 'warn');

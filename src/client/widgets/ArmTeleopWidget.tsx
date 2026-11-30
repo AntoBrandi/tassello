@@ -9,8 +9,8 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 
 import type { ArmJointState, ArmUpdate } from '../../shared/protocol.ts';
-import { connection, useConnectionStatus } from '../connection.ts';
 import { ArmIcon } from '../icons.tsx';
+import { useConnection, useConnectionStatus } from '../target.tsx';
 import { Joystick } from './Joystick.tsx';
 import { defineWidget, type WidgetProps } from './types.ts';
 
@@ -152,6 +152,7 @@ function JointRow({
 }
 
 function ArmTeleopWidget({ config, editing }: WidgetProps<ArmTeleopConfig>) {
+  const connection = useConnection();
   const online = useConnectionStatus() === 'open';
   const [arm, setArm] = useState<ArmUpdate | null>(null);
   const armId = useRef<number | null>(null);
@@ -174,7 +175,7 @@ function ArmTeleopWidget({ config, editing }: WidgetProps<ArmTeleopConfig>) {
       armId.current = null;
       unsubscribe();
     };
-  }, [controllers, jointStatesTopic, descriptionTopic, calibrationTopic]);
+  }, [connection, controllers, jointStatesTopic, descriptionTopic, calibrationTopic]);
 
   const send = useCallback(() => {
     const { jointSpeed, cartesianSpeed, group, link, frameId } = configRef.current;
@@ -193,7 +194,7 @@ function ArmTeleopWidget({ config, editing }: WidgetProps<ArmTeleopConfig>) {
       cartesian: { x: c.x * cartesianSpeed, y: c.y * cartesianSpeed, z: c.z * cartesianSpeed },
       ik: { group, link, frameId },
     });
-  }, []);
+  }, [connection]);
 
   // Starting and stopping go out at once, the rest at the rate
   const changed = useCallback(() => {

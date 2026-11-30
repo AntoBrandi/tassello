@@ -8,10 +8,9 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import type { MuxControl, MuxRelay, RelayAction, StepRange } from '../../../shared/twist_mux.ts';
-import { may } from '../../auth.ts';
-import { connection } from '../../connection.ts';
 import { GamepadIcon, MinusIcon, PlusIcon, UndoIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection, useMay } from '../../target.tsx';
 import { stepText, turboSpeeds } from './model.ts';
 
 // Beyond this many steps, the meter is its text only
@@ -20,7 +19,7 @@ const MAX_SEGMENTS = 10;
 export const CONFIRM_MS = 3000;
 
 export interface MuxControls {
-  // An operator's, or more
+  // An operator's, or more, on the robot the widget reaches
   allowed: boolean;
   // The control being sent, by key: the others wait
   pending: string | null;
@@ -28,6 +27,8 @@ export interface MuxControls {
 }
 
 export function useMuxControls(node: string): MuxControls {
+  const connection = useConnection();
+  const allowed = useMay('operator');
   const [pending, setPending] = useState<string | null>(null);
   useEffect(() => setPending(null), [node]);
   const send = useCallback(
@@ -38,9 +39,9 @@ export function useMuxControls(node: string): MuxControls {
         .catch((e: unknown) => notify(`${node}: ${e instanceof Error ? e.message : String(e)}`, 'error'))
         .finally(() => setPending((current) => (current === key ? null : current)));
     },
-    [node],
+    [connection, node],
   );
-  return { allowed: may('operator'), pending, send };
+  return { allowed, pending, send };
 }
 
 // A button that asks twice: the first click arms it for CONFIRM_MS

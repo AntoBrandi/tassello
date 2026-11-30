@@ -6,10 +6,11 @@
 import { useState } from 'react';
 
 import type { BehaviorTreePlaybackState } from '../../../shared/protocol.ts';
-import { connection, type BehaviorTreePlaybackRequest } from '../../connection.ts';
+import type { BehaviorTreePlaybackRequest } from '../../connection.ts';
 import { Modal } from '../../dialogs.tsx';
 import { CloseIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection } from '../../target.tsx';
 import { newBagPath, optionsSummary } from '../rosbags/model.ts';
 import { BagPathField, FALLBACK_CAPABILITIES, loadRecordOptions, PlaybackControls, RecordOptionsFields, saveRecordOptions } from '../rosbags/parts.tsx';
 
@@ -34,6 +35,7 @@ export function RecordDialog({
   onRecording: (path: string) => void;
   onClose: () => void;
 }) {
+  const connection = useConnection();
   const [path, setPath] = useState(() => newBagPath(folder, 'behavior_tree'));
   const [options, setOptions] = useState(loadRecordOptions);
   const [starting, setStarting] = useState(false);

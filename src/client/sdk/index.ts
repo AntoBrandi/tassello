@@ -29,14 +29,30 @@ export {
 export { StatusReadout, type StatusReadoutProps, type StatusTone } from '../widgets/status/StatusReadout.tsx';
 export { STATUS_COLUMNS } from '../../shared/panel.ts';
 
-// The robot: ROS topics, services and TF, the plugins' server sides, commands
+// What a widget reaches: its robot ('local': this server) and ROS domain, its
+// connection (ROS topics, services and TF, the plugins' server sides) and its
+// REST API (files, uploads), from the page: its panel's, or its own, or each
+// robot's in a multi-robot widget (RobotScope)
 export {
-  connection,
+  useConnection,
+  useApi,
+  useTarget,
+  useMay,
+  useRobot,
+  useRobots,
+  useRobotStatus,
+  RobotScope,
   useConnectionStatus,
   useTopic,
   useTf,
   useTfFrames,
   useCommandState,
+  type TopicState,
+} from '../target.tsx';
+// Of before: the shown panel's connection, for widgets that do not ask for
+// theirs (useConnection()), which then reach their panel's robot only
+export { connection } from '../connections.ts';
+export {
   type BehaviorTreeFileHandlers,
   type BehaviorTreeFileOptions,
   type BehaviorTreeHandlers,
@@ -45,7 +61,6 @@ export {
   type BehaviorTreePlaybackRequest,
   type Connection,
   type ConnectionStatus,
-  type TopicState,
   type TopicHandlers,
   type TopicOptions,
   type PluginStreamHandlers,
@@ -76,7 +91,18 @@ export {
   type ActionHandlers,
   type ActionOptions,
 } from '../connection.ts';
-export { imageUrl, fsApi, ApiError, type Upload } from '../api.ts';
+// Of before: the shown panel's (useApi() has the widget's)
+export { imageUrl, fsApi, ApiError, type Upload, type TargetApi, type FsApi } from '../api.ts';
+// A hub's robots (tassello --hub)
+export {
+  ALL_ROBOTS,
+  LOCAL_ROBOT,
+  resolveSelection,
+  type RobotInfo,
+  type RobotStatus,
+  type RobotState,
+  type Target,
+} from '../../shared/robots.ts';
 
 // Who signed in: currentUser() is null only while signing in; may('operator')
 // tells whether their role allows what an operator does

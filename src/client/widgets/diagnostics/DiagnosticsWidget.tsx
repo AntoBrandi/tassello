@@ -15,7 +15,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import type { DiagnosticChange, DiagnosticEntry, StreamStatus } from '../../../shared/protocol.ts';
-import { connection } from '../../connection.ts';
+import type { Connection } from '../../connection.ts';
 import {
   CloseIcon,
   CopyIcon,
@@ -30,6 +30,7 @@ import {
   UnfoldIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection } from '../../target.tsx';
 import { shortCount, textMatch } from '../logs/model.ts';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import {
@@ -117,8 +118,8 @@ function download(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// diagnostics_myrobot_20261020_140327.txt
-function fileName(prefix: string): string {
+// diagnostics_myrobot_20261020_140327.txt: of the robot the connection reaches
+function fileName(prefix: string, connection: Connection): string {
   const now = new Date();
   const pad = (value: number) => String(value).padStart(2, '0');
   const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
@@ -126,12 +127,14 @@ function fileName(prefix: string): string {
   return `${prefix}_${connection.hostname || 'robot'}_${date}_${time}.txt`;
 }
 
+// The time on the clock of the server the widget reaches
 function useNow(periodMs: number): number {
+  const connection = useConnection();
   const [now, setNow] = useState(() => connection.serverNow());
   useEffect(() => {
     const timer = setInterval(() => setNow(connection.serverNow()), periodMs);
     return () => clearInterval(timer);
-  }, [periodMs]);
+  }, [connection, periodMs]);
   return now;
 }
 
@@ -288,6 +291,7 @@ function ChangeList({
 }
 
 function DiagnosticsWidget({ config }: WidgetProps<DiagnosticsConfig>) {
+  const connection = useConnection();
   const [model, dispatch] = useReducer(reduce, EMPTY);
   const [status, setStatus] = useState<{ state: StreamStatus['state']; message: string }>({
     state: 'waiting',
@@ -324,7 +328,7 @@ function DiagnosticsWidget({ config }: WidgetProps<DiagnosticsConfig>) {
         update: (update) => dispatch({ type: 'update', update }),
       },
     );
-  }, [topic]);
+  }, [connection, topic]);
 
   // Other diagnostics: nothing selected, folded as they come
   useEffect(() => {
@@ -480,9 +484,9 @@ function DiagnosticsWidget({ config }: WidgetProps<DiagnosticsConfig>) {
   const downloadShown = () => {
     if (view === 'changes') {
       const lines = shownChanges.map((change) => changeLine(change, entries.get(change.status))).reverse();
-      download(fileName('diagnostics_changes'), lines.join('\n') + '\n');
+      download(fileName('diagnostics_changes', connection), lines.join('\n') + '\n');
     } else {
-      download(fileName('diagnostics'), shown.list.map((n) => statusText(n.entry!)).join('\n\n') + '\n');
+      download(fileName('diagnostics', connection), shown.list.map((n) => statusText(n.entry!)).join('\n\n') + '\n');
     }
   };
 

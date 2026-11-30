@@ -208,7 +208,7 @@ export interface EditorSession {
   libraries: string[];
 }
 
-// By widget: the editors as they were last shown
+// By widget and robot: the editors as they were last shown
 export const editorSessions = new Map<string, EditorSession>();
 
 // Whether a page leaving would lose changes

@@ -6,8 +6,9 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { GraphSnapshot, TopicEcho, TopicStats } from '../../../shared/monitor.ts';
-import { connection } from '../../connection.ts';
+import { targetKey } from '../../../shared/robots.ts';
 import { CodeIcon, CopyIcon, InfoIcon, LogsIcon, SendIcon, ServiceIcon, StopIcon } from '../../icons.tsx';
+import { useConnection, useTarget } from '../../target.tsx';
 import { MessageForm } from './MessageForm.tsx';
 import { MessageView } from './MessageView.tsx';
 import { formatSeconds, serviceEventTopic, yamlText, type Entry } from './model.ts';
@@ -30,7 +31,7 @@ interface Draft {
   timeout: string;
 }
 
-// Of the page's services, kept while it lives
+// Of the page's services, kept while it lives: by target, service and type
 const drafts = new Map<string, Draft>();
 
 interface Call {
@@ -46,8 +47,10 @@ function clock(ms: number): string {
 }
 
 function CallView({ service, type }: { service: string; type: string }) {
+  const connection = useConnection();
+  const target = useTarget();
   const { info, error } = useInterface(type || null);
-  const key = `${service} ${type}`;
+  const key = `${targetKey(target)} ${service} ${type}`;
   const [draft, setDraft] = useState<Draft | null>(() => drafts.get(key) ?? null);
   const [calling, setCalling] = useState(false);
   const [repeating, setRepeating] = useState(false);
@@ -211,6 +214,7 @@ function CallView({ service, type }: { service: string; type: string }) {
 // ros2 service echo: the service's events, which its node publishes on
 // <service>/_service_event when introspecting it
 function EventsView({ service, graph, truncate }: { service: string; graph: GraphSnapshot; truncate: number }) {
+  const connection = useConnection();
   const topic = serviceEventTopic(service);
   const known = graph.topics.some((t) => t.name === topic);
   const [paused, setPaused] = useState(false);
@@ -239,7 +243,7 @@ function EventsView({ service, graph, truncate }: { service: string; graph: Grap
         },
       },
     );
-  }, [topic, known, field, truncateLength]);
+  }, [connection, topic, known, field, truncateLength]);
 
   if (!known) {
     return (

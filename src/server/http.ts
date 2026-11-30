@@ -18,6 +18,9 @@
 //   POST   /api/uploads                 an image or a behavior tree (the body) -> {name}
 //   GET    /api/uploads/<name>          an uploaded file
 //   GET    /api/plugins                 [PluginInfo] of the plugins loaded
+//   GET    /api/info                    ServerInfo: what this server runs, for hubs
+//   /api/robots/...                     a hub's robots: see hub.ts
+//   /robots/<id>/api/...                relayed to a hub's robot: see hub.ts
 //   /api/fs/...                         the file manager's: any file of the
 //          robot (see src/shared/file_manager.ts), changed only by the
 //          dashboard's pages
@@ -51,8 +54,8 @@ import sharp from 'sharp';
 import type { AuthUser, Role } from '../shared/auth.ts';
 import type { FsConflict, FsResult } from '../shared/file_manager.ts';
 import { maySeePanel, type TopicInfo } from '../shared/panel.ts';
-import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
-import type { Auth } from './auth.ts';
+import { DASHBOARD_CLIENT_HEADER, type ServerInfo } from '../shared/protocol.ts';
+import type { Auth, Identity } from './auth.ts';
 import { listDisks, spaceOf } from './disks.ts';
 import {
   analyzeFolder,
@@ -111,6 +114,18 @@ export interface HttpServices {
   // checkFrameAncestors'; DEFAULT_FRAME_ANCESTORS if not given
   frameAncestors?: string;
   logger: Logger;
+  // What this server runs (GET /api/info), for the hubs reaching it
+  info?: () => ServerInfo;
+  // A hub's (tassello --hub): its robots (/api/robots) and what it relays to
+  // them (/robots/<id>/...)
+  hub?: HubHttp;
+}
+
+export interface HubHttp {
+  // /robots/<id>/api/...: relayed to the robot
+  relay(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void>;
+  // /api/robots[/<id>...], the user's role checked as the API's
+  api(req: IncomingMessage, res: ServerResponse, identity: Identity, route: string[]): Promise<void>;
 }
 
 // By lowercase extension: meshes come as .STL as often as .stl
@@ -195,7 +210,12 @@ async function handle(services: HttpServices, req: IncomingMessage, res: ServerR
     res.setHeader('Strict-Transport-Security', 'max-age=86400');
   }
   const { pathname } = new URL(req.url ?? '/', 'http://localhost');
-  if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) {
+  if (pathname.startsWith('/robots/')) {
+    if (!services.hub) {
+      throw new HttpError(404, 'This server reaches no robots: it is not a hub (tassello --hub)');
+    }
+    await services.hub.relay(req, res, pathname);
+  } else if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) {
     await services.auth.handle(req, res, pathname.split('/').slice(3).map(decodeURIComponent));
   } else if (pathname === '/api' || pathname.startsWith('/api/')) {
     await api(services, req, res, pathname.split('/').slice(2).map(decodeURIComponent));
@@ -231,7 +251,7 @@ export function apiRole(method: string, route: string[]): Role {
 }
 
 async function api(
-  { store, topics, uploadsDir, plugins, auth, logger }: HttpServices,
+  { store, topics, uploadsDir, plugins, auth, logger, info, hub }: HttpServices,
   req: IncomingMessage,
   res: ServerResponse,
   route: string[],
@@ -245,7 +265,8 @@ async function api(
     // ask the server, which does not allow it
     throw new HttpError(403, 'Changes are accepted from the dashboard’s pages only');
   }
-  const { user } = await auth.require(req, apiRole(method, route));
+  const identity = await auth.require(req, apiRole(method, route));
+  const { user } = identity;
 
   if (resource === 'panels' && id === undefined) {
     if (method === 'GET') {
@@ -276,6 +297,13 @@ async function api(
     }
   } else if (resource === 'plugins' && id === undefined && method === 'GET') {
     return sendJson(res, 200, plugins.info());
+  } else if (resource === 'info' && id === undefined && method === 'GET' && info) {
+    return sendJson(res, 200, info());
+  } else if (resource === 'robots') {
+    if (!hub) {
+      throw new HttpError(404, 'This server reaches no robots: it is not a hub (tassello --hub)');
+    }
+    return hub.api(req, res, identity, route.slice(1));
   } else if (resource === 'topics' && id === undefined && method === 'GET') {
     const domain = new URL(req.url ?? '/', 'http://localhost').searchParams.get('domain');
     return sendJson(res, 200, await topics(user, domain));

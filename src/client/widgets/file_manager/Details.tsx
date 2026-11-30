@@ -7,8 +7,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import type { FsAnalysis, FsDetails, FsEntry } from '../../../shared/file_manager.ts';
-import { fsApi } from '../../api.ts';
 import { CloseIcon } from '../../icons.tsx';
+import { useApi } from '../../target.tsx';
 import { EntryIcon } from './FileList.tsx';
 import {
   ago,
@@ -96,6 +96,7 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
 }
 
 function FolderSize({ path }: { path: string }) {
+  const api = useApi();
   const [state, setState] = useState<{ busy: boolean; result: FsAnalysis | null; error: string | null }>({
     busy: false,
     result: null,
@@ -104,7 +105,7 @@ function FolderSize({ path }: { path: string }) {
   useEffect(() => setState({ busy: false, result: null, error: null }), [path]);
   const compute = () => {
     setState({ busy: true, result: null, error: null });
-    fsApi.analyze(path).then(
+    api.fs.analyze(path).then(
       (result) => setState({ busy: false, result, error: null }),
       (e: unknown) => setState({ busy: false, result: null, error: e instanceof Error ? e.message : String(e) }),
     );
@@ -152,6 +153,7 @@ export function Details({
   actions: DetailsActions;
   onClose: () => void;
 }) {
+  const api = useApi();
   const single = paths.length <= 1 ? (paths[0] ?? folder) : null;
   const [details, setDetails] = useState<FsDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -163,7 +165,7 @@ export function Details({
       return;
     }
     let current = true;
-    fsApi.details(single).then(
+    api.fs.details(single).then(
       (result) => {
         if (current) {
           setDetails(result);
@@ -180,7 +182,7 @@ export function Details({
     return () => {
       current = false;
     };
-  }, [single, version, tick]);
+  }, [api, single, version, tick]);
 
   // Another entry: what was shown goes
   useEffect(() => {
@@ -257,7 +259,7 @@ export function Details({
         {error && <p className="fm-error">{error}</p>}
         {entry && isViewable(name) && entry.kind === 'file' && (
           <button type="button" className="fm-preview" title="Open it" onClick={() => actions.onOpen(single)}>
-            <img src={fsApi.viewUrl(single, `${entry.size}-${entry.modified}`)} alt="" onError={(e) => (e.currentTarget.hidden = true)} />
+            <img src={api.fs.viewUrl(single, `${entry.size}-${entry.modified}`)} alt="" onError={(e) => (e.currentTarget.hidden = true)} />
           </button>
         )}
         {shown && (

@@ -4,11 +4,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { connection, useCommandState } from '../connection.ts';
+import { home } from '../connections.ts';
 import { useDialogs } from '../dialogs.tsx';
 import { TerminalIcon } from '../icons.tsx';
 import { notify } from '../notifications.tsx';
 import type { CommandState } from '../../shared/protocol.ts';
+import { useCommandState, useTarget } from '../target.tsx';
 import { defineWidget, type WidgetProps } from './types.ts';
 
 interface ButtonConfig {
@@ -53,7 +54,9 @@ function outcome(state: CommandState): { text: string; ok: boolean } {
 }
 
 function ButtonWidget({ config, instance, panelId, editing }: WidgetProps<ButtonConfig>) {
-  const state = useCommandState(panelId, instance.id);
+  // Run by this server, which has the robot reached run it
+  const { robot } = useTarget();
+  const state = useCommandState(panelId, instance.id, robot);
   const dialogs = useDialogs();
   // Clicked, and the server has not reported the command's state since
   const [starting, setStarting] = useState<{ from: CommandState | undefined; at: number } | null>(null);
@@ -93,7 +96,7 @@ function ButtonWidget({ config, instance, panelId, editing }: WidgetProps<Button
     if (editing) {
       return;
     }
-    const target = { panelId, widgetId: instance.id };
+    const target = { panelId, widgetId: instance.id, robot };
     if (running) {
       if (
         config.allowStop &&
@@ -104,7 +107,7 @@ function ButtonWidget({ config, instance, panelId, editing }: WidgetProps<Button
           danger: true,
         }))
       ) {
-        connection.send({ type: 'command.stop', ...target });
+        home().send({ type: 'command.stop', ...target });
       }
       return;
     }
@@ -125,7 +128,7 @@ function ButtonWidget({ config, instance, panelId, editing }: WidgetProps<Button
     ) {
       return;
     }
-    if (connection.send({ type: 'command.run', ...target })) {
+    if (home().send({ type: 'command.run', ...target })) {
       setStarting({ from: state, at: Date.now() });
     } else {
       notify('Not connected to the robot', 'error');
@@ -134,7 +137,7 @@ function ButtonWidget({ config, instance, panelId, editing }: WidgetProps<Button
 
   let status: { text: string; className: string } | null = null;
   if (busy) {
-    const elapsed = running && state ? duration(connection.serverNow() - state.startedAt) : '';
+    const elapsed = running && state ? duration(home().serverNow() - state.startedAt) : '';
     status = {
       text: `Running ${elapsed}${running && config.allowStop ? ' · press to stop' : ''}`,
       className: '',

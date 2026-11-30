@@ -21,6 +21,7 @@ import type { Rect, StatusWidgetInstance } from '../../shared/panel.ts';
 import { CloseIcon, PlusIcon, QuestionIcon } from '../icons.tsx';
 import { resolveConfig, statusWidgetDefinition } from '../widgets/registry.ts';
 import { StatusReadout } from '../widgets/status/StatusReadout.tsx';
+import { Reached, reachKey, useReach } from '../target.tsx';
 import { WidgetErrorBoundary } from './Board.tsx';
 import { fits, movedBy } from './layouts.ts';
 import { placeStatus, STATUS_COLUMNS, STATUS_GAP, statusLayout, widened } from './status_bar.ts';
@@ -222,6 +223,7 @@ const StatusWidgetView = memo(function StatusWidgetView({
     (changes: Record<string, unknown>) => onConfigure(instance.id, changes),
     [onConfigure, instance.id],
   );
+  const reach = useReach(instance);
   if (!definition) {
     return (
       <StatusReadout
@@ -232,15 +234,27 @@ const StatusWidgetView = memo(function StatusWidgetView({
       />
     );
   }
-  return (
-    <WidgetErrorBoundary resetKey={config}>
-      <definition.component
-        config={config}
-        instance={instance}
-        panelId={panelId}
-        editing={editing}
-        updateConfig={updateConfig}
+  if (reach.kind !== 'target') {
+    return (
+      <StatusReadout
+        icon={<QuestionIcon width={16} height={16} />}
+        value="?"
+        tone="off"
+        title={reach.kind === 'unknown' ? reach.reason : reach.kind === 'unpicked' ? 'Choose this panel’s robot' : 'Reaching the hub’s robots…'}
       />
-    </WidgetErrorBoundary>
+    );
+  }
+  return (
+    <Reached key={reachKey(reach)} reach={reach}>
+      <WidgetErrorBoundary resetKey={config}>
+        <definition.component
+          config={config}
+          instance={instance}
+          panelId={panelId}
+          editing={editing}
+          updateConfig={updateConfig}
+        />
+      </WidgetErrorBoundary>
+    </Reached>
   );
 });

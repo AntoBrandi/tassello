@@ -11,8 +11,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import type { TwistMuxUpdate } from '../../../shared/protocol.ts';
-import { connection, useConnectionStatus } from '../../connection.ts';
 import { TwistMuxIcon } from '../../icons.tsx';
+import { useConnection, useConnectionStatus } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { isHiddenNode } from '../parameters/model.ts';
 import { RelayBar, useMuxControls } from './MuxControls.tsx';
@@ -29,10 +29,12 @@ interface TwistMuxConfig {
 const TICK_MS = 1000;
 const DIAGNOSTIC_LEVELS = ['OK', 'Warning', 'Error', 'Stale'];
 
-// The graph's nodes, its twist_muxes first; null until it comes
+// The graph's nodes, its twist_muxes first; null until it comes. Of the
+// target of the widget, or of the widget the properties are of.
 function useNodes(enabled: boolean): string[] | null {
+  const connection = useConnection();
   const [nodes, setNodes] = useState<string[] | null>(null);
-  useEffect(() => (enabled ? connection.subscribeGraph((graph) => setNodes(graph.nodes)) : undefined), [enabled]);
+  useEffect(() => (enabled ? connection.subscribeGraph((graph) => setNodes(graph.nodes)) : undefined), [connection, enabled]);
   return nodes;
 }
 
@@ -65,6 +67,7 @@ function useTicker(ms: number): void {
 }
 
 function TwistMuxWidget({ config, updateConfig }: WidgetProps<TwistMuxConfig>) {
+  const connection = useConnection();
   const configured = config.node.trim();
   const nodes = useNodes(!configured);
   const candidates = nodes ? muxCandidates(nodes) : [];
@@ -74,7 +77,7 @@ function TwistMuxWidget({ config, updateConfig }: WidgetProps<TwistMuxConfig>) {
   useEffect(() => {
     setState(null);
     return connection.subscribeTwistMux(node, setState);
-  }, [node]);
+  }, [connection, node]);
   const connected = useConnectionStatus() === 'open';
   const controls = useMuxControls(node);
   // Missing in panels saved before it: on
