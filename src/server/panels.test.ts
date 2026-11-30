@@ -338,3 +338,22 @@ test('the store lists the panels’ robots, and what each reaches', async () => 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('what the panels reach is read again for the panels changed, here or by hand', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tassello-panels-'));
+  try {
+    const store = new PanelStore(dir, [], silent);
+    await store.create({ name: 'A', robot: 'tb1' }, null);
+    await store.create({ name: 'B', robot: 'tb2' }, null);
+    const robotsOf = async () => (await store.access()).map((access) => access.uses.map((use) => ('robot' in use ? use.robot : '')));
+    assert.deepEqual(await robotsOf(), [['tb1'], ['tb2']]);
+    // By hand: in place, longer
+    await writeFile(path.join(dir, 'a.json'), JSON.stringify({ name: 'A', robot: 'tb3', widgets: [] }));
+    await store.save('b', { name: 'B', robot: 'tb4' }, null);
+    assert.deepEqual(await robotsOf(), [['tb3'], ['tb4']]);
+    await store.remove('a', null);
+    assert.deepEqual(await robotsOf(), [['tb4']]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

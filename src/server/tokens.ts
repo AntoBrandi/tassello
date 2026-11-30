@@ -11,7 +11,7 @@
 // --role admin, or the same token for all of them, given on its input), a
 // hub's administrator by signing in once on the robot (pairing).
 
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 
 import { isRole, TOKEN_NAME_PATTERN, type NewToken, type Role, type TokenInfo } from '../shared/auth.ts';
@@ -87,6 +87,11 @@ export class TokenStore extends EventEmitter<{ changed: [id: string] }> {
   private readonly store: JsonStore<StoredToken>;
   // Their roles as last told
   private readonly roles = new Map<string, Role>();
+  // Their ids, by hash: a token is looked up by its SHA-256, which tells
+  // nothing of it
+  private readonly ids = new Map<string, string>();
+  // When lastUsed was last noted, by id
+  private readonly noted = new Map<string, number>();
   // The writes of lastUsed going on
   private pending = new Set<Promise<unknown>>();
 
@@ -94,7 +99,16 @@ export class TokenStore extends EventEmitter<{ changed: [id: string] }> {
     super();
     this.store = new JsonStore({ file, field: 'tokens', read: readToken, key: (token) => token.id });
     this.store.on('changed', (id) => {
-      const role = this.store.get(id)?.role;
+      for (const [hash, owner] of this.ids) {
+        if (owner === id) {
+          this.ids.delete(hash);
+        }
+      }
+      const token = this.store.get(id);
+      if (token) {
+        this.ids.set(token.hash, id);
+      }
+      const role = token?.role;
       if (role !== this.roles.get(id)) {
         if (role) {
           this.roles.set(id, role);
@@ -154,21 +168,21 @@ export class TokenStore extends EventEmitter<{ changed: [id: string] }> {
       return null;
     }
     await this.store.reload();
-    const hash = Buffer.from(hashToken(token), 'hex');
-    const found = this.store
-      .list()
-      .find((stored) => timingSafeEqual(Buffer.from(stored.hash, 'hex'), hash));
+    const id = this.ids.get(hashToken(token));
+    const found = id === undefined ? undefined : this.store.get(id);
     if (!found) {
       return null;
     }
     const now = Date.now();
-    if (found.lastUsed === null || now - Date.parse(found.lastUsed) > LAST_USED_MS) {
-      found.lastUsed = new Date(now).toISOString();
+    const last = Math.max(this.noted.get(found.id) ?? 0, found.lastUsed === null ? 0 : Date.parse(found.lastUsed));
+    if (now - last > LAST_USED_MS) {
+      this.noted.set(found.id, now);
+      const lastUsed = new Date(now).toISOString();
       const write = this.store
         .change((tokens) => {
           const current = tokens.get(found.id);
           if (current) {
-            tokens.set(found.id, { ...current, lastUsed: found.lastUsed });
+            tokens.set(found.id, { ...current, lastUsed });
           }
         })
         .catch(() => {})

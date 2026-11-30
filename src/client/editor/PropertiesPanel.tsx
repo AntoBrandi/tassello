@@ -14,7 +14,7 @@ import {
   type RobotInfo,
   type TargetFields,
 } from '../../shared/robots.ts';
-import { robotName, useRobotsState } from '../robots.ts';
+import { robotName, useRobotList } from '../robots.ts';
 import { reachMessage, TargetProvider, useApi, useReach } from '../target.tsx';
 import { CloseIcon, CopyIcon, QuestionIcon, TrashIcon } from '../icons.tsx';
 import { DisplaysEditor } from './DisplaysEditor.tsx';
@@ -423,7 +423,7 @@ function ReachFields({
   reach: TargetFields & { hub: boolean; panelLabel: string };
   onReach: (fields: TargetFields) => void;
 }) {
-  const { robots } = useRobotsState();
+  const { robots } = useRobotList();
   const robot = reach.robot ?? '';
   const change = (fields: TargetFields) => {
     const next: TargetFields = { robot: reach.robot, domainId: reach.domainId, ...fields };
@@ -485,7 +485,7 @@ function ReachFields({
 
 // A selection of robots: all, those of a tag, some, this server
 export function RobotsInput({ value, onChange }: { value: string[]; onChange: (value: string[]) => void }) {
-  const { robots } = useRobotsState();
+  const { robots } = useRobotList();
   const tags = [...new Set(robots.flatMap((robot) => robot.tags))].sort();
   const choices: { value: string; label: string }[] = [
     { value: ALL_ROBOTS, label: 'All robots' },

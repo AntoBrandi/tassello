@@ -23,7 +23,7 @@ import {
 
 import type { Device, Panel, Rect, WidgetInstance } from '../../shared/panel.ts';
 import { EyeOffIcon, QuestionIcon, TrashIcon } from '../icons.tsx';
-import { robotName, useRobotsState } from '../robots.ts';
+import { robotName, useRobotList } from '../robots.ts';
 import { Reached, reachKey, useReach, useRobotStatus, useTarget } from '../target.tsx';
 import { LOCAL_ROBOT } from '../../shared/robots.ts';
 import { plugins } from '../plugins.ts';
@@ -504,7 +504,7 @@ function PluginSkew({ type }: { type: string }) {
 
 // What a widget reaches when not its panel's: its robot, its ROS domain
 export function ReachBadge({ robot, domainId }: { robot?: string; domainId?: number }) {
-  const { robots } = useRobotsState();
+  const { robots } = useRobotList();
   if (robot === undefined && domainId === undefined) {
     return null;
   }

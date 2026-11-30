@@ -36,7 +36,7 @@ import {
   type Target,
   type TargetFields,
 } from '../shared/robots.ts';
-import type { Logger } from './util.ts';
+import { fileVersion, type Logger } from './util.ts';
 
 // An error the HTTP API reports to the client with its status
 export class HttpError extends Error {
@@ -262,6 +262,8 @@ export class PanelStore extends EventEmitter<PanelEvents> {
   readonly dir: string;
   private readonly examplesDirs: string[];
   private readonly logger: Logger;
+  // access()'s, by panel id: read again when its file changed
+  private readonly accessCache = new Map<string, { version: string; access: PanelAccess | null }>();
   // Numbers the temporary files, so that concurrent saves never share one
   private writes = 0;
 
@@ -397,15 +399,37 @@ export class PanelStore extends EventEmitter<PanelEvents> {
 
   // Who sees each panel and what its widgets reach: who may reach which
   // robots and domains (mayUseTarget)
+  // Asked for every connection to a robot or a domain: only the panels whose
+  // file changed (here, or by hand) are read again
   async access(): Promise<PanelAccess[]> {
-    const access: PanelAccess[] = [];
-    for (const { id } of await this.list()) {
-      const panel = await this.get(id).catch(() => null);
-      if (panel) {
-        access.push({ minRole: panel.minRole, uses: panelUses(panel) });
+    const ids = (await fs.readdir(this.dir))
+      .filter((file) => file.endsWith('.json'))
+      .map((file) => file.slice(0, -'.json'.length))
+      .filter((id) => PANEL_ID_PATTERN.test(id))
+      .sort();
+    const found = await Promise.all(
+      ids.map(async (id) => {
+        const stat = await fs.stat(this.file(id)).catch(() => null);
+        if (!stat) {
+          return null;
+        }
+        const version = fileVersion(stat);
+        let cached = this.accessCache.get(id);
+        if (cached?.version !== version) {
+          const panel = await this.get(id).catch(() => null);
+          cached = { version, access: panel && { minRole: panel.minRole, uses: panelUses(panel) } };
+          this.accessCache.set(id, cached);
+        }
+        return cached.access;
+      }),
+    );
+    const present = new Set(ids);
+    for (const id of this.accessCache.keys()) {
+      if (!present.has(id)) {
+        this.accessCache.delete(id);
       }
     }
-    return access;
+    return found.filter((access) => access !== null);
   }
 
   // Through a temporary file, so that a crash never leaves half a panel.

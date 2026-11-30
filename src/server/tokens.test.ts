@@ -68,3 +68,23 @@ test('changes by another process are read, and told', async () => {
     assert.equal(store.isEmpty(), true);
   });
 });
+
+test('a token made or removed by another process is reached, or refused, by its hash', async () => {
+  await withStore(async (store, file) => {
+    const other = new TokenStore(file);
+    await other.load();
+    const made = await other.add('cli', 'operator');
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    assert.equal((await store.verify(made.token))?.name, 'cli');
+    // Its use noted, not told as a change of what it may do
+    const changed: string[] = [];
+    store.on('changed', (id) => changed.push(id));
+    await store.verify(made.token);
+    await store.flush();
+    assert.notEqual(store.get(made.info.id)?.lastUsed, null);
+    assert.deepEqual(changed, []);
+    await other.remove('cli');
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    assert.equal(await store.verify(made.token), null);
+  });
+});

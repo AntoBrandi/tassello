@@ -79,6 +79,8 @@ const LOW_WATER = 1024 * 1024;
 // Of what a page sends before the robot answers
 const MAX_QUEUED = 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 5000;
+// Changes of the robots, told together within this
+const CHANGE_MS = 100;
 // What the pages reach of a robot's REST API: what is about the robot
 const RELAYED = new Set(['topics', 'files', 'packages', 'fs', 'uploads', 'info']);
 const REQUEST_HEADERS = [
@@ -156,6 +158,11 @@ export class Hub implements RemoteRuns, HubHttp {
   private readonly links = new Map<string, RobotLink>();
   // Told when the robots or their statuses change
   private readonly listeners = new Set<() => void>();
+  // What each role sees, made once per change for all the pages
+  private readonly views = new Map<Role, { robots: RobotInfo[]; statuses: RobotStatus[] }>();
+  // Changes told together: robots reached at once (the hub started, the
+  // network back) are one update
+  private changeTimer: NodeJS.Timeout | null = null;
   private readonly relays = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   constructor(options: HubOptions) {
@@ -181,6 +188,9 @@ export class Hub implements RemoteRuns, HubHttp {
   }
 
   stop(): void {
+    if (this.changeTimer) {
+      clearTimeout(this.changeTimer);
+    }
     for (const link of this.links.values()) {
       link.stop();
     }
@@ -219,9 +229,30 @@ export class Hub implements RemoteRuns, HubHttp {
   }
 
   private changed(): void {
-    for (const listener of this.listeners) {
-      listener();
+    this.views.clear();
+    this.changeTimer ??= setTimeout(() => {
+      this.changeTimer = null;
+      for (const listener of this.listeners) {
+        listener();
+      }
+    }, CHANGE_MS);
+  }
+
+  private view(role: Role): { robots: RobotInfo[]; statuses: RobotStatus[] } {
+    let view = this.views.get(role);
+    if (!view) {
+      const robots = robotsFor(
+        role,
+        this.store.sorted().map((robot) => robotInfo(robot, role === 'admin')),
+      );
+      const statuses = robots.flatMap((robot) => {
+        const status = this.links.get(robot.id)?.status;
+        return status ? [status] : [];
+      });
+      view = { robots, statuses };
+      this.views.set(role, view);
     }
+    return view;
   }
 
   // Told when the robots or their statuses change; returns what stops it
@@ -230,19 +261,14 @@ export class Hub implements RemoteRuns, HubHttp {
     return () => this.listeners.delete(listener);
   }
 
-  // The robots a role reaches; their addresses for administrators
+  // The robots a role reaches; their addresses for administrators. Shared:
+  // not to be changed.
   robotsFor(role: Role): RobotInfo[] {
-    return robotsFor(
-      role,
-      this.store.sorted().map((robot) => robotInfo(robot, role === 'admin')),
-    );
+    return this.view(role).robots;
   }
 
   statusesFor(role: Role): RobotStatus[] {
-    return this.robotsFor(role).flatMap((robot) => {
-      const status = this.links.get(robot.id)?.status;
-      return status ? [{ ...status }] : [];
-    });
+    return this.view(role).statuses;
   }
 
   // A robot the role reaches, else null
@@ -460,8 +486,13 @@ export class Hub implements RemoteRuns, HubHttp {
     });
   }
 
-  // Whether the user may reach that ROS domain of the robot
+  // Whether the user may reach that ROS domain of the robot. The panels are
+  // read only when they decide: not for administrators, nor for the robot's
+  // own domain (the robot is one the role reaches: reachable())
   private async checkTarget(user: AuthUser, robot: string, domainId: number | null): Promise<void> {
+    if (user.role === 'admin' || domainId === null) {
+      return;
+    }
     if (
       !mayUseTarget(
         user.role,

@@ -37,7 +37,7 @@ import { targetApi, type TargetApi } from './api.ts';
 import { currentUser } from './auth.ts';
 import type { Connection, ConnectionStatus } from './connection.ts';
 import { connectionTo, HOME_TARGET, home, retain } from './connections.ts';
-import { localRobot, robotName, useRobotsState } from './robots.ts';
+import { localRobot, robotName, useRobotList, useRobotStatusOf } from './robots.ts';
 
 export interface TargetValue {
   target: Target;
@@ -120,7 +120,7 @@ export type Reach = TargetResolution | { kind: 'pending' };
 
 export function useReach(instance: TargetFields | null): Reach {
   const { panel, picked } = usePanelTarget();
-  const { hub, loaded, robots } = useRobotsState();
+  const { hub, loaded, robots } = useRobotList();
   return useMemo(() => {
     const resolution = resolveTarget(panel, picked, instance, robots);
     if (hub && !loaded && resolution.kind !== 'target') {
@@ -178,7 +178,7 @@ function ReachProblem() {
 // A multi-robot widget's part for one robot: what is inside reaches it (on
 // its own domain unless given), or says why it cannot
 export function RobotScope({ robot, domainId = null, children }: { robot: string; domainId?: number | null; children: ReactNode }) {
-  const { robots, hub, loaded } = useRobotsState();
+  const { robots, hub, loaded } = useRobotList();
   const reach: Reach =
     robot === LOCAL_ROBOT || robots.some((r) => r.id === robot)
       ? { kind: 'target', target: { robot, domainId } }
@@ -191,7 +191,7 @@ export function RobotScope({ robot, domainId = null, children }: { robot: string
 // The robots of a selection ('*', '#tag', ids, 'local'), those the user's
 // role reaches, in its order
 export function useRobots(selection: readonly string[]): RobotInfo[] {
-  const { robots } = useRobotsState();
+  const { robots } = useRobotList();
   const key = selection.join(' ');
   return useMemo(() => resolveSelection(selection, robots, localRobot()), [key, robots]);
 }
@@ -199,18 +199,21 @@ export function useRobots(selection: readonly string[]): RobotInfo[] {
 // The robot the widget reaches
 export function useRobot(): RobotInfo {
   const { robot } = useTarget();
-  const { robots } = useRobotsState();
-  return robot === LOCAL_ROBOT
-    ? localRobot()
-    : (robots.find((r) => r.id === robot) ?? { id: robot, name: robotName(robot, robots), tags: [], minRole: 'viewer' });
+  const { robots } = useRobotList();
+  return useMemo(
+    () =>
+      robot === LOCAL_ROBOT
+        ? localRobot()
+        : (robots.find((r) => r.id === robot) ?? { id: robot, name: robotName(robot, robots), tags: [], minRole: 'viewer' }),
+    [robot, robots],
+  );
 }
 
 // How the hub reaches a robot (the widget's if not given); null for this
 // server, or one not known
 export function useRobotStatus(robot?: string): RobotStatus | null {
   const reached = useTarget().robot;
-  const { statuses } = useRobotsState();
-  return statuses.get(robot ?? reached) ?? null;
+  return useRobotStatusOf(robot ?? reached);
 }
 
 // ── The connection's state, and the user's role there ──

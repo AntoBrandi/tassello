@@ -14,6 +14,7 @@ import { CommandRunner } from './commands.ts';
 import { createRequestHandler } from './http.ts';
 import { CLOSE_INCOMPATIBLE, CLOSE_REFUSED, Hub, type Ending } from './hub.ts';
 import { HubLinkSession } from './hub_link.ts';
+import { RobotLink } from './robot_link.ts';
 import { PanelStore } from './panels.ts';
 import type { PluginHost } from './plugins.ts';
 import { ProcessRunner } from './processes.ts';
@@ -551,5 +552,39 @@ test('the robot’s files are streamed through the hub', async () => {
       headers: { Cookie: viewer.cookie },
     });
     assert.equal(refused.status, 403);
+  });
+});
+
+test('a robot not reached is told once, however often the hub tries again', async () => {
+  // A port nobody listens on
+  const server = createServer();
+  const url = await listen(server);
+  await new Promise((resolve) => server.close(resolve));
+  const link = new RobotLink(
+    { id: 'tb9', name: 'Gone', url, tags: [], minRole: 'viewer', token: 'tsl_x', fingerprint: null, added: '' },
+    silent,
+  );
+  const told: string[] = [];
+  link.on('status', (status) => told.push(status.state));
+  link.start();
+  try {
+    // Tries at once, after 1 s and after 3 s
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    assert.deepEqual(told, ['offline']);
+  } finally {
+    link.stop();
+  }
+});
+
+test('the robots are made once per role and change, the pages told once for changes together', async () => {
+  await withFleet(async ({ hub, robot }) => {
+    let told = 0;
+    hub.hub.onChange(() => told++);
+    await pair(hub, robot);
+    await until(() => told > 0, 'the pages told');
+    assert.equal(hub.hub.robotsFor('viewer'), hub.hub.robotsFor('viewer'));
+    assert.equal(hub.hub.statusesFor('admin'), hub.hub.statusesFor('admin'));
+    // Added, then reached (connecting, online): told together
+    assert.ok(told <= 2, `told ${told} times`);
   });
 });

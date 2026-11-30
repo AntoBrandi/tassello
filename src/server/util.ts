@@ -141,6 +141,12 @@ export function toJson(value: unknown): unknown {
   return value;
 }
 
+// Of a file as it is on disk: changes when it is written, in place or by a
+// rename over it
+export function fileVersion(stat: { size: number; mtimeMs: number; ino: number }): string {
+  return `${stat.size}-${stat.mtimeMs}-${stat.ino}`;
+}
+
 // Of a file's content
 export function contentVersion(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 16);

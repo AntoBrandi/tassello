@@ -293,10 +293,13 @@ export class RobotLink extends EventEmitter<LinkEvents> {
     }
   }
 
+  // Told only when it changed: an offline robot retried says so once
   private setStatus(changes: Partial<RobotStatus>): void {
     const next = { ...this.status, ...changes };
     if (next.state !== this.status.state) {
       next.since = Date.now();
+    } else if (JSON.stringify(next) === JSON.stringify(this.status)) {
+      return;
     }
     this.status = next;
     this.emit('status', { ...next });

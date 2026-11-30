@@ -54,7 +54,7 @@ import {
 } from './icons.tsx';
 import { notify, Notifications } from './notifications.tsx';
 import { freeName, panelFile, panelFileName, panelFileText, readPanelFile } from './panel_files.ts';
-import { localRobot, robotName, useRobotsState } from './robots.ts';
+import { localRobot, robotName, useRobotList } from './robots.ts';
 import {
   PanelTargetProvider,
   reachKey,
@@ -211,7 +211,7 @@ export function App() {
   // This server's: the panels' changes, the buttons' commands
   const connection = home();
   const status = useConnectionStatusOf(connection);
-  const robotsState = useRobotsState();
+  const robotsState = useRobotList();
   const hub = isHub();
   const dialogs = useDialogs();
   const [saveState, saver] = usePanelSaver();
@@ -1198,7 +1198,7 @@ function ShownTarget() {
 // reached
 function PanelReachBadge({ serverDomainId, picker }: { serverDomainId: number | null; picker: boolean }) {
   const reach = useReach(null);
-  const { robots } = useRobotsState();
+  const { robots } = useRobotList();
   if (reach.kind !== 'target') {
     // A picker panel says it in its picker
     return picker && reach.kind === 'unpicked' ? null : (
