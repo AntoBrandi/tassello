@@ -1473,7 +1473,12 @@ export type LinkRequest =
   // Runs a command (once at a time per key), on that ROS domain (null: the
   // robot's own), for that user of the hub
   | { type: 'link.exec'; key: string; command: string; domainId: number | null; user: string; label: string }
-  | { type: 'link.kill'; key: string };
+  | { type: 'link.kill'; key: string }
+  // The hub's ports its robots reach at their own 127.0.0.1 (src/server/forward.ts):
+  // all of them, each time they change. Of an administrator's token only
+  | { type: 'link.forward'; ports: number[] }
+  // A stream's connection ended on the hub's side (error: it failed)
+  | { type: 'link.end'; stream: number; error: string | null };
 
 // What the robot says
 export type LinkMessage =
@@ -1492,7 +1497,14 @@ export type LinkMessage =
   // The runs of the hub's commands the robot knows: on connection
   | { type: 'link.runs'; runs: { key: string; state: RunState }[] }
   | { type: 'link.run'; key: string; state: RunState }
-  | { type: 'link.error'; key: string; error: string };
+  | { type: 'link.error'; key: string; error: string }
+  // How the robot listens for the hub's ports: error null once it does
+  | { type: 'link.forwarding'; forwards: { port: number; error: string | null }[] }
+  // A connection made to a forwarded port: a stream, whose bytes go as binary
+  // messages both ways (its id, then them)
+  | { type: 'link.open'; stream: number; port: number }
+  // A stream's connection ended on the robot's side
+  | { type: 'link.end'; stream: number; error: string | null };
 
 // What /api/info answers: what a robot runs, for a hub
 export interface ServerInfo {

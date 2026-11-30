@@ -673,6 +673,8 @@ the plugin's widgets still load, and its requests report why it did not start.
 | `handle(method, (params, session) => result, { role? })` | Answers `connection.request(plugin, method, params)`. The result (or its promise) goes to the page as JSON; what it throws is the page's error. `role`: who may call it, `'operator'` if not given |
 | `stream(name, (params, emit, session) => close, { role? })` | Opens a stream for `connection.subscribePlugin`; `emit(data)` sends it data. Returns what closes it, called when the page unsubscribes or goes away. `role`: who may open it, `'viewer'` if not given |
 | `commandWidget(type, { property, fallback })` | Widgets of this type run a bash command of their config, like the button (see below) |
+| `hub` | Whether this server is a hub (`--hub`) |
+| `forwardToRobots(port, { host? })` | A hub's: its robots reach this port of the hub's computer (of `host`, `127.0.0.1` if not given) at their own `127.0.0.1:<port>`, through the hub's link, for robots the network does not let reach the hub ([fleet.md](fleet.md#robots-that-cannot-reach-the-hub)). Returns what stops it. Nothing on a server that is not a hub |
 | `onShutdown(callback)` | Called when the server stops, before the node is destroyed |
 
 `session.id` tells the pages apart: one per open page. `session.user` is who signed in on it

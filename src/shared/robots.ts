@@ -75,6 +75,10 @@ export interface RobotStatus {
   commands: boolean;
   // Its plugins, by name: their versions
   plugins: Record<string, string>;
+  // The hub's ports it reaches at its own 127.0.0.1, through the hub's link
+  // (tassello --forward, or a plugin's ctx.forwardToRobots): error null once
+  // it listens. Empty for a robot whose Tassello does not forward
+  forwards: { port: number; error: string | null }[];
   error: string | null;
   // Since when (ms since the epoch, the hub's clock)
   since: number;

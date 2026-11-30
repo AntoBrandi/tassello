@@ -34,6 +34,7 @@ import type { HubHttp } from './http.ts';
 import { readJsonObject, sendJson } from './http_json.ts';
 import { forgetToken, pairRobot, UntrustedCertificate } from './pairing.ts';
 import { HttpError, mayUseTarget, type PanelStore } from './panels.ts';
+import type { ForwardRegistry } from './forward.ts';
 import { actingHeaders, requestFor, RobotLink, wsUrl, type KeepAlive } from './robot_link.ts';
 import {
   checkMinRole,
@@ -65,6 +66,9 @@ export interface HubOptions {
   register(connection: Ending, identity: Identity): () => void;
   // Drops a WebSocket that stops answering pings
   keepAlive: KeepAlive;
+  // The ports of this computer its robots reach through their links
+  // (forward.ts); none if not given
+  forwards?: ForwardRegistry;
 }
 
 // The close codes of a relayed WebSocket (the page tells them)
@@ -142,6 +146,11 @@ export class Hub implements RemoteRuns, HubHttp {
   // network back) are one update
   private changeTimer: NodeJS.Timeout | null = null;
   private stopWatching = () => {};
+  private readonly onForwards = () => {
+    for (const link of this.links.values()) {
+      link.setForwards(this.forwardMap());
+    }
+  };
   private readonly relays = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   constructor(options: HubOptions) {
@@ -161,12 +170,14 @@ export class Hub implements RemoteRuns, HubHttp {
     // The command line's changes, while the server runs
     this.stopWatching = this.store.watch(2000, (e) => this.options.logger.warn(`Robots: ${errorMessage(e)}`));
     this.options.commands.useRobots(this, (user) => this.robotsFor(user.role));
+    this.options.forwards?.on('changed', this.onForwards);
     const count = this.store.list().length;
     this.options.logger.info(`A hub: ${count} robot${count === 1 ? '' : 's'} in ${this.store.file}`);
   }
 
   stop(): void {
     this.stopWatching();
+    this.options.forwards?.off('changed', this.onForwards);
     if (this.changeTimer) {
       clearTimeout(this.changeTimer);
     }
@@ -204,8 +215,13 @@ export class Hub implements RemoteRuns, HubHttp {
     });
     made.on('run', (key, state: RunState) => this.options.commands.remoteState(key, state));
     made.on('runs', (keys) => this.options.commands.remoteRuns(id, keys));
+    made.setForwards(this.forwardMap());
     this.links.set(id, made);
     made.start();
+  }
+
+  private forwardMap(): ReadonlyMap<number, string> {
+    return this.options.forwards?.map ?? new Map();
   }
 
   private changed(): void {

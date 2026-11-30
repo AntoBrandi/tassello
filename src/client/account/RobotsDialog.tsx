@@ -89,6 +89,13 @@ export function RobotsDialog({ onClose }: { onClose: () => void }) {
                             ? `${status.hostname} · Tassello ${status.version}${status.commands ? '' : ' · no commands (not an administrator’s token)'}`
                             : (status?.error ?? '')}
                         </div>
+                        {status?.state === 'online' && (status.forwards ?? []).length > 0 && (
+                          <div className="users-sub">
+                            {status.forwards
+                              .map((f) => (f.error ? `port ${f.port} not forwarded: ${f.error}` : `port ${f.port} forwarded`))
+                              .join(' · ')}
+                          </div>
+                        )}
                       </td>
                       <td>{ROLE_LABELS[robot.minRole]}s and up</td>
                       <td className="users-actions">
