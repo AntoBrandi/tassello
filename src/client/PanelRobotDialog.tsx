@@ -11,7 +11,7 @@ import { isDomainId, MAX_DOMAIN_ID, type Panel } from '../shared/panel.ts';
 import { ALL_ROBOTS, LOCAL_ROBOT, resolveSelection, selectionLabel, type RobotInfo } from '../shared/robots.ts';
 import { Modal } from './dialogs.tsx';
 import { RobotsInput } from './editor/PropertiesPanel.tsx';
-import { robotName } from './robots.ts';
+import { localRobot, robotName } from './robots.ts';
 
 type RobotMode = 'local' | 'robot' | 'picked';
 
@@ -75,7 +75,8 @@ export function PanelRobotDialog({
   const [text, setText] = useState(String(panel.domainId ?? serverDomainId ?? 0));
   const unknown = useMemo(() => unknownRobots(panel, robots), [panel, robots]);
   const [remap, setRemap] = useState<Record<string, string>>({});
-  const offered = resolveSelection(picker, robots);
+  // This server too, if the picker offers it
+  const offered = resolveSelection(picker, robots, localRobot());
   const value = Number(text);
   const validDomain = !ownDomain || (text.trim() !== '' && isDomainId(value));
   const valid = validDomain && (mode !== 'robot' || robot !== '') && (mode !== 'picked' || picker.length > 0);

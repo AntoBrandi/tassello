@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { LOCAL_ROBOT, type RobotInfo, type RobotStatus } from '../shared/robots.ts';
-import { isHub } from './auth.ts';
+import { isHub, serverHostname } from './auth.ts';
 import { home, openConnections } from './connections.ts';
 
 export interface RobotsState {
@@ -58,9 +58,16 @@ export function useRobotsState(): RobotsState {
   return useSyncExternalStore(subscribe, robotsState);
 }
 
-// This server, as a robot of a selection: its hostname
-export function localRobot(hostname: string): RobotInfo {
-  return { id: LOCAL_ROBOT, name: hostname || 'This server', tags: [], minRole: 'viewer' };
+let local: RobotInfo | null = null;
+
+// This server, as a robot of a selection ('local', named after its
+// hostname): the same object while the hostname is
+export function localRobot(): RobotInfo {
+  const name = serverHostname() || 'This server';
+  if (local?.name !== name) {
+    local = { id: LOCAL_ROBOT, name, tags: [], minRole: 'viewer' };
+  }
+  return local;
 }
 
 // A robot's name, its id if not known

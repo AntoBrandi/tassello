@@ -16,15 +16,37 @@ const IDLE_MS = 10_000;
 interface Entry {
   connection: Connection;
   refs: number;
-  idleSince: number;
+  // Closes it, once no widget retains it
+  idleTimer: ReturnType<typeof setTimeout> | null;
 }
 
 const entries = new Map<string, Entry>();
-let sweeper: ReturnType<typeof setInterval> | null = null;
 // What a connection reports when the server it reaches has a problem
 const errorSinks = new Set<(connection: Connection, message: string) => void>();
 
 export const HOME_TARGET: Target = { robot: LOCAL_ROBOT, domainId: null };
+
+// Closed after IDLE_MS unless retained meanwhile. Asked for again (a render
+// that retains it in an effect, just after), it waits IDLE_MS from then.
+function closeWhenIdle(key: string, entry: Entry): void {
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer);
+  }
+  entry.idleTimer = setTimeout(() => {
+    entry.idleTimer = null;
+    if (entry.refs === 0 && entries.get(key) === entry) {
+      entries.delete(key);
+      entry.connection.dispose();
+    }
+  }, IDLE_MS);
+}
+
+function keepOpen(entry: Entry): void {
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = null;
+  }
+}
 
 function entryOf(target: Target): Entry {
   const key = targetKey(target);
@@ -36,28 +58,21 @@ function entryOf(target: Target): Entry {
         errorSinks.forEach((sink) => sink(connection, message.message));
       }
     });
-    entry = { connection, refs: 0, idleSince: Date.now() };
+    entry = { connection, refs: 0, idleTimer: null };
     entries.set(key, entry);
     connection.connect();
-    sweeper ??= setInterval(sweep, IDLE_MS / 2);
+  }
+  if (entry.refs === 0) {
+    closeWhenIdle(key, entry);
   }
   return entry;
-}
-
-function sweep(): void {
-  const now = Date.now();
-  for (const [key, entry] of entries) {
-    if (entry.refs === 0 && now - entry.idleSince > IDLE_MS && key !== targetKey(HOME_TARGET)) {
-      entries.delete(key);
-      entry.connection.dispose();
-    }
-  }
 }
 
 // This server, on its own domain: open while the page is
 export function home(): Connection {
   const entry = entryOf(HOME_TARGET);
   entry.refs = Math.max(entry.refs, 1);
+  keepOpen(entry);
   return entry.connection;
 }
 
@@ -69,17 +84,21 @@ export function connectionTo(target: Target): Connection {
 
 // Keeps the connection open until the returned function is called
 export function retain(connection: Connection): () => void {
-  const entry = entries.get(targetKey(connection.target));
+  const key = targetKey(connection.target);
+  const entry = entries.get(key);
   if (!entry || entry.connection !== connection) {
     return () => {};
   }
   entry.refs++;
+  keepOpen(entry);
   let released = false;
   return () => {
     if (!released) {
       released = true;
       entry.refs--;
-      entry.idleSince = Date.now();
+      if (entry.refs === 0) {
+        closeWhenIdle(key, entry);
+      }
     }
   };
 }
@@ -109,14 +128,39 @@ export function shownConnection(): Connection {
 // The connection of the plugins' widgets of before, which import it rather
 // than ask for theirs (useConnection()): the shown panel's; the buttons'
 // commands and their states, this server's, which runs them
+type Method = (...args: unknown[]) => unknown;
+
+// A connection's methods, bound once: the same function at every read, as on
+// a Connection, so that useSyncExternalStore(connection.onStatusChange, ...)
+// does not subscribe again at every render
+const boundMethods = new WeakMap<Connection, Map<PropertyKey, Method>>();
+
+function boundMethod(reached: Connection, key: PropertyKey, method: Method): Method {
+  let methods = boundMethods.get(reached);
+  if (!methods) {
+    methods = new Map();
+    boundMethods.set(reached, methods);
+  }
+  let bound = methods.get(key);
+  if (!bound) {
+    bound = method.bind(reached);
+    methods.set(key, bound);
+  }
+  return bound;
+}
+
+// The buttons' commands to this server, the rest to the shown panel's
+function sendLegacy(message: { type: string }): void {
+  (message.type.startsWith('command.') ? home() : shownConnection()).send(message as never);
+}
+
 export const connection: Connection = new Proxy(Object.create(Connection.prototype) as Connection, {
   get(_object, key) {
     if (key === 'send') {
-      return (message: { type: string }) =>
-        (message.type.startsWith('command.') ? home() : shownConnection()).send(message as never);
+      return sendLegacy;
     }
     const reached = key === 'commandState' || key === 'onCommandsChange' ? home() : shownConnection();
     const value: unknown = Reflect.get(reached, key, reached);
-    return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(reached) : value;
+    return typeof value === 'function' ? boundMethod(reached, key, value as Method) : value;
   },
 });

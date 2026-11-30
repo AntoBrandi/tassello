@@ -15,7 +15,7 @@ import {
   type TargetFields,
 } from '../../shared/robots.ts';
 import { robotName, useRobotsState } from '../robots.ts';
-import { useApi } from '../target.tsx';
+import { reachMessage, TargetProvider, useApi, useReach } from '../target.tsx';
 import { CloseIcon, CopyIcon, QuestionIcon, TrashIcon } from '../icons.tsx';
 import { DisplaysEditor } from './DisplaysEditor.tsx';
 import { FileInput } from './FileInput.tsx';
@@ -45,6 +45,9 @@ export interface PropertiesPanelProps {
   // Where it is
   meta: string;
   label: string;
+  // The widget's or status widget's own robot and domain: its properties
+  // reach what it reaches (topics, files), or say why they cannot
+  instance: TargetFields;
   onConfig: (config: Record<string, unknown>) => void;
   onTitle?: (title: string) => void;
   // What it reaches, if it may reach its own (robotAware): the robot (a
@@ -63,6 +66,7 @@ export function PropertiesPanel({
   title,
   meta,
   label,
+  instance,
   onConfig,
   onTitle,
   reach,
@@ -72,6 +76,9 @@ export function PropertiesPanel({
   onClose,
 }: PropertiesPanelProps) {
   const config = definition ? resolveConfig(definition, stored) : stored;
+  // Never the hub's in place of a robot not reached: a topic would be the
+  // hub's, an upload would land on the hub
+  const instanceReach = useReach(instance);
   const Icon = definition?.icon ?? QuestionIcon;
   // Onto the config as upgraded, if saved by an earlier version
   const setProperty = (key: string, value: unknown) =>
@@ -93,16 +100,24 @@ export function PropertiesPanel({
           </Field>
         )}
         {reach && onReach && <ReachFields reach={reach} onReach={onReach} />}
-        {definition?.properties
-          .filter((property) => !property.visible || property.visible(config))
-          .map((property) => (
-            <PropertyField
-              key={property.key}
-              property={property}
-              value={config[property.key]}
-              onChange={(value) => setProperty(property.key, value)}
-            />
-          ))}
+        {instanceReach.kind === 'target' ? (
+          <TargetProvider target={instanceReach.target}>
+            {definition?.properties
+              .filter((property) => !property.visible || property.visible(config))
+              .map((property) => (
+                <PropertyField
+                  key={property.key}
+                  property={property}
+                  value={config[property.key]}
+                  onChange={(value) => setProperty(property.key, value)}
+                />
+              ))}
+          </TargetProvider>
+        ) : (
+          <p className={`widget-message${instanceReach.kind === 'unknown' ? ' error' : ''}`} role="status">
+            {reachMessage(instanceReach)}
+          </p>
+        )}
         <p className="properties-meta">{meta}</p>
       </div>
       <footer className="properties-footer">

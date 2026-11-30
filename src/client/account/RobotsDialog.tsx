@@ -6,7 +6,8 @@
 import { useState, type FormEvent } from 'react';
 
 import { ROLE_LABELS, ROLES, type Role } from '../../shared/auth.ts';
-import type { RobotInfo, RobotStatus } from '../../shared/robots.ts';
+import { slugify } from '../../shared/panel.ts';
+import { isRegistryId, LOCAL_ROBOT, type RobotInfo, type RobotStatus } from '../../shared/robots.ts';
 import { api, ApiError } from '../api.ts';
 import { Modal, useDialogs } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
@@ -130,12 +131,13 @@ function tagsOf(text: string): string[] {
     .filter(Boolean);
 }
 
-function slug(text: string): string {
+// What is typed in the id field: a trailing - kept, to type tb3-1
+function typedId(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^[-_]+/, '')
+    .slice(0, 64);
 }
 
 function AddRobotDialog({ onClose }: { onClose: () => void }) {
@@ -154,7 +156,9 @@ function AddRobotDialog({ onClose }: { onClose: () => void }) {
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const robotId = id || slug(name) || '';
+  const robotId = id ? id.replace(/[-_]+$/, '') : slugify(name, '');
+  const idProblem =
+    robotId === LOCAL_ROBOT ? '“local” is this server’s: choose another id' : robotId && !isRegistryId(robotId) ? 'Not a valid id' : null;
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -187,7 +191,7 @@ function AddRobotDialog({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const ready = url.trim() && robotId && (how === 'login' ? username && password : token.trim()) && (!fingerprint || confirmed);
+  const ready = url.trim() && robotId && !idProblem && (how === 'login' ? username && password : token.trim()) && (!fingerprint || confirmed);
   return (
     <Modal title="Add a robot" onClose={onClose}>
       <form className="modal-body" onSubmit={(e) => void submit(e)}>
@@ -211,8 +215,10 @@ function AddRobotDialog({ onClose }: { onClose: () => void }) {
         </label>
         <label className="field">
           <span className="field-label">Id</span>
-          <input value={id} placeholder={slug(name) || 'tb3-1'} onChange={(e) => setId(slug(e.target.value))} />
-          <span className="field-help">In the panels and in the URLs: not changed later</span>
+          <input value={id} placeholder={slugify(name, 'tb3-1')} onChange={(e) => setId(typedId(e.target.value))} />
+          <span className={`field-help${idProblem ? ' error' : ''}`}>
+            {idProblem ?? 'In the panels and in the URLs: not changed later'}
+          </span>
         </label>
         <label className="field">
           <span className="field-label">Tags</span>

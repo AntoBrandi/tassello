@@ -30,7 +30,7 @@ import { ImportRobotPanelsDialog } from './ImportRobotPanelsDialog.tsx';
 import { PanelRobotDialog, targetLabel, withTarget } from './PanelRobotDialog.tsx';
 import { PanelVisibilityDialog, VISIBILITY_LABELS } from './PanelVisibilityDialog.tsx';
 import { api, clientHeader } from './api.ts';
-import { isHub, may, serverHostname, signInEnabled } from './auth.ts';
+import { isHub, may, signInEnabled } from './auth.ts';
 import { Board } from './board/Board.tsx';
 import { freeSpot } from './board/geometry.ts';
 import { DEVICES, deviceFor, fits, layoutFor, movedBy, withHidden, withoutLayout, withRects } from './board/layouts.ts';
@@ -59,7 +59,6 @@ import {
   PanelTargetProvider,
   reachKey,
   reachMessage,
-  TargetProvider,
   useConnectionStatusOf,
   useReach,
 } from './target.tsx';
@@ -760,7 +759,7 @@ export function App() {
   const mayEdit = may('admin');
   const pickerChoice = panel?.robotPicker ? (picked ?? panel.robot ?? '') : '';
   const pickerRobots = panel?.robotPicker
-    ? resolveSelection(panel.robotPicker, robotsState.robots, localRobot(serverHostname()))
+    ? resolveSelection(panel.robotPicker, robotsState.robots, localRobot())
     : [];
   const panelLabel = !panel
     ? ''
@@ -1098,9 +1097,9 @@ export function App() {
               </div>
             )}
             {selected && (
-              <InstanceTarget instance={selected}>
               <PropertiesPanel
                 key={selected.id}
+                instance={selected}
                 type={selected.type}
                 definition={widgetDefinition(selected.type)}
                 config={selected.config}
@@ -1125,12 +1124,11 @@ export function App() {
                 onRemove={() => removeWidget(selected.id)}
                 onClose={() => setSelection([])}
               />
-              </InstanceTarget>
             )}
             {selectedStatus && (
-              <InstanceTarget instance={selectedStatus}>
               <PropertiesPanel
                 key={selectedStatus.id}
+                instance={selectedStatus}
                 type={selectedStatus.type}
                 definition={statusWidgetDefinition(selectedStatus.type)}
                 config={selectedStatus.config}
@@ -1151,7 +1149,6 @@ export function App() {
                 onRemove={() => removeStatusWidget(selectedStatus.id)}
                 onClose={() => setStatusSelection(null)}
               />
-              </InstanceTarget>
             )}
           </>
         ) : null}
@@ -1195,13 +1192,6 @@ function ShownTarget() {
     setShownTarget(reach.kind === 'target' ? reach.target : null);
   }, [key]);
   return null;
-}
-
-// A widget's properties panel reaches what the widget reaches: its topics,
-// its files, its options known at run time
-function InstanceTarget({ instance, children }: { instance: TargetFields; children: ReactNode }) {
-  const reach = useReach(instance);
-  return reach.kind === 'target' ? <TargetProvider target={reach.target}>{children}</TargetProvider> : <>{children}</>;
 }
 
 // The panel's robot and domain, when not this server's own: with how it is

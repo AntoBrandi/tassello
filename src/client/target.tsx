@@ -34,7 +34,7 @@ import {
   type TargetResolution,
 } from '../shared/robots.ts';
 import { targetApi, type TargetApi } from './api.ts';
-import { currentUser, serverHostname } from './auth.ts';
+import { currentUser } from './auth.ts';
 import type { Connection, ConnectionStatus } from './connection.ts';
 import { connectionTo, HOME_TARGET, home, retain } from './connections.ts';
 import { localRobot, robotName, useRobotsState } from './robots.ts';
@@ -193,7 +193,7 @@ export function RobotScope({ robot, domainId = null, children }: { robot: string
 export function useRobots(selection: readonly string[]): RobotInfo[] {
   const { robots } = useRobotsState();
   const key = selection.join(' ');
-  return useMemo(() => resolveSelection(selection, robots, localRobot(serverHostname())), [key, robots]);
+  return useMemo(() => resolveSelection(selection, robots, localRobot()), [key, robots]);
 }
 
 // The robot the widget reaches
@@ -201,7 +201,7 @@ export function useRobot(): RobotInfo {
   const { robot } = useTarget();
   const { robots } = useRobotsState();
   return robot === LOCAL_ROBOT
-    ? localRobot(serverHostname())
+    ? localRobot()
     : (robots.find((r) => r.id === robot) ?? { id: robot, name: robotName(robot, robots), tags: [], minRole: 'viewer' });
 }
 

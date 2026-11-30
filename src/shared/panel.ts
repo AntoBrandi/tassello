@@ -146,8 +146,9 @@ export interface TopicInfo {
 export const PANEL_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 export const WIDGET_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
-// A panel's id, made of its name: "Pick & Place #2" -> "pick-place-2"
-export function slugify(name: string): string {
+// A panel's id, made of its name: "Pick & Place #2" -> "pick-place-2";
+// fallback if nothing of the name is left
+export function slugify(name: string, fallback = 'panel'): string {
   const slug = name
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
@@ -156,5 +157,5 @@ export function slugify(name: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 48)
     .replace(/-+$/, '');
-  return slug || 'panel';
+  return slug || fallback;
 }
