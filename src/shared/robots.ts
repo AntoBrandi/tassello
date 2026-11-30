@@ -32,6 +32,12 @@ export function isRobotId(value: unknown): value is string {
   return typeof value === 'string' && ROBOT_ID_PATTERN.test(value);
 }
 
+// Where a hub relays a robot's REST API and WebSocket (src/server/hub.ts):
+// '' for this server, /robots/<id> for a robot
+export function robotBase(robot: string): string {
+  return robot === LOCAL_ROBOT ? '' : `/robots/${encodeURIComponent(robot)}`;
+}
+
 // An id the hub's robots may have: 'local' is this server's
 export function isRegistryId(value: unknown): value is string {
   return isRobotId(value) && value !== LOCAL_ROBOT;
@@ -157,6 +163,15 @@ export interface Target {
 
 export function targetKey(target: Target): string {
   return `${target.robot}@${target.domainId ?? ''}`;
+}
+
+// A key of what a widget keeps (its session, its bookmarks, its terminal),
+// apart for each robot ('robot'), or each robot and ROS domain ('target'):
+// "<base>@tb1", "<base>@tb1:3", "<base>@local:3". This server on its own
+// domain keeps the base: the key of before hubs.
+export function scopedKey(base: string, target: Target, by: 'robot' | 'target'): string {
+  const domain = by === 'target' && target.domainId !== null ? `:${target.domainId}` : '';
+  return target.robot === LOCAL_ROBOT && !domain ? base : `${base}@${target.robot}${domain}`;
 }
 
 export function sameTarget(a: Target, b: Target): boolean {

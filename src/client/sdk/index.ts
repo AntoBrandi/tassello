@@ -9,6 +9,10 @@
 // tassello/viewer (see viewer.ts), which brings three.js.
 
 // Widgets, status widgets, displays and plugins
+import type { Connection } from '../connection.ts';
+import { shownConnection } from '../connections.ts';
+import { chartNow as chartNowOf } from '../widgets/plot/PlotChart.tsx';
+
 export {
   defineWidget,
   defineStatusWidget,
@@ -97,7 +101,6 @@ export { imageUrl, fsApi, ApiError, type Upload, type TargetApi, type FsApi } fr
 export {
   ALL_ROBOTS,
   LOCAL_ROBOT,
-  resolveSelection,
   type RobotInfo,
   type RobotStatus,
   type RobotState,
@@ -120,7 +123,12 @@ export { FileBrowser } from '../editor/FileInput.tsx';
 export type { FileKind } from '../api.ts';
 // The Plot widget's chart: series over time, zoomed and panned, live or not, on the server's
 // clock or another (now)
-export { PlotChart, chartNow, type ChartSeries } from '../widgets/plot/PlotChart.tsx';
+export { PlotChart, type ChartSeries } from '../widgets/plot/PlotChart.tsx';
+// Of the server the connection reaches; the shown panel's if not given, as
+// the plugins of before call it
+export function chartNow(connection: Connection = shownConnection()): number {
+  return chartNowOf(connection);
+}
 export { SeriesBuffer, type View as PlotView } from '../widgets/plot/model.ts';
 export * from '../icons.tsx';
 

@@ -10,11 +10,11 @@ import { targetKey } from '../../../shared/robots.ts';
 import { useDialogs } from '../../dialogs.tsx';
 import { ActionIcon, BanIcon, CodeIcon, CopyIcon, FlagIcon, InfoIcon, SendIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
-import { useConnection, useTarget } from '../../target.tsx';
+import { useConnection, useServerNow, useTarget } from '../../target.tsx';
 import { MessageForm } from './MessageForm.tsx';
 import { MessageView } from './MessageView.tsx';
 import { cancelCodeText, formatSeconds, GOAL_DONE, goalTone, yamlText, type Entry } from './model.ts';
-import { copy, Definition, DetailsHeader, Dot, NodeList, Section, useInterface, useNow, type Tab } from './parts.tsx';
+import { copy, Definition, DetailsHeader, Dot, NodeList, Section, useInterface, type Tab } from './parts.tsx';
 
 export type ActionTab = 'goals' | 'send' | 'info' | 'type';
 
@@ -162,7 +162,7 @@ function GoalsView({
   status: { state: string; message: string };
 }) {
   const [opened, setOpened] = useState<string | null>(null);
-  const now = useNow(1000);
+  const now = useServerNow(1000);
   const cancel = useCancel(action, type);
   if (status.state === 'error') {
     return <p className="mon-error">{status.message}</p>;
@@ -213,7 +213,7 @@ function SendView({ action, type, goals }: { action: string; type: string; goals
   const [sent, setSent] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const cancel = useCancel(action, type);
-  const now = useNow(1000);
+  const now = useServerNow(1000);
   const part = info?.parts.find((p) => p.name === 'goal');
   if (!type) {
     return <p className="mon-muted">Its type is not known</p>;

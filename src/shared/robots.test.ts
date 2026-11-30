@@ -6,6 +6,7 @@ import {
   resolveSelection,
   resolveTarget,
   sanitizeSelection,
+  scopedKey,
   selectionIncludes,
   selectionLabel,
   targetKey,
@@ -113,4 +114,15 @@ test('a panel uses its own target and those of its widgets', () => {
     { among: ['*'], domainId: null },
     { among: ['*'], domainId: 5 },
   ]);
+});
+
+test('what a widget keeps is apart for each robot, or each robot and domain', () => {
+  const here = { robot: 'local', domainId: null };
+  assert.equal(scopedKey('p/w', here, 'robot'), 'p/w');
+  assert.equal(scopedKey('p/w', here, 'target'), 'p/w');
+  assert.equal(scopedKey('p/w', { robot: 'local', domainId: 3 }, 'robot'), 'p/w');
+  assert.equal(scopedKey('p/w', { robot: 'local', domainId: 3 }, 'target'), 'p/w@local:3');
+  assert.equal(scopedKey('p/w', { robot: 'tb1', domainId: null }, 'target'), 'p/w@tb1');
+  assert.equal(scopedKey('p/w', { robot: 'tb1', domainId: 3 }, 'robot'), 'p/w@tb1');
+  assert.equal(scopedKey('p/w', { robot: 'tb1', domainId: 3 }, 'target'), 'p/w@tb1:3');
 });

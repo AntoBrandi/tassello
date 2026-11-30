@@ -15,8 +15,7 @@ import { Terminal, type ITheme } from '@xterm/xterm';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 
 import { TERMINAL_SCROLLBACK, type StreamStatus } from '../../../shared/protocol.ts';
-import { targetKey } from '../../../shared/robots.ts';
-import { HOME_TARGET } from '../../connections.ts';
+import { scopedKey } from '../../../shared/robots.ts';
 import { Modal } from '../../dialogs.tsx';
 import {
   ClipboardIcon,
@@ -100,11 +99,9 @@ const LIGHT: ITheme = {
 
 // The name of the widget's terminal on the robot: kept for as long as the
 // browser's tab, so that the tab finds its terminal again after a reload. One
-// for each target it reaches (targetKey), as a terminal opened by its name on
-// another ROS domain would start again on it; this server's on its own domain
-// keeps the key of before.
-function terminalName(panelId: string, widgetId: string, reached: string): string {
-  const key = `tassello.terminal:${panelId}/${widgetId}${reached === targetKey(HOME_TARGET) ? '' : `:${reached}`}`;
+// for each target it reaches (scopedKey), as a terminal opened by its name on
+// another ROS domain would start again on it.
+function terminalName(key: string): string {
   try {
     const known = sessionStorage.getItem(key);
     if (known && /^[\w-]{1,64}$/.test(known)) {
@@ -264,8 +261,8 @@ export default function TerminalView({
   editing: boolean;
 }) {
   const connection = useConnection();
-  const reached = targetKey(useTarget());
-  const name = useMemo(() => terminalName(panelId, widgetId, reached), [panelId, widgetId, reached]);
+  const key = scopedKey(`tassello.terminal:${panelId}/${widgetId}`, useTarget(), 'target');
+  const name = useMemo(() => terminalName(key), [key]);
   const screenRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);

@@ -11,25 +11,7 @@ import { useApi } from '../../target.tsx';
 // The folders shown and the files open are read again this often
 export const POLL_MS = 3000;
 
-// navigator.clipboard is for secure pages only (https, localhost), and the
-// dashboard is mostly served over http
-export async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard && window.isSecureContext) {
-    return navigator.clipboard.writeText(text);
-  }
-  const area = document.createElement('textarea');
-  area.value = text;
-  area.setAttribute('readonly', '');
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
-  document.body.append(area);
-  area.select();
-  const copied = document.execCommand('copy');
-  area.remove();
-  if (!copied) {
-    throw new Error('the browser does not allow it');
-  }
-}
+export { copyText } from '../../clipboard.ts';
 
 export function startDownload(url: string): void {
   const link = document.createElement('a');

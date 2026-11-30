@@ -19,11 +19,10 @@ import { useDialogs } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import { CloseIcon, DownloadIcon, FilmIcon, FolderIcon, MoreIcon, PlayIcon, RecordIcon, SearchIcon, StopIcon, WrenchIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
-import { useApi, useConnection } from '../../target.tsx';
+import { useApi, useConnection, useServerNow } from '../../target.tsx';
 import { copyText, startDownload } from '../file_manager/folders.ts';
 import { formatDate, formatFullDate, formatSize } from '../file_manager/model.ts';
 import { ContextMenu, type MenuItem } from '../file_manager/parts.tsx';
-import { useNow } from '../monitor/parts.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { PlayDialog, RecordDialog } from './BagDialogs.tsx';
 import {
@@ -265,7 +264,7 @@ function RosbagsWidget({ config }: WidgetProps<RosbagsConfig>) {
   if (playback) {
     lastPlayback.current = playback;
   }
-  const now = useNow(playback?.state === 'playing' ? 250 : 1000);
+  const now = useServerNow(playback?.state === 'playing' ? 250 : 1000);
   const editable = !config.readOnly;
   const bags = useMemo(() => filterBags(update?.bags ?? [], filter), [update?.bags, filter]);
   const playing = playback !== null && playback.state !== 'ended';

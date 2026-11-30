@@ -10,6 +10,7 @@
 import { Group, Matrix4, MeshLambertMaterial, Quaternion, type Object3D, type Ray, Vector3 } from 'three';
 
 import { isNotAllowed } from '../../../../shared/auth.ts';
+import { errorText } from '../../../api.ts';
 import { Display, normalizeFrame, type DisplayContext, type MenuItem, type PickEvent, type PickHandlers } from '../display.ts';
 import {
   autoComplete,
@@ -122,10 +123,6 @@ function poseOf(view: MarkerView | null): PoseMsg {
   }
   const { position: p, quaternion: q } = view;
   return { position: { x: p.x, y: p.y, z: p.z }, orientation: { x: q.x, y: q.y, z: q.z, w: q.w } };
-}
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
 }
 
 export class InteractiveMarkersDisplay extends Display<InteractiveMarkersDisplayConfig> {

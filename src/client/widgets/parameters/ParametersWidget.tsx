@@ -9,7 +9,6 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
-import type { GraphSnapshot } from '../../../shared/monitor.ts';
 import { PARAM_TYPES, type ParamInfo, type ParamResult, type ParamType, type ParamValue } from '../../../shared/parameters.ts';
 import { ApiError } from '../../api.ts';
 import { useDialogs } from '../../dialogs.tsx';
@@ -29,7 +28,8 @@ import {
   UploadIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
-import { useApi, useConnection } from '../../target.tsx';
+import { downloadText } from '../../download.ts';
+import { useApi, useConnection, useGraph } from '../../target.tsx';
 import { ContextMenu, type MenuItem } from '../file_manager/parts.tsx';
 import { copyText } from '../file_manager/folders.ts';
 import { textMatch } from '../logs/model.ts';
@@ -66,15 +66,6 @@ function copy(text: string, what: string): void {
     () => notify(`Copied ${what}`),
     (e: unknown) => notify(`Could not copy ${what}: ${e instanceof Error ? e.message : e}`, 'error'),
   );
-}
-
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/yaml' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // /robot1/amcl: robot1__amcl.yaml
@@ -353,7 +344,6 @@ function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
   const api = useApi();
   const dialogs = useDialogs();
   const pinned = config.node.trim() ? nodeName(config.node) : '';
-  const [graph, setGraph] = useState<GraphSnapshot | null>(null);
   const [chosenNode, setChosenNode] = useState('');
   const node = pinned || chosenNode;
   const [nodeFilter, setNodeFilter] = useState('');
@@ -374,7 +364,7 @@ function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => setFilterText(config.filter), [config.filter]);
-  useEffect(() => (pinned ? undefined : connection.subscribeGraph(setGraph)), [connection, pinned]);
+  const graph = useGraph(!pinned);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -557,7 +547,7 @@ function ParametersWidget({ config }: WidgetProps<ParametersConfig>) {
     openMenu(event, [
       {
         label: 'Download as YAML',
-        run: () => void dump().then((yaml) => yaml !== null && download(fileName(node), yaml)),
+        run: () => void dump().then((yaml) => yaml !== null && downloadText(fileName(node), yaml, 'application/yaml')),
       },
       { label: 'Save on the robot…', run: () => void saveOnRobot() },
       { label: 'Copy the YAML', run: () => void dump().then((yaml) => yaml !== null && copy(yaml, 'the parameters')) },

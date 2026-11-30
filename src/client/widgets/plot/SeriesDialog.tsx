@@ -5,11 +5,10 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 
-import type { GraphSnapshot } from '../../../shared/monitor.ts';
 import type { StreamStatus } from '../../../shared/protocol.ts';
 import { Modal } from '../../dialogs.tsx';
 import { CheckIcon, CloseIcon, PlusIcon, SearchIcon } from '../../icons.tsx';
-import { useConnection } from '../../target.tsx';
+import { useConnection, useGraph } from '../../target.tsx';
 import { isHiddenName } from '../monitor/model.ts';
 import { fieldLabel, MAX_SERIES, numericFields, seriesName, seriesPath, valueText, type Series } from './model.ts';
 
@@ -72,8 +71,7 @@ export function SeriesDialog({
 }) {
   const id = useId();
   const connection = useConnection();
-  const [graph, setGraph] = useState<GraphSnapshot | null>(null);
-  useEffect(() => connection.subscribeGraph(setGraph), [connection]);
+  const graph = useGraph();
   const [topicText, setTopicText] = useState(() => series[series.length - 1]?.topic ?? '');
   const [filter, setFilter] = useState('');
   const [typed, setTyped] = useState('');

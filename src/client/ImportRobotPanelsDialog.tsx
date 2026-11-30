@@ -7,13 +7,10 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import type { PanelSummary } from '../shared/panel.ts';
 import type { RobotInfo } from '../shared/robots.ts';
-import { api } from './api.ts';
+import { api, errorText } from './api.ts';
 import { Modal } from './dialogs.tsx';
 import { freeName, panelFile } from './panel_files.ts';
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
+import { RobotOptions } from './RobotOptions.tsx';
 
 export function ImportRobotPanelsDialog({
   robots,
@@ -58,8 +55,9 @@ export function ImportRobotPanelsDialog({
     const made: string[] = [];
     const name = robots.find((r) => r.id === robot)?.name ?? robot;
     try {
-      for (const id of chosen) {
-        const panel = await api.getRobotPanel(robot, id);
+      // Read at once; made one after the other, each with a name of its own
+      const read = await Promise.all([...chosen].map((id) => api.getRobotPanel(robot, id)));
+      for (const panel of read) {
         const created = await api.createPanel({
           ...panelFile(panel),
           name: freeName(`${panel.name} (${name})`, names),
@@ -88,11 +86,7 @@ export function ImportRobotPanelsDialog({
         <label className="field">
           <span className="field-label">Robot</span>
           <select value={robot} onChange={(e) => setRobot(e.target.value)}>
-            {robots.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
+            <RobotOptions robots={robots} />
           </select>
           <span className="field-help">Its panels become this hub’s, reaching it: one panel to keep, no more copies on each robot</span>
         </label>

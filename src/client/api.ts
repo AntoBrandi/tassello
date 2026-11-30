@@ -19,12 +19,17 @@ import type { Role } from '../shared/auth.ts';
 import type { Panel, PanelSummary, TopicInfo } from '../shared/panel.ts';
 import type { PanelFile } from './panel_files.ts';
 import { DASHBOARD_CLIENT_HEADER, type PluginInfo, type ServerInfo } from '../shared/protocol.ts';
-import { LOCAL_ROBOT, targetKey, type RobotInfo, type Target } from '../shared/robots.ts';
+import { robotBase, targetKey, type RobotInfo, type Target } from '../shared/robots.ts';
 import { checkSession } from './auth.ts';
 import { home, shownConnection } from './connections.ts';
 
 // An error the server answered with: its HTTP status, and what it says.
 // Unreachable, fetch's TypeError instead.
+// What went wrong, as shown to the user
+export function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 export class ApiError extends Error {
   readonly status: number;
   // What else the server said, e.g. a robot's certificate's fingerprint
@@ -140,9 +145,9 @@ export const api = {
     request<RobotInfo>('PUT', `/api/robots/${encodeURIComponent(id)}`, changes),
   removeRobot: (id: string) => request<void>('DELETE', `/api/robots/${encodeURIComponent(id)}`),
   // A robot's own panels, to import (administrators)
-  listRobotPanels: (robot: string) => request<PanelSummary[]>('GET', `/robots/${encodeURIComponent(robot)}/api/panels`),
+  listRobotPanels: (robot: string) => request<PanelSummary[]>('GET', `${robotBase(robot)}/api/panels`),
   getRobotPanel: (robot: string, id: string) =>
-    request<Panel>('GET', `/robots/${encodeURIComponent(robot)}/api/panels/${encodeURIComponent(id)}`),
+    request<Panel>('GET', `${robotBase(robot)}/api/panels/${encodeURIComponent(id)}`),
 };
 
 // A robot added to a hub: with a token it gave, or by signing in on it as one
@@ -254,13 +259,13 @@ export function targetApi(target: Target): TargetApi {
   const key = targetKey(target);
   let made = targetApis.get(key);
   if (!made) {
-    const base = target.robot === LOCAL_ROBOT ? '' : `/robots/${encodeURIComponent(target.robot)}`;
+    const base = robotBase(target.robot);
     const domain = target.domainId === null ? '' : `?domain=${target.domainId}`;
     made = {
       base,
       listTopics: () => request<TopicInfo[]>('GET', `${base}/api/topics${domain}`),
       listFiles: (dir, kind = 'image') =>
-        request<DirectoryListing>('GET', `${base}/api/files/list?dir=${encodeURIComponent(dir)}&kind=${kind}`),
+        request<DirectoryListing>('GET', `${base}/api/files/list?${new URLSearchParams({ dir, kind })}`),
       uploadFile: async (file) => `uploads/${(await upload(base, file)).name}`,
       imageUrl: (image) => imageUrlOf(base, image),
       packageUrl: (pkg, path) => packageUrlOf(base, pkg, path),

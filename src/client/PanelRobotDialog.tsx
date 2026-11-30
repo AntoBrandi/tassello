@@ -10,8 +10,9 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { isDomainId, MAX_DOMAIN_ID, type Panel } from '../shared/panel.ts';
 import { ALL_ROBOTS, LOCAL_ROBOT, resolveSelection, selectionLabel, type RobotInfo } from '../shared/robots.ts';
 import { Modal } from './dialogs.tsx';
-import { RobotsInput } from './editor/PropertiesPanel.tsx';
+import { RobotsInput } from './editor/RobotsInput.tsx';
 import { localRobot, robotName } from './robots.ts';
+import { RobotOptions } from './RobotOptions.tsx';
 
 type RobotMode = 'local' | 'robot' | 'picked';
 
@@ -121,11 +122,7 @@ export function PanelRobotDialog({
             {mode === 'robot' && (
               <select aria-label="Robot" value={robot} onChange={(e) => setRobot(e.target.value)}>
                 {robot === '' && <option value="">Choose…</option>}
-                {robots.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
+                <RobotOptions robots={robots} />
               </select>
             )}
             <label className="visibility-choice">
@@ -145,11 +142,7 @@ export function PanelRobotDialog({
                   <span className="field-label">Shown first</span>
                   <select value={first} onChange={(e) => setFirst(e.target.value)}>
                     <option value="">None: chosen in the top bar</option>
-                    {offered.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
+                    <RobotOptions robots={offered} />
                   </select>
                 </label>
               </div>
@@ -208,11 +201,7 @@ export function PanelRobotDialog({
                 <select value={remap[id] ?? ''} onChange={(e) => setRemap((current) => ({ ...current, [id]: e.target.value }))}>
                   <option value="">Keep</option>
                   <option value={LOCAL_ROBOT}>This server</option>
-                  {robots.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
+                  <RobotOptions robots={robots} />
                 </select>
               </label>
             ))}

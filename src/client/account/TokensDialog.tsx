@@ -6,14 +6,13 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
-import { ROLE_LABELS, ROLES, type NewToken, type Role, type TokenInfo } from '../../shared/auth.ts';
+import { ROLE_LABELS, type NewToken, type Role, type TokenInfo } from '../../shared/auth.ts';
+import { errorText } from '../api.ts';
 import { auth } from '../auth.ts';
 import { Modal, useDialogs } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
+import { RoleSelect } from './RoleSelect.tsx';
+import { SecretOnce } from './SecretOnce.tsx';
 
 export function TokensDialog({ onClose }: { onClose: () => void }) {
   const dialogs = useDialogs();
@@ -71,30 +70,10 @@ export function TokensDialog({ onClose }: { onClose: () => void }) {
         </p>
         {error && <div className="login-error">{error}</div>}
         {made && (
-          <div className="users-given" role="status">
-            <div>
-              Token of <strong>{made.info.name}</strong>, shown only now: give it to the hub (its Robots dialog, or
-              tassello robots add … --token-stdin).
-            </div>
-            <code className="users-password">{made.token}</code>
-            <div className="users-given-actions">
-              <button
-                type="button"
-                className="button"
-                onClick={() =>
-                  navigator.clipboard?.writeText(made.token).then(
-                    () => notify('Copied', 'info'),
-                    () => notify('Copying needs HTTPS: select it instead', 'error'),
-                  )
-                }
-              >
-                Copy
-              </button>
-              <button type="button" className="button" onClick={() => setMade(null)}>
-                Done
-              </button>
-            </div>
-          </div>
+          <SecretOnce value={made.token} onDone={() => setMade(null)}>
+            Token of <strong>{made.info.name}</strong>, shown only now: give it to the hub (its Robots dialog, or
+            tassello robots add … --token-stdin).
+          </SecretOnce>
         )}
         {tokens === null ? (
           <div className="widget-message">Loading…</div>
@@ -138,13 +117,7 @@ export function TokensDialog({ onClose }: { onClose: () => void }) {
           </label>
           <label className="field">
             <span className="field-label">Its users here, at most</span>
-            <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-              {ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABELS[r]}
-                </option>
-              ))}
-            </select>
+            <RoleSelect value={role} onChange={setRole} />
           </label>
           <button type="submit" className="button primary" disabled={!name.trim()}>
             Make a token

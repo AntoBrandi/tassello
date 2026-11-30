@@ -26,8 +26,8 @@ import {
   type MouseEvent,
 } from 'react';
 
-import type { FsConflict, FsDisk, FsEntry, FsOperation, FsPlaces, FsResult } from '../../../shared/file_manager.ts';
-import { LOCAL_ROBOT } from '../../../shared/robots.ts';
+import type { FsConflict, FsEntry, FsOperation, FsPlaces, FsResult } from '../../../shared/file_manager.ts';
+import { scopedKey } from '../../../shared/robots.ts';
 import { ApiError, type Upload } from '../../api.ts';
 import { useDialogs } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
@@ -73,6 +73,7 @@ import {
   type Sort,
   type SortKey,
 } from './model.ts';
+import { readDisksNow, useDisks } from '../disks.ts';
 import { copyText, droppedFiles, errorMessage, POLL_MS, startDownload, useListings } from './folders.ts';
 import { Overview } from './Overview.tsx';
 import { ConflictDialog, ContextMenu, SaveAsDialog, type ConflictQuestion, type MenuItem } from './parts.tsx';
@@ -98,8 +99,6 @@ const NARROW_PX = 620;
 // these keep this much room
 const DETAILS_PX = 316;
 const BESIDE_DETAILS_PX = 420;
-// The disks', while shown
-const DISKS_MS = 30_000;
 // Folders unfolded read at once, at most
 const MAX_UNFOLDED = 12;
 // Bookmarks made in a page, by widget and robot: kept by the browser
@@ -193,9 +192,10 @@ function useNow(periodMs: number): number {
 
 function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManagerConfig>) {
   const api = useApi();
-  const { robot } = useTarget();
+  const target = useTarget();
+  const { robot } = target;
   // Its session and bookmarks, by robot: this server's under the key of before
-  const sessionKey = `${panelId}/${instance.id}${robot === LOCAL_ROBOT ? '' : `@${robot}`}`;
+  const sessionKey = scopedKey(`${panelId}/${instance.id}`, target, 'robot');
   const start = config.folder.trim() || '~';
   const [session] = useState(() => {
     const kept = sessions.get(sessionKey);
@@ -207,8 +207,6 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
   const readOnly = config.readOnly;
 
   const [places, setPlaces] = useState<FsPlaces | null>(null);
-  const [disks, setDisks] = useState<FsDisk[] | null>(null);
-  const [disksAsked, setDisksAsked] = useState(0);
   const [root, setRoot] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -330,26 +328,8 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
   const showSidebar = sidebarOpen ?? !narrow;
   const confined = config.confine && root !== null;
 
-  useEffect(() => {
-    if (!(showSidebar || view === 'overview') || config.confine) {
-      return;
-    }
-    let current = true;
-    const read = () => {
-      if (document.visibilityState === 'visible') {
-        api.fs.disks().then(
-          (found) => current && setDisks(found),
-          () => {},
-        );
-      }
-    };
-    read();
-    const timer = setInterval(read, DISKS_MS);
-    return () => {
-      current = false;
-      clearInterval(timer);
-    };
-  }, [api, showSidebar, view, config.confine, disksAsked]);
+  // Read while shown: in the sidebar, or the overview
+  const { disks } = useDisks((showSidebar || view === 'overview') && !config.confine);
 
   // The folders read: the one shown, and those unfolded under it
   const wanted = useMemo(
@@ -1273,7 +1253,7 @@ function FileManagerWidget({ config, instance, panelId }: WidgetProps<FileManage
           go(target);
         }}
         onReveal={showEntry}
-        onRefreshDisks={() => setDisksAsked((n) => n + 1)}
+        onRefreshDisks={() => readDisksNow(api.base)}
       />
     );
   } else {

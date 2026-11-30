@@ -12,7 +12,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import type { LogEntry, StreamStatus } from '../../../shared/protocol.ts';
-import type { Connection } from '../../connection.ts';
 import {
   ArrowDownToLineIcon,
   BanIcon,
@@ -27,6 +26,8 @@ import {
   TrashIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { copyText } from '../../clipboard.ts';
+import { downloadText, exportFileName } from '../../download.ts';
 import { useConnection } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { LogList } from './LogList.tsx';
@@ -68,44 +69,6 @@ const COMPACT_PX = 420;
 const SHORT_PX = 300;
 // Of the node column, in characters
 const NODE_COLUMN = { min: 6, max: 22 };
-
-// navigator.clipboard is for secure pages only (https, localhost), and the
-// dashboard is mostly served over http
-async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard && window.isSecureContext) {
-    return navigator.clipboard.writeText(text);
-  }
-  const area = document.createElement('textarea');
-  area.value = text;
-  area.setAttribute('readonly', '');
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
-  document.body.append(area);
-  area.select();
-  const copied = document.execCommand('copy');
-  area.remove();
-  if (!copied) {
-    throw new Error('the browser does not allow it');
-  }
-}
-
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-// rosout_myrobot_20261020_140327.log: of the robot the connection reaches
-function fileName(connection: Connection): string {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, '0');
-  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-  const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  return `rosout_${connection.hostname || 'robot'}_${date}_${time}.log`;
-}
 
 function messages(count: number): string {
   return `${count.toLocaleString()} message${count === 1 ? '' : 's'}`;
@@ -490,7 +453,7 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
             title="Download the messages shown"
             aria-label="Download the messages shown"
             disabled={view.shown.length === 0}
-            onClick={() => download(fileName(connection), view.shown.map(logLine).join('\n') + '\n')}
+            onClick={() => downloadText(exportFileName('rosout', connection.hostname, 'log'), view.shown.map(logLine).join('\n') + '\n')}
           >
             <DownloadIcon width={17} height={17} />
           </button>

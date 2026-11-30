@@ -12,7 +12,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import type { TwistMuxUpdate } from '../../../shared/protocol.ts';
 import { TwistMuxIcon } from '../../icons.tsx';
-import { useConnection, useConnectionStatus } from '../../target.tsx';
+import { useConnection, useConnectionStatus, useGraph } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { isHiddenNode } from '../parameters/model.ts';
 import { RelayBar, useMuxControls } from './MuxControls.tsx';
@@ -32,10 +32,7 @@ const DIAGNOSTIC_LEVELS = ['OK', 'Warning', 'Error', 'Stale'];
 // The graph's nodes, its twist_muxes first; null until it comes. Of the
 // target of the widget, or of the widget the properties are of.
 function useNodes(enabled: boolean): string[] | null {
-  const connection = useConnection();
-  const [nodes, setNodes] = useState<string[] | null>(null);
-  useEffect(() => (enabled ? connection.subscribeGraph((graph) => setNodes(graph.nodes)) : undefined), [connection, enabled]);
-  return nodes;
+  return useGraph(enabled)?.nodes ?? null;
 }
 
 // Of the node property: the graph's twist_muxes, then its other nodes (but

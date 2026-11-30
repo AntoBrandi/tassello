@@ -10,6 +10,16 @@
 // by its renderer. Build them as external modules (the tassello/vite plugin
 // does), with three as a development dependency of the version Tassello has.
 
+import type { Material, Object3D } from 'three';
+
+import { shownApi, type TargetApi } from '../api.ts';
+import {
+  loadMeshResource as loadMeshResourceOf,
+  loadRobot as loadRobotOf,
+  resourceUrl as resourceUrlOf,
+  type LoadedRobot,
+} from '../widgets/robot_viewer/displays/urdf.ts';
+
 export {
   Display,
   normalizeFrame,
@@ -83,4 +93,23 @@ export type {
   RobotModelDisplayConfig,
   TfDisplayConfig,
 } from '../widgets/robot_viewer/displays/index.ts';
-export { loadRobot, loadMeshResource, resourceUrl, type LoadedRobot } from '../widgets/robot_viewer/displays/urdf.ts';
+export type { LoadedRobot } from '../widgets/robot_viewer/displays/urdf.ts';
+
+// api: of the robot's server, a display's this.api; the shown panel's if not
+// given, as the plugins of before call them
+export function loadRobot(
+  urdf: string,
+  onProgress: (loaded: number, total: number) => void,
+  onMesh: () => void,
+  api: TargetApi = shownApi(),
+): LoadedRobot {
+  return loadRobotOf(urdf, onProgress, onMesh, api);
+}
+
+export function loadMeshResource(url: string, material: Material, api: TargetApi = shownApi()): Promise<Object3D> {
+  return loadMeshResourceOf(url, material, api);
+}
+
+export function resourceUrl(url: string, api: TargetApi = shownApi()): string {
+  return resourceUrlOf(url, api);
+}

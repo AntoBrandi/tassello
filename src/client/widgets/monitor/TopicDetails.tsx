@@ -21,7 +21,7 @@ import {
   StopIcon,
   TopicIcon,
 } from '../../icons.tsx';
-import { useConnection, useTarget } from '../../target.tsx';
+import { useConnection, useServerNow, useTarget } from '../../target.tsx';
 import { MessageForm } from './MessageForm.tsx';
 import { MessageView } from './MessageView.tsx';
 import {
@@ -35,7 +35,7 @@ import {
   yamlText,
   type Entry,
 } from './model.ts';
-import { copy, Definition, DetailsHeader, Dot, Section, useInterface, useNow, type Tab } from './parts.tsx';
+import { copy, Definition, DetailsHeader, Dot, Section, useInterface, type Tab } from './parts.tsx';
 import type { Publishings } from './publishing.ts';
 
 export type TopicTab = 'echo' | 'rate' | 'info' | 'publish' | 'type';
@@ -114,7 +114,7 @@ function RateView({
   window: number;
   onWindow: (window: number) => void;
 }) {
-  const now = useNow(500);
+  const now = useServerNow(500);
   const quiet = silence(stats, now);
   return (
     <div className="mon-pane-body">

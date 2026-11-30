@@ -12,7 +12,6 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 
 import type { Connection } from '../../connection.ts';
-import { shownConnection } from '../../connections.ts';
 import { useConnection } from '../../target.tsx';
 import {
   clockTime,
@@ -45,9 +44,8 @@ const PAD = { top: 8, right: 10, bottom: 20 };
 // A drag shorter than this is a click
 const DRAG_PX = 4;
 
-// Of the server the connection reaches (the shown panel's if not given: the
-// plugins of before call it without)
-export function chartNow(connection: Connection = shownConnection()): number {
+// Of the server the connection reaches
+export function chartNow(connection: Connection): number {
   return connection.serverNow() - LAG_MS;
 }
 

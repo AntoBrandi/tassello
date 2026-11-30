@@ -20,7 +20,8 @@ import {
 } from 'react';
 
 import { roleAtLeast, type Role } from '../shared/auth.ts';
-import type { CommandState, StreamStatus, TfFramesUpdate, TfUpdate } from '../shared/protocol.ts';
+import type { GraphSnapshot } from '../shared/monitor.ts';
+import type { CommandState, NetworkUpdate, StreamStatus, TfFramesUpdate, TfUpdate } from '../shared/protocol.ts';
 import {
   LOCAL_ROBOT,
   resolveSelection,
@@ -178,13 +179,8 @@ function ReachProblem() {
 // A multi-robot widget's part for one robot: what is inside reaches it (on
 // its own domain unless given), or says why it cannot
 export function RobotScope({ robot, domainId = null, children }: { robot: string; domainId?: number | null; children: ReactNode }) {
-  const { robots, hub, loaded } = useRobotList();
-  const reach: Reach =
-    robot === LOCAL_ROBOT || robots.some((r) => r.id === robot)
-      ? { kind: 'target', target: { robot, domainId } }
-      : hub && !loaded
-        ? { kind: 'pending' }
-        : { kind: 'unknown', robot, reason: `Unknown robot “${robot}”` };
+  // Its own robot: the panel's is not used
+  const reach = useReach({ robot, domainId: domainId ?? undefined });
   return <Reached reach={reach}>{children}</Reached>;
 }
 
@@ -273,6 +269,37 @@ export interface TopicState<T> {
   status: StreamStatus['state'];
   // Why there is no message, if known
   error: string;
+}
+
+// The time of the server the widget reaches (its clock, as the times it
+// sends are), again every periodMs
+export function useServerNow(periodMs: number): number {
+  const connection = useConnection();
+  const [now, setNow] = useState(() => connection.serverNow());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(connection.serverNow()), periodMs);
+    return () => clearInterval(timer);
+  }, [connection, periodMs]);
+  return now;
+}
+
+// The ROS graph of what the widget reaches (its topics, services, actions,
+// nodes), as it changes; null until it comes. While not enabled, the last
+// one, no longer followed.
+export function useGraph(enabled = true): GraphSnapshot | null {
+  const connection = useConnection();
+  const [graph, setGraph] = useState<GraphSnapshot | null>(null);
+  useEffect(() => (enabled ? connection.subscribeGraph(setGraph) : undefined), [connection, enabled]);
+  return graph;
+}
+
+// The networks of what the widget reaches, as they change; null until they
+// come. scan: whether the Wi-Fi networks around are looked for too
+export function useNetwork({ scan = true }: { scan?: boolean } = {}): NetworkUpdate | null {
+  const connection = useConnection();
+  const [network, setNetwork] = useState<NetworkUpdate | null>(null);
+  useEffect(() => connection.subscribeNetwork(setNetwork, { scan }), [connection, scan]);
+  return network;
 }
 
 // The latest message of any topic, at most maxRate a second: e.g.

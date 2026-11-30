@@ -9,8 +9,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { StreamStatus } from '../../../shared/protocol.ts';
-import type { Connection } from '../../connection.ts';
 import { DownloadIcon, PauseIcon, PlayIcon, PlotIcon, PlusIcon, SlidersIcon } from '../../icons.tsx';
+import { downloadText, exportFileName } from '../../download.ts';
 import { useConnection } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { chartNow, PlotChart, type ChartSeries } from './PlotChart.tsx';
@@ -47,24 +47,6 @@ const LEGEND_RATE = 4;
 
 function spanText(ms: number): string {
   return ms >= 120_000 ? `${Math.round(ms / 60_000)} min` : `${Number((ms / 1000).toPrecision(3))} s`;
-}
-
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-// plot_myrobot_20261022_140327.csv: of the robot the connection reaches
-function fileName(prefix: string, connection: Connection): string {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, '0');
-  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-  const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  return `${prefix}_${connection.hostname || 'robot'}_${date}_${time}.csv`;
 }
 
 function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) {
@@ -174,7 +156,7 @@ function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) 
   const exportCsv = () => {
     const span = viewSpan(viewRef.current, chartNow(connection));
     const columns = plotted.map(({ s, buffer }) => ({ name: seriesName(s), topic: s.topic, buffer }));
-    download(fileName('plot', connection), csvText(columns, span.from, span.to));
+    downloadText(exportFileName('plot', connection.hostname, 'csv'), csvText(columns, span.from, span.to), 'text/csv');
   };
 
   return (

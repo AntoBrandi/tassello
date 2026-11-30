@@ -88,7 +88,7 @@ import {
   type TwistMuxUpdate,
 } from '../shared/protocol.ts';
 import type { AuthUser } from '../shared/auth.ts';
-import { LOCAL_ROBOT, type Target } from '../shared/robots.ts';
+import { LOCAL_ROBOT, robotBase, type Target } from '../shared/robots.ts';
 import type { MuxControl } from '../shared/twist_mux.ts';
 
 export type ConnectionStatus = 'connecting' | 'open' | 'closed';
@@ -342,9 +342,11 @@ export function commandKey(panelId: string, widgetId: string, robot = LOCAL_ROBO
 
 // Where a connection's WebSocket opens
 export function connectionUrl(target: Target): string {
-  const path = target.robot === LOCAL_ROBOT ? '/ws' : `/robots/${encodeURIComponent(target.robot)}/ws`;
-  const query = target.domainId === null ? '' : `?domain=${target.domainId}`;
-  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}${query}`;
+  const url = new URL(`${robotBase(target.robot)}/ws`, `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+  if (target.domainId !== null) {
+    url.searchParams.set('domain', String(target.domainId));
+  }
+  return url.toString();
 }
 
 export class Connection {

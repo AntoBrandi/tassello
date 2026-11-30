@@ -12,13 +12,12 @@ import {
   type Role,
   type UserInfo,
 } from '../../shared/auth.ts';
+import { errorText } from '../api.ts';
 import { auth, currentUser, makePassword } from '../auth.ts';
 import { Modal, useDialogs } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
+import { RoleSelect } from './RoleSelect.tsx';
+import { SecretOnce } from './SecretOnce.tsx';
 
 function when(time: string | null): string {
   return time ? new Date(time).toLocaleString() : 'Never';
@@ -94,30 +93,10 @@ export function UsersDialog({ onClose }: { onClose: () => void }) {
       <div className="modal-body users-dialog">
         {error && <div className="login-error">{error}</div>}
         {given && (
-          <div className="users-given" role="status">
-            <div>
-              Password of <strong>{given.username}</strong>, shown only now: pass it on. They choose their own
-              when they first sign in with it.
-            </div>
-            <code className="users-password">{given.password}</code>
-            <div className="users-given-actions">
-              <button
-                type="button"
-                className="button"
-                onClick={() =>
-                  navigator.clipboard?.writeText(given.password).then(
-                    () => notify('Copied', 'info'),
-                    () => notify('Copying needs HTTPS: select it instead', 'error'),
-                  )
-                }
-              >
-                Copy
-              </button>
-              <button type="button" className="button" onClick={() => setGiven(null)}>
-                Done
-              </button>
-            </div>
-          </div>
+          <SecretOnce value={given.password} onDone={() => setGiven(null)}>
+            Password of <strong>{given.username}</strong>, shown only now: pass it on. They choose their own when
+            they first sign in with it.
+          </SecretOnce>
         )}
         {users === null ? (
           <div className="widget-message">Loading…</div>
@@ -147,17 +126,11 @@ export function UsersDialog({ onClose }: { onClose: () => void }) {
                         </div>
                       </td>
                       <td>
-                        <select
+                        <RoleSelect
                           aria-label={`Role of ${user.username}`}
                           value={user.role}
-                          onChange={(e) => void change(user, { role: e.target.value as Role })}
-                        >
-                          {ROLES.map((role) => (
-                            <option key={role} value={role}>
-                              {ROLE_LABELS[role]}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(role) => void change(user, { role })}
+                        />
                       </td>
                       <td className="users-when">{when(user.lastLogin)}</td>
                       <td className="users-actions">
@@ -259,13 +232,7 @@ function AddUser({ onAdded, onCancel }: { onAdded: (username: string, password: 
         </label>
         <label className="field">
           <span className="field-label">Role</span>
-          <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {ROLES.map((option) => (
-              <option key={option} value={option}>
-                {ROLE_LABELS[option]}
-              </option>
-            ))}
-          </select>
+          <RoleSelect value={role} onChange={setRole} />
         </label>
         <label className="field">
           <span className="field-label">Password</span>

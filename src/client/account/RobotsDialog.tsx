@@ -5,17 +5,14 @@
 
 import { useState, type FormEvent } from 'react';
 
-import { ROLE_LABELS, ROLES, type Role } from '../../shared/auth.ts';
+import { ROLE_LABELS, type Role } from '../../shared/auth.ts';
 import { slugify } from '../../shared/panel.ts';
 import { isRegistryId, LOCAL_ROBOT, type RobotInfo, type RobotStatus } from '../../shared/robots.ts';
-import { api, ApiError } from '../api.ts';
+import { api, ApiError, errorText } from '../api.ts';
 import { Modal, useDialogs } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
+import { RoleSelect } from './RoleSelect.tsx';
 import { useRobotsState } from '../robots.ts';
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 const STATE_LABELS: Record<RobotStatus['state'], string> = {
   connecting: 'Connecting…',
@@ -227,13 +224,7 @@ function AddRobotDialog({ onClose }: { onClose: () => void }) {
         </label>
         <label className="field">
           <span className="field-label">Who reaches it</span>
-          <select value={minRole} onChange={(e) => setMinRole(e.target.value as Role)}>
-            {ROLES.map((role) => (
-              <option key={role} value={role}>
-                {ROLE_LABELS[role]}s and up
-              </option>
-            ))}
-          </select>
+          <RoleSelect value={minRole} onChange={setMinRole} andUp />
         </label>
         <fieldset className="visibility-choices">
           <legend className="field-label">The hub’s access to it</legend>
@@ -264,13 +255,7 @@ function AddRobotDialog({ onClose }: { onClose: () => void }) {
             </label>
             <label className="field">
               <span className="field-label">The hub’s users there, at most</span>
-              <select value={tokenRole} onChange={(e) => setTokenRole(e.target.value as Role)}>
-                {ROLES.map((role) => (
-                  <option key={role} value={role}>
-                    {ROLE_LABELS[role]}
-                  </option>
-                ))}
-              </select>
+              <RoleSelect value={tokenRole} onChange={setTokenRole} />
               <span className="field-help">Each with their own role, never above this. The hub’s buttons run their commands only with an administrator’s</span>
             </label>
           </>
@@ -337,13 +322,7 @@ function EditRobotDialog({ robot, onClose }: { robot: RobotInfo; onClose: () => 
         </label>
         <label className="field">
           <span className="field-label">Who reaches it</span>
-          <select value={minRole} onChange={(e) => setMinRole(e.target.value as Role)}>
-            {ROLES.map((role) => (
-              <option key={role} value={role}>
-                {ROLE_LABELS[role]}s and up
-              </option>
-            ))}
-          </select>
+          <RoleSelect value={minRole} onChange={setMinRole} andUp />
         </label>
         <p className="field-help">Its address and token: remove the robot and add it again.</p>
         <div className="modal-actions">

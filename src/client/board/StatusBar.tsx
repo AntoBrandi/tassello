@@ -21,7 +21,7 @@ import type { Rect, StatusWidgetInstance } from '../../shared/panel.ts';
 import { CloseIcon, PlusIcon, QuestionIcon } from '../icons.tsx';
 import { resolveConfig, statusWidgetDefinition } from '../widgets/registry.ts';
 import { StatusReadout } from '../widgets/status/StatusReadout.tsx';
-import { Reached, reachKey, useReach } from '../target.tsx';
+import { Reached, reachMessage, useReach } from '../target.tsx';
 import { WidgetErrorBoundary } from './Board.tsx';
 import { fits, movedBy } from './layouts.ts';
 import { placeStatus, STATUS_COLUMNS, STATUS_GAP, statusLayout, widened } from './status_bar.ts';
@@ -240,12 +240,12 @@ const StatusWidgetView = memo(function StatusWidgetView({
         icon={<QuestionIcon width={16} height={16} />}
         value="?"
         tone="off"
-        title={reach.kind === 'unknown' ? reach.reason : reach.kind === 'unpicked' ? 'Choose this panel’s robot' : 'Reaching the hub’s robots…'}
+        title={reachMessage(reach)}
       />
     );
   }
   return (
-    <Reached key={reachKey(reach)} reach={reach}>
+    <Reached reach={reach}>
       <WidgetErrorBoundary resetKey={config}>
         <definition.component
           config={config}

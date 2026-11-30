@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Key
 import type { BtNodeModel } from '../../../shared/bt_nodes.ts';
 import { guessKind } from '../../../shared/bt_nodes.ts';
 import type { BehaviorTreeModels } from '../../../shared/protocol.ts';
-import { LOCAL_ROBOT } from '../../../shared/robots.ts';
+import { scopedKey } from '../../../shared/robots.ts';
 import { useDialogs } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import {
@@ -31,6 +31,7 @@ import {
   UndoIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { downloadText } from '../../download.ts';
 import { useConnection, useTarget } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { EditorGraph, type EditorGraphHandle } from './EditorGraph.tsx';
@@ -144,20 +145,11 @@ function nodeXml(document: XmlDocument, node: XmlNode): string {
   return writeDocument({ ...document, prolog: '', epilog: '', root: { ...node, source: null } });
 }
 
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/xml' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<BehaviorTreeEditorConfig>) {
   const connection = useConnection();
-  const { robot } = useTarget();
+  const target = useTarget();
   // Its session and libraries, by robot: this server's under the key of before
-  const sessionKey = `${panelId}/${instance.id}${robot === LOCAL_ROBOT ? '' : `@${robot}`}`;
+  const sessionKey = scopedKey(`${panelId}/${instance.id}`, target, 'robot');
   const configPath = config.tree.trim();
   const [session] = useState(() => {
     const kept = editorSessions.get(sessionKey);
@@ -816,7 +808,7 @@ function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<Beh
                 <button type="button" role="menuitem" disabled={!doc} onClick={() => setDialog('save-as')}>
                   Save as…
                 </button>
-                <button type="button" role="menuitem" disabled={!doc} onClick={() => doc && download(baseName(state.path) || 'tree.xml', documentText(doc))}>
+                <button type="button" role="menuitem" disabled={!doc} onClick={() => doc && downloadText(baseName(state.path) || 'tree.xml', documentText(doc), 'application/xml')}>
                   Download
                 </button>
                 <button

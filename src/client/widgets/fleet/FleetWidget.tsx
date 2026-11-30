@@ -5,10 +5,10 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import type { RobotInfo } from '../../../shared/robots.ts';
-import { LOCAL_ROBOT } from '../../../shared/robots.ts';
+import { LOCAL_ROBOT, type RobotInfo } from '../../../shared/robots.ts';
 import { api } from '../../api.ts';
 import { FleetIcon } from '../../icons.tsx';
+import { panelHash } from '../../panel_hash.ts';
 import { RobotScope, useConnection, useConnectionStatus, useRobotStatus, useRobots } from '../../target.tsx';
 import { parseSeries, type Series } from '../plot/model.ts';
 import { defineWidget, type WidgetProps } from '../types.ts';
@@ -52,7 +52,7 @@ function FleetWidget({ config, editing }: WidgetProps<FleetConfig>) {
           style={{ gridTemplateColumns: columns }}
           onClick={() => {
             if (config.panel && !editing) {
-              location.hash = `#/${encodeURIComponent(config.panel)}@${encodeURIComponent(robot.id)}`;
+              location.hash = panelHash(config.panel, robot.id);
             }
           }}
         >

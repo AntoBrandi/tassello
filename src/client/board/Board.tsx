@@ -24,7 +24,7 @@ import {
 import type { Device, Panel, Rect, WidgetInstance } from '../../shared/panel.ts';
 import { EyeOffIcon, QuestionIcon, TrashIcon } from '../icons.tsx';
 import { robotName, useRobotList } from '../robots.ts';
-import { Reached, reachKey, useReach, useRobotStatus, useTarget } from '../target.tsx';
+import { Reached, useReach, useRobotStatus, useTarget } from '../target.tsx';
 import { LOCAL_ROBOT } from '../../shared/robots.ts';
 import { plugins } from '../plugins.ts';
 import { resolveConfig, widgetDefinition, widgetPlugin } from '../widgets/registry.ts';
@@ -456,7 +456,7 @@ const WidgetView = memo(function WidgetView({
       )}
       <div className="widget-body">
         {definition ? (
-          <Reached key={reachKey(reach)} reach={reach}>
+          <Reached reach={reach}>
             <WidgetErrorBoundary resetKey={config}>
               <definition.component
                 config={config}

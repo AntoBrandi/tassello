@@ -7,18 +7,14 @@
 import { useEffect, useId, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
 
 import { isDomainId, MAX_DOMAIN_ID, type DisplayInstance, type TopicInfo } from '../../shared/panel.ts';
-import {
-  ALL_ROBOTS,
-  LOCAL_ROBOT,
-  selectionLabel,
-  type RobotInfo,
-  type TargetFields,
-} from '../../shared/robots.ts';
-import { robotName, useRobotList } from '../robots.ts';
+import { LOCAL_ROBOT, type TargetFields } from '../../shared/robots.ts';
+import { useRobotList } from '../robots.ts';
+import { RobotOptions } from '../RobotOptions.tsx';
 import { reachMessage, TargetProvider, useApi, useReach } from '../target.tsx';
 import { CloseIcon, CopyIcon, QuestionIcon, TrashIcon } from '../icons.tsx';
 import { DisplaysEditor } from './DisplaysEditor.tsx';
 import { FileInput } from './FileInput.tsx';
+import { RobotsInput } from './RobotsInput.tsx';
 import { resolveConfig } from '../widgets/registry.ts';
 import type { Property } from '../widgets/types.ts';
 
@@ -439,11 +435,7 @@ function ReachFields({
             <select id={id} value={robot} onChange={(e) => change({ robot: e.target.value || undefined })}>
               <option value="">The panel’s ({reach.panelLabel})</option>
               <option value={LOCAL_ROBOT}>This server</option>
-              {robots.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
+              <RobotOptions robots={robots} />
               {robot && robot !== LOCAL_ROBOT && !robots.some((r) => r.id === robot) && (
                 <option value={robot}>{robot} (unknown)</option>
               )}
@@ -480,46 +472,5 @@ function ReachFields({
         )}
       </Field>
     </>
-  );
-}
-
-// A selection of robots: all, those of a tag, some, this server
-export function RobotsInput({ value, onChange }: { value: string[]; onChange: (value: string[]) => void }) {
-  const { robots } = useRobotList();
-  const tags = [...new Set(robots.flatMap((robot) => robot.tags))].sort();
-  const choices: { value: string; label: string }[] = [
-    { value: ALL_ROBOTS, label: 'All robots' },
-    ...tags.map((tag) => ({ value: `#${tag}`, label: `#${tag}` })),
-    ...robots.map((robot: RobotInfo) => ({ value: robot.id, label: robot.name })),
-    { value: LOCAL_ROBOT, label: 'This server' },
-  ].filter((choice) => !value.includes(choice.value));
-  return (
-    <div className="robots-input">
-      <div className="robots-chips">
-        {value.length === 0 && <span className="field-help">No robots</span>}
-        {value.map((item) => (
-          <span key={item} className="robot-chip">
-            {item.startsWith('#') || item === ALL_ROBOTS ? selectionLabel([item], robots) : robotName(item, robots)}
-            <button
-              type="button"
-              aria-label={`Remove ${item}`}
-              onClick={() => onChange(value.filter((other) => other !== item))}
-            >
-              <CloseIcon width={12} height={12} />
-            </button>
-          </span>
-        ))}
-      </div>
-      {choices.length > 0 && (
-        <select aria-label="Add robots" value="" onChange={(e) => e.target.value && onChange([...value, e.target.value])}>
-          <option value="">Add…</option>
-          {choices.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
-      )}
-    </div>
   );
 }

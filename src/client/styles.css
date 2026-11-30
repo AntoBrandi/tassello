@@ -525,6 +525,7 @@ textarea {
 }
 
 .widget-card {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -538,6 +539,9 @@ textarea {
 }
 
 .widget-title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   padding: 7px 10px 0;
   overflow: hidden;
   color: var(--text-muted);
@@ -12300,16 +12304,6 @@ textarea {
 /* ── Robots: a hub's (tassello --hub) ─────────────────────────────────────── */
 
 /* A widget's robot and domain, when not its panel's */
-.widget-card {
-  position: relative;
-}
-
-.widget-title {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
 .widget-title-text {
   min-width: 0;
   overflow: hidden;

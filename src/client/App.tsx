@@ -18,7 +18,7 @@
 // tassello --hub: see target.tsx); the page's own server (HOME) tells it of
 // the panels' changes and runs the buttons' commands.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { Device, Panel, PanelSummary, Rect, StatusWidgetInstance, WidgetInstance } from '../shared/panel.ts';
 import type { Role } from '../shared/auth.ts';
@@ -29,7 +29,7 @@ import { RobotsDialog } from './account/RobotsDialog.tsx';
 import { ImportRobotPanelsDialog } from './ImportRobotPanelsDialog.tsx';
 import { PanelRobotDialog, targetLabel, withTarget } from './PanelRobotDialog.tsx';
 import { PanelVisibilityDialog, VISIBILITY_LABELS } from './PanelVisibilityDialog.tsx';
-import { api, clientHeader } from './api.ts';
+import { api, clientHeader, errorText } from './api.ts';
 import { isHub, may, signInEnabled } from './auth.ts';
 import { Board } from './board/Board.tsx';
 import { freeSpot } from './board/geometry.ts';
@@ -52,9 +52,12 @@ import {
   TabletIcon,
   UndoIcon,
 } from './icons.tsx';
+import { downloadText } from './download.ts';
 import { notify, Notifications } from './notifications.tsx';
 import { freeName, panelFile, panelFileName, panelFileText, readPanelFile } from './panel_files.ts';
+import { panelHash, parseHash } from './panel_hash.ts';
 import { localRobot, robotName, useRobotList } from './robots.ts';
+import { RobotOptions } from './RobotOptions.tsx';
 import {
   PanelTargetProvider,
   reachKey,
@@ -94,13 +97,6 @@ function useWindowDevice(): Device {
   return device;
 }
 
-// #/<panel id>, or #/<panel id>@<robot>: its robot, chosen when viewing
-export function parseHash(hash: string): { panelId: string; robot: string | null } {
-  const text = decodeURIComponent(hash.replace(/^#\/?/, ''));
-  const at = text.lastIndexOf('@');
-  return at < 0 ? { panelId: text, robot: null } : { panelId: text.slice(0, at), robot: text.slice(at + 1) || null };
-}
-
 function hashPanelId(): string {
   return parseHash(location.hash).panelId;
 }
@@ -110,7 +106,7 @@ function hashRobot(): string | null {
 }
 
 function showPanel(id: string, replace = false, robot: string | null = null): void {
-  const url = `#/${encodeURIComponent(id)}${robot ? `@${encodeURIComponent(robot)}` : ''}`;
+  const url = panelHash(id, robot);
   if (replace) {
     history.replaceState(null, '', url);
     window.dispatchEvent(new HashChangeEvent('hashchange'));
@@ -123,19 +119,6 @@ function showPanel(id: string, replace = false, robot: string | null = null): vo
 function newWidgetId(type: string): string {
   const base = type.replace(/[^A-Za-z0-9_-]+/g, '-').slice(-48);
   return `${base}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // Saves the panel shortly after the last change, one save at a time, in order
@@ -626,7 +609,7 @@ export function App() {
     setMenuOpen(false);
     const current = panelRef.current;
     if (current) {
-      download(panelFileName(current), panelFileText(current));
+      downloadText(panelFileName(current), panelFileText(current), 'application/json');
     }
   };
 
@@ -810,11 +793,7 @@ export function App() {
             {!pickerRobots.some((r) => r.id === pickerChoice) && (
               <option value={pickerChoice}>{pickerChoice ? robotName(pickerChoice, robotsState.robots) : 'Choose a robot…'}</option>
             )}
-            {pickerRobots.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
+            <RobotOptions robots={pickerRobots} />
           </select>
         )}
         {panel && <PanelReachBadge serverDomainId={connection.serverDomainId} picker={!!panel.robotPicker} />}

@@ -107,7 +107,8 @@ export function ViewerView({
     [],
   );
 
-  // Made again for another connection: what it was told, told again below
+  // The connection and the API are the same while it is mounted: another
+  // target mounts it anew (TargetProvider)
   useEffect(() => {
     const created = new Viewer(containerRef.current!, connection, api, setState);
     viewer.current = created;
@@ -117,18 +118,18 @@ export function ViewerView({
     };
   }, [connection, api]);
 
-  useEffect(() => viewer.current?.setView(view), [view, connection, api]);
-  useEffect(() => viewer.current?.setFixedFrame(fixedFrame), [fixedFrame, connection, api]);
+  useEffect(() => viewer.current?.setView(view), [view]);
+  useEffect(() => viewer.current?.setFixedFrame(fixedFrame), [fixedFrame]);
   useEffect(() => {
     zoomRef.current = clampZoom(zoom);
     setShownZoom(zoomRef.current);
     viewer.current?.setZoom(zoomRef.current);
-  }, [zoom, connection, api]);
+  }, [zoom]);
   useEffect(() => {
     panRef.current = { x: panX, y: panY };
     setShownPan(panRef.current);
     viewer.current?.setPan(panRef.current);
-  }, [panX, panY, connection, api]);
+  }, [panX, panY]);
   useEffect(() => {
     zoomChangeRef.current = onZoomChange;
     panChangeRef.current = onPanChange;
@@ -260,7 +261,7 @@ export function ViewerView({
     if (choosing) {
       viewer.current?.resetView();
     }
-  }, [choosing, connection, api]);
+  }, [choosing]);
 
   const resolved = useMemo<ViewerDisplay[]>(
     () =>
@@ -270,7 +271,7 @@ export function ViewerView({
       }),
     [displays],
   );
-  useEffect(() => viewer.current?.setDisplays(resolved), [resolved, connection, api]);
+  useEffect(() => viewer.current?.setDisplays(resolved), [resolved]);
 
   // What hides the view: nothing to show, and why
   const shown = state?.displays.some((d) => d.level === 'ok' || d.level === 'warn');

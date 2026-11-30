@@ -15,7 +15,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import type { DiagnosticChange, DiagnosticEntry, StreamStatus } from '../../../shared/protocol.ts';
-import type { Connection } from '../../connection.ts';
 import {
   CloseIcon,
   CopyIcon,
@@ -30,7 +29,9 @@ import {
   UnfoldIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
-import { useConnection } from '../../target.tsx';
+import { copyText } from '../../clipboard.ts';
+import { downloadText, exportFileName } from '../../download.ts';
+import { useConnection, useServerNow } from '../../target.tsx';
 import { shortCount, textMatch } from '../logs/model.ts';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import {
@@ -89,55 +90,6 @@ function statuses(count: number): string {
   return `${count.toLocaleString()} status${count === 1 ? '' : 'es'}`;
 }
 
-// navigator.clipboard is for secure pages only (https, localhost), and the
-// dashboard is mostly served over http
-async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard && window.isSecureContext) {
-    return navigator.clipboard.writeText(text);
-  }
-  const area = document.createElement('textarea');
-  area.value = text;
-  area.setAttribute('readonly', '');
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
-  document.body.append(area);
-  area.select();
-  const copied = document.execCommand('copy');
-  area.remove();
-  if (!copied) {
-    throw new Error('the browser does not allow it');
-  }
-}
-
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-// diagnostics_myrobot_20261020_140327.txt: of the robot the connection reaches
-function fileName(prefix: string, connection: Connection): string {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, '0');
-  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-  const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  return `${prefix}_${connection.hostname || 'robot'}_${date}_${time}.txt`;
-}
-
-// The time on the clock of the server the widget reaches
-function useNow(periodMs: number): number {
-  const connection = useConnection();
-  const [now, setNow] = useState(() => connection.serverNow());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(connection.serverNow()), periodMs);
-    return () => clearInterval(timer);
-  }, [connection, periodMs]);
-  return now;
-}
-
 function StatusDetails({
   entry,
   label,
@@ -150,7 +102,7 @@ function StatusDetails({
   changes: DiagnosticChange[];
   onClose: () => void;
 }) {
-  const now = useNow(1000);
+  const now = useServerNow(1000);
   const level = statusLevel(entry);
   const published = levelOf(entry.level);
   const recent = useMemo(
@@ -484,9 +436,9 @@ function DiagnosticsWidget({ config }: WidgetProps<DiagnosticsConfig>) {
   const downloadShown = () => {
     if (view === 'changes') {
       const lines = shownChanges.map((change) => changeLine(change, entries.get(change.status))).reverse();
-      download(fileName('diagnostics_changes', connection), lines.join('\n') + '\n');
+      downloadText(exportFileName('diagnostics_changes', connection.hostname, 'txt'), lines.join('\n') + '\n');
     } else {
-      download(fileName('diagnostics', connection), shown.list.map((n) => statusText(n.entry!)).join('\n\n') + '\n');
+      downloadText(exportFileName('diagnostics', connection.hostname, 'txt'), shown.list.map((n) => statusText(n.entry!)).join('\n\n') + '\n');
     }
   };
 
