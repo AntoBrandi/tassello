@@ -95,7 +95,13 @@ export function signInUrl(): string {
 export const auth = {
   login: (username: string, password: string, provider?: string) =>
     request<AuthStatus>('POST', '/api/auth/login', { username, password, provider }).then(restart),
-  logout: () => request<void>('POST', '/api/auth/logout').finally(restart),
+  // Signed in at an identity provider: signed out there too, which sends
+  // the browser back to the dashboard
+  logout: () =>
+    request<{ redirect?: string } | undefined>('POST', '/api/auth/logout').then(
+      (answer) => (answer?.redirect ? location.assign(answer.redirect) : restart()),
+      restart,
+    ),
   changePassword: (current: string, password: string) =>
     request<void>('POST', '/api/auth/password', { current, password }),
   listUsers: () => request<UserInfo[]>('GET', '/api/auth/users'),

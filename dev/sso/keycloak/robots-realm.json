@@ -16,7 +16,10 @@
       "directAccessGrantsEnabled": false,
       "redirectUris": ["http://localhost:8080/api/auth/oidc/keycloak/callback"],
       "webOrigins": ["http://localhost:8080"],
-      "attributes": { "pkce.code.challenge.method": "S256" },
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8080/"
+      },
       "protocolMappers": [
         {
           "name": "groups",
@@ -35,6 +38,7 @@
   ],
   "users": [
     {
+      "id": "1b0f5a2c-0000-4000-8000-000000000001",
       "username": "kate",
       "email": "kate@example.org",
       "emailVerified": true,
@@ -45,6 +49,7 @@
       "credentials": [{ "type": "password", "value": "kate-password-1", "temporary": false }]
     },
     {
+      "id": "1b0f5a2c-0000-4000-8000-000000000002",
       "username": "otto",
       "email": "otto@example.org",
       "emailVerified": true,
@@ -55,6 +60,7 @@
       "credentials": [{ "type": "password", "value": "otto-password-1", "temporary": false }]
     },
     {
+      "id": "1b0f5a2c-0000-4000-8000-000000000003",
       "username": "nora",
       "email": "nora@example.org",
       "emailVerified": true,
@@ -64,6 +70,7 @@
       "credentials": [{ "type": "password", "value": "nora-password-1", "temporary": false }]
     },
     {
+      "id": "1b0f5a2c-0000-4000-8000-000000000004",
       "username": "dina",
       "email": "dina@example.org",
       "emailVerified": true,

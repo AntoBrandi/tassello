@@ -35,6 +35,8 @@ const OIDC: OidcConfig = {
   usernameClaim: 'preferred_username',
   displayNameClaim: 'name',
   groupsClaim: 'groups',
+  signOutAtProvider: true,
+  postLogoutRedirectUri: 'https://robot.example/',
   timeoutMs: 1000,
   roles: { admin: ['robot-admins'], operator: ['robot-operators'] },
   defaultRole: null,
@@ -65,6 +67,10 @@ const LDAP: LdapConfig = {
   defaultRole: null,
   sessionHours: 12,
 };
+
+// A browser at the robot's own address, the one the provider sends it back to
+// (behind a proxy: X-Forwarded-Host)
+const AT_ROBOT: RequestInit = { redirect: 'manual', headers: { 'X-Forwarded-Host': 'robot.example' } };
 
 // What the fake provider puts in its next ID token, and how
 interface Issue {
@@ -264,7 +270,7 @@ function stateCookieOf(response: Response): { header: string; setCookie: string 
 
 // Through the provider's sign-in: the callback's response
 async function signIn(url: string, idp: FakeProvider, tamper?: { state?: string; cookie?: string | null }): Promise<Response> {
-  const start = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
+  const start = await fetch(`${url}/api/auth/oidc/idp/start`, AT_ROBOT);
   assert.equal(start.status, 302);
   const stateCookie = stateCookieOf(start);
   assert.match(stateCookie.setCookie, /HttpOnly; SameSite=Lax; Max-Age=600/);
@@ -374,7 +380,7 @@ test('OIDC: a state not started in this browser, or used twice, signs no one in'
     const otherState = await signIn(url, idp, { state: 'made-up' });
     assert.match(otherState.headers.get('location')!, /signin-error/);
 
-    const start = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
+    const start = await fetch(`${url}/api/auth/oidc/idp/start`, AT_ROBOT);
     const cookie = stateCookieOf(start).header;
     const { state, code } = idp.authorize(start.headers.get('location')!);
     const callback = `${url}/api/auth/oidc/idp/callback?code=${code}&state=${state}`;
@@ -386,7 +392,7 @@ test('OIDC: a state not started in this browser, or used twice, signs no one in'
 
 test('OIDC: the provider refusing, or an unknown provider', async () => {
   await withSso(async ({ url }) => {
-    const start = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
+    const start = await fetch(`${url}/api/auth/oidc/idp/start`, AT_ROBOT);
     const state = new URL(start.headers.get('location')!).searchParams.get('state');
     const cookie = stateCookieOf(start).header;
     const denied = await fetch(`${url}/api/auth/oidc/idp/callback?error=access_denied&error_description=Not+assigned&state=${state}`, {
@@ -502,8 +508,8 @@ test('OIDC: signing in by email needs an email the provider verified', async () 
 
 test('OIDC: two sign-ins under way, in two tabs, do not undo each other', async () => {
   await withSso(async ({ url, idp }) => {
-    const first = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
-    const second = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
+    const first = await fetch(`${url}/api/auth/oidc/idp/start`, AT_ROBOT);
+    const second = await fetch(`${url}/api/auth/oidc/idp/start`, AT_ROBOT);
     const cookies = `${stateCookieOf(first).header}; ${stateCookieOf(second).header}`;
     for (const start of [first, second]) {
       const { state, code } = idp.authorize(start.headers.get('location')!);
@@ -520,7 +526,7 @@ test('OIDC: sign-ins started too often from one address are refused', async () =
   await withSso(async ({ url, warnings }) => {
     const starts = [];
     for (let i = 0; i < 121; i++) {
-      starts.push((await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' })).headers.get('location')!);
+      starts.push((await fetch(`${url}/api/auth/oidc/idp/start`, AT_ROBOT)).headers.get('location')!);
     }
     assert.ok(starts.slice(0, 120).every((location) => location.startsWith(ISSUER)));
     assert.match(decodeURIComponent(starts[120]), /Too many sign-ins started/);
@@ -530,7 +536,7 @@ test('OIDC: sign-ins started too often from one address are refused', async () =
 
 test('OIDC: a provider that cannot be reached is said so, without its details', async () => {
   await withSso(async ({ url, idp }) => {
-    const start = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
+    const start = await fetch(`${url}/api/auth/oidc/idp/start`, AT_ROBOT);
     const { state, code } = idp.authorize(start.headers.get('location')!);
     idp.down = true;
     const back = await fetch(`${url}/api/auth/oidc/idp/callback?code=${code}&state=${state}`, {
@@ -617,5 +623,46 @@ test('a session of a provider removed from providers.json ends', async () => {
     } finally {
       await without.stop();
     }
+  });
+});
+
+test('OIDC: started at another address, the sign-in moves to the one the provider comes back to', async () => {
+  await withSso(async ({ url, idp }) => {
+    // Opened as 127.0.0.1: the state cookie would not reach robot.example
+    const elsewhere = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
+    assert.equal(elsewhere.status, 302);
+    assert.equal(elsewhere.headers.get('location'), 'https://robot.example/api/auth/oidc/idp/start?moved=1');
+    assert.equal(elsewhere.headers.getSetCookie().length, 0);
+    // Moved once already (a proxy hiding the host): not again
+    const moved = await fetch(`${url}/api/auth/oidc/idp/start?moved=1`, { redirect: 'manual' });
+    assert.ok(moved.headers.get('location')!.startsWith(`${ISSUER}/authorize`));
+    idp.authorize(moved.headers.get('location')!);
+  });
+});
+
+test('OIDC: signing out signs out at the provider too, when it can', async () => {
+  await withSso(async ({ url, idp }) => {
+    idp.metadata = { end_session_endpoint: `${ISSUER}/logout` };
+    const cookie = session(await signIn(url, idp));
+    const out = await fetch(`${url}/api/auth/logout`, { method: 'POST', headers: { [DASHBOARD_CLIENT_HEADER]: '', Cookie: cookie } });
+    assert.equal(out.status, 200);
+    const redirect = new URL(((await out.json()) as { redirect: string }).redirect);
+    assert.equal(redirect.origin + redirect.pathname, `${ISSUER}/logout`);
+    assert.equal(redirect.searchParams.get('client_id'), CLIENT);
+    assert.equal(redirect.searchParams.get('post_logout_redirect_uri'), 'https://robot.example/');
+    // The ID token of that sign-in, signed by the provider
+    assert.equal(redirect.searchParams.get('id_token_hint')!.split('.').length, 3);
+    assert.equal((await whoAmI(url, cookie)).user, null);
+    // A directory's user, or a provider without end_session_endpoint: only here
+    const ldap = await fetch(`${url}/api/auth/login`, {
+      method: 'POST',
+      headers: { [DASHBOARD_CLIENT_HEADER]: '', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'grace', password: 'her password', provider: 'corp' }),
+    });
+    const ldapOut = await fetch(`${url}/api/auth/logout`, {
+      method: 'POST',
+      headers: { [DASHBOARD_CLIENT_HEADER]: '', Cookie: session(ldap) },
+    });
+    assert.equal(ldapOut.status, 204);
   });
 });

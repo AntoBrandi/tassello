@@ -37,6 +37,8 @@ export interface ExternalProfile {
   // Who they are for good at the provider, whatever their username becomes:
   // OIDC's sub. None for a directory, whose usernames are unique and its own
   subject?: string;
+  // OIDC: the ID token, which tells the provider whom to sign out
+  idToken?: string;
 }
 
 interface CommonConfig {
@@ -94,6 +96,10 @@ export interface OidcConfig extends CommonConfig {
   usernameClaim: string;
   displayNameClaim: string;
   groupsClaim: string;
+  // Signing out of the robot signs out at the provider too, if it can
+  // (RP-initiated logout), then comes back here
+  signOutAtProvider: boolean;
+  postLogoutRedirectUri: string;
   timeoutMs: number;
 }
 
@@ -329,6 +335,11 @@ async function oidcConfig(raw: Raw, where: string, dir: string): Promise<OidcCon
     usernameClaim: text(raw, 'usernameClaim', where, true) ?? 'preferred_username',
     displayNameClaim: text(raw, 'displayNameClaim', where, true) ?? 'name',
     groupsClaim: text(raw, 'groupsClaim', where, true) ?? 'groups',
+    signOutAtProvider: flag(raw, 'signOutAtProvider', true, where),
+    // The dashboard: where the callback is, without /api/auth/oidc/<id>/callback
+    postLogoutRedirectUri:
+      text(raw, 'postLogoutRedirectUri', where, true) ??
+      redirectUri.slice(0, redirectUri.length - `api/auth/oidc/${id}/callback`.length),
     timeoutMs: positive(raw, 'timeoutSeconds', 10, where) * 1000,
   };
 }

@@ -103,6 +103,8 @@ interface StoredSession {
   agent: string;
   // A provider's: ends then (ms since the epoch), whatever the idle time
   expires?: number;
+  // An identity provider's: its ID token, to sign out there too
+  idToken?: string;
 }
 
 // Who a request comes from, and their session (null without sign-in)
@@ -695,6 +697,19 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     if (!provider) {
       return redirectHome(res, `No identity provider "${providerId.slice(0, 32)}"`);
     }
+    // Started at another address than the provider comes back to
+    // (127.0.0.1, the robot's name): the cookies of one are not the other's,
+    // so the sign-in starts again there. Once: a proxy that does not forward
+    // the host it was reached at would send it back here forever.
+    const callback = new URL(provider.config.redirectUri);
+    const reached = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0].trim();
+    const moved = new URL(req.url ?? '/', 'http://robot').searchParams.has('moved');
+    if (reached && reached.toLowerCase() !== callback.host.toLowerCase() && !moved) {
+      const start = new URL(callback.pathname.replace(/callback$/, 'start'), callback);
+      start.searchParams.set('moved', '1');
+      res.writeHead(302, { Location: start.toString(), 'Cache-Control': 'no-store' }).end();
+      return;
+    }
     const now = Date.now();
     const address = clientAddress(req);
     const started = this.starts.get(address);
@@ -804,7 +819,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       subject: profile.subject,
     });
     this.options.logger.info(`Signed in: ${user.username} (${user.role}) with ${config.id}, from ${address}`);
-    this.startSession(req, res, user, Date.now() + config.sessionHours * 3600_000);
+    this.startSession(req, res, user, Date.now() + config.sessionHours * 3600_000, profile.idToken);
     return user;
   }
 
@@ -829,13 +844,22 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
 
   private async logout(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const identity = await this.identify(req);
+    let redirect: string | null = null;
     if (identity?.session) {
+      const session = this.sessions.get(identity.session);
+      // Signed in at an identity provider: signed out there too, else its
+      // session signs them in again at once
+      redirect = (await this.oidc.get(identity.user.provider)?.logoutUrl(session?.idToken)) ?? null;
       this.end(identity.session);
-      this.options.logger.info(`Signed out: ${identity.user.username}`);
+      this.options.logger.info(`Signed out: ${identity.user.username}${redirect ? ` (and at ${identity.user.provider})` : ''}`);
       this.emit('changed', identity.user.username);
     }
     res.setHeader('Set-Cookie', this.cookie(req, '', 0));
-    res.writeHead(204).end();
+    if (redirect) {
+      sendJson(res, 200, { redirect });
+    } else {
+      res.writeHead(204).end();
+    }
   }
 
   private async changeOwnPassword(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -952,7 +976,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     };
   }
 
-  private startSession(req: IncomingMessage, res: ServerResponse, user: StoredUser, expires?: number): void {
+  private startSession(req: IncomingMessage, res: ServerResponse, user: StoredUser, expires?: number, idToken?: string): void {
     const token = randomBytes(32).toString('base64url');
     const now = Date.now();
     const lifetime = Math.min(SESSION_MS, (expires ?? Infinity) - now);
@@ -964,6 +988,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       address: clientAddress(req),
       agent: String(req.headers['user-agent'] ?? '').slice(0, 200),
       ...(expires === undefined ? {} : { expires }),
+      ...(idToken === undefined ? {} : { idToken }),
     });
     this.dirty = true;
     void this.save();

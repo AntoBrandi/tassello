@@ -75,10 +75,14 @@ async function directory(provider, username, password) {
   return { status: response.status, error: body.error ?? null, jar };
 }
 
-// Through Keycloak's login page: { error, jar }
-async function keycloak(username, password) {
-  const jar = new Jar();
-  const start = await jar.fetch(`${BASE}/api/auth/oidc/keycloak/start`);
+// Through Keycloak's login page: { error, jar }. from: the address the
+// dashboard was opened at; jar: a browser that may be signed in at Keycloak
+async function keycloak(username, password, { from = BASE, jar = new Jar() } = {}) {
+  let start = await jar.fetch(`${from}/api/auth/oidc/keycloak/start`);
+  // Opened at another address: moved to the one Keycloak comes back to
+  if (start.status === 302 && start.headers.get('location')?.startsWith(`${BASE}/api/auth/oidc/keycloak/start`)) {
+    start = await jar.fetch(start.headers.get('location'));
+  }
   const authorize = start.headers.get('location');
   if (start.status !== 302 || !authorize?.startsWith('http://localhost:8180/')) {
     return { error: `start: ${start.status} ${decodeURIComponent(authorize ?? '')}`, jar };
@@ -89,6 +93,12 @@ async function keycloak(username, password) {
   } catch {
     // What a browser shows itself: Tassello sent it on, Keycloak is not there
     return { error: 'the browser cannot reach Keycloak', jar };
+  }
+  // Still signed in at Keycloak: straight back, no password asked
+  if (page.status === 302 && page.headers.get('location')?.startsWith(`${BASE}/api/auth/oidc/keycloak/callback`)) {
+    const done = await jar.fetch(page.headers.get('location'));
+    const error = new URL(done.headers.get('location') ?? '', BASE).searchParams.get('signin-error');
+    return { error, jar, asked: false };
   }
   const html = await page.text();
   const action = html.match(/action="([^"]*login-actions\/authenticate[^"]*)"/)?.[1]?.replaceAll('&amp;', '&');
@@ -109,7 +119,7 @@ async function keycloak(username, password) {
   const done = await jar.fetch(back);
   const to = done.headers.get('location') ?? '';
   const error = new URL(to, BASE).searchParams.get('signin-error');
-  return { error, jar, to };
+  return { error, jar, to, asked: true };
 }
 
 // The dashboard's WebSocket, with the session: who the server says it is
@@ -215,6 +225,27 @@ if (scenario === 'all') {
   await expectRefused('keycloak', 'kate', 'kate-password-1', 'disabled on this robot');
   await admin.fetch(`${BASE}/api/auth/users/kate`, { method: 'PATCH', headers: HEADERS, body: JSON.stringify({ disabled: false }) });
   await expectSignedIn('keycloak', 'kate', 'kate-password-1', 'admin');
+
+  // The dashboard opened as 127.0.0.1: the sign-in still works, first time
+  const other = BASE.replace('localhost', '127.0.0.1');
+  const fromOther = await keycloak('otto', 'otto-password-1', { from: other });
+  const otto = await session(fromOther.jar);
+  check('keycloak: started at 127.0.0.1, otto signs in at the first try', !fromOther.error && otto.user?.role === 'operator', fromOther.error ?? otto.user?.username);
+
+  // Signing out signs out at Keycloak: the next sign-in asks the password
+  const browser = new Jar();
+  const first = await keycloak('kate', 'kate-password-1', { jar: browser });
+  const again = await keycloak('kate', 'kate-password-1', { jar: browser });
+  check('keycloak: still signed in there, kate is let in without a password', !again.error && again.asked === false, again.error);
+  const out = await browser.fetch(`${BASE}/api/auth/logout`, { method: 'POST', headers: HEADERS });
+  const redirect = out.status === 200 ? (await out.json()).redirect : null;
+  check('signing out sends the browser to Keycloak\'s logout', redirect?.startsWith('http://localhost:8180/realms/robots/protocol/openid-connect/logout'), `${out.status} ${redirect ?? ''}`);
+  if (redirect) {
+    const back = await browser.fetch(redirect);
+    check('Keycloak signs out and sends the browser back to the dashboard', back.status === 302 && back.headers.get('location') === `${BASE}/`, `${back.status} ${back.headers.get('location')}`);
+  }
+  const afterOut = await keycloak('kate', 'kate-password-1', { jar: browser });
+  check('signed out: Keycloak asks the password again', !afterOut.error && afterOut.asked === true && first.asked === true, afterOut.error ?? `asked: ${afterOut.asked}`);
 } else if (scenario === 'refused') {
   const [provider, username, password, pattern] = args;
   await expectRefused(provider, username, password, pattern);

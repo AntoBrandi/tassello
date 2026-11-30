@@ -248,7 +248,9 @@ down as the local ones.
 ```
 
 Register the robot at the provider as a web application, with `redirectUri` as its redirect (or
-reply) URI: the robot's address as people open it, then `/api/auth/oidc/<id>/callback`. The
+reply) URI: the robot's address as people open it, then `/api/auth/oidc/<id>/callback`. A sign-in
+started at another of the robot's addresses (its IP, another name) first moves to that one, as
+the browser keeps the sign-in's cookie by address. The
 browser goes to the provider and comes back; the robot itself must reach the provider's
 discovery, keys and token endpoint (for a private CA: `NODE_EXTRA_CA_CERTS`).
 
@@ -262,6 +264,8 @@ discovery, keys and token endpoint (for a private CA: `NODE_EXTRA_CA_CERTS`).
 | `usernameClaim` | `preferred_username` | `email`, `upn`… |
 | `displayNameClaim` | `name` | |
 | `groupsClaim` | `groups` | `roles` for Entra ID's app roles |
+| `signOutAtProvider` | `true` | Signing out of the robot signs out at the provider too (RP-initiated logout), if its discovery has an `end_session_endpoint`; else the provider's session signs them in again at once |
+| `postLogoutRedirectUri` | the dashboard: `redirectUri` without `api/auth/oidc/<id>/callback` | Where the provider sends the browser back after signing out: register it at the provider too (Keycloak: *Valid post logout redirect URIs*, Entra ID: the redirect URIs) |
 | `roles`, `defaultRole`, `sessionHours`, `timeoutSeconds` | | As above |
 
 | Provider | `issuer` | Groups |

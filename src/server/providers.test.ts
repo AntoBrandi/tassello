@@ -59,6 +59,9 @@ test('an Active Directory gets its defaults, an OIDC provider its own', async ()
     assert.deepEqual(oidc.scopes, ['openid', 'profile', 'email']);
     assert.equal(oidc.usernameClaim, 'preferred_username');
     assert.equal(oidc.groupsClaim, 'groups');
+    // Back to the dashboard after signing out there too
+    assert.equal(oidc.signOutAtProvider, true);
+    assert.equal(oidc.postLogoutRedirectUri, 'https://robot.example/');
     assert.equal(oidc.defaultRole, null);
   });
 });

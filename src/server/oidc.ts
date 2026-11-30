@@ -14,6 +14,7 @@ interface Metadata {
   token_endpoint: string;
   jwks_uri: string;
   userinfo_endpoint?: string;
+  end_session_endpoint?: string;
   token_endpoint_auth_methods_supported?: string[];
 }
 
@@ -164,7 +165,28 @@ export class OidcProvider {
       displayName: typeof displayName === 'string' && displayName ? displayName : username,
       groups: Array.isArray(groups) ? groups.filter((g): g is string => typeof g === 'string') : typeof groups === 'string' ? [groups] : [],
       subject: String(claims.sub),
+      idToken: tokens.id_token,
     };
+  }
+
+  // Where to send the browser to sign out at the provider too (OIDC
+  // RP-Initiated Logout 1.0), coming back to postLogoutRedirectUri; null if
+  // it cannot, or is not to
+  async logoutUrl(idToken: string | undefined): Promise<string | null> {
+    if (!this.config.signOutAtProvider) {
+      return null;
+    }
+    const endpoint = (await this.discover().catch(() => null))?.end_session_endpoint;
+    if (!endpoint) {
+      return null;
+    }
+    const url = new URL(endpoint);
+    if (idToken) {
+      url.searchParams.set('id_token_hint', idToken);
+    }
+    url.searchParams.set('client_id', this.config.clientId);
+    url.searchParams.set('post_logout_redirect_uri', this.config.postLogoutRedirectUri);
+    return url.toString();
   }
 
   private async getJson(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
@@ -226,6 +248,9 @@ export class OidcProvider {
     // The access token goes there: https only, else not asked
     if (value.userinfo_endpoint !== undefined && !secureUrl(value.userinfo_endpoint)) {
       delete value.userinfo_endpoint;
+    }
+    if (value.end_session_endpoint !== undefined && !secureUrl(value.end_session_endpoint)) {
+      delete value.end_session_endpoint;
     }
     if (!Array.isArray(value.token_endpoint_auth_methods_supported)) {
       delete value.token_endpoint_auth_methods_supported;
