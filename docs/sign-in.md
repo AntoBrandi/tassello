@@ -164,7 +164,8 @@ sent to the directory as typed (`DOMAIN\ada`, `o'brien`, escaped); the one kept 
 `usernameAttribute` or `usernameClaim`, must be letters, digits and `. _ @ -`, else the sign-in is
 refused, saying so.
 
-**Limits.** An address starts at most 20 identity provider sign-ins a minute, and 1,000 can be
+**Limits.** An address starts at most 120 identity provider sign-ins a minute (behind a reverse
+proxy, everyone's address is the proxy's), and 1,000 can be
 under way (10 minutes each), each with its own cookie, so that two tabs do not undo each other's.
 A directory checks at most 8 sign-ins at once, each within three times its `timeoutSeconds`; it
 answers 503 when busy or unreachable, which does not count as a failed sign-in. The provider's
@@ -172,6 +173,10 @@ keys are fetched again every hour, and when a token names a new one; a provider 
 reached is not asked again for 30 seconds. Errors that are not the provider's or Tassello's
 answer (a network error) are logged, and the sign-in page only says the provider cannot be
 reached.
+
+**Trying it** against real ones on your machine: [dev/sso](../dev/sso/README.md) starts Keycloak,
+OpenLDAP and a Samba Active Directory in Docker, and Tassello on ROS 2 Humble against them, with
+test accounts and a script that signs in as each.
 
 **Keep a local administrator.** The robot refuses to disable or remove the last local one: when
 the directory cannot be reached, someone can still sign in.

@@ -519,11 +519,11 @@ test('OIDC: two sign-ins under way, in two tabs, do not undo each other', async 
 test('OIDC: sign-ins started too often from one address are refused', async () => {
   await withSso(async ({ url, warnings }) => {
     const starts = [];
-    for (let i = 0; i < 21; i++) {
+    for (let i = 0; i < 121; i++) {
       starts.push((await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' })).headers.get('location')!);
     }
-    assert.ok(starts.slice(0, 20).every((location) => location.startsWith(ISSUER)));
-    assert.match(decodeURIComponent(starts[20]), /Too many sign-ins started/);
+    assert.ok(starts.slice(0, 120).every((location) => location.startsWith(ISSUER)));
+    assert.match(decodeURIComponent(starts[120]), /Too many sign-ins started/);
     assert.ok(warnings.some((w) => w.includes('too many started')));
   });
 });

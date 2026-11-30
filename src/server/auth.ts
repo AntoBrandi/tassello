@@ -73,7 +73,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 const PENDING_MS = 10 * 60_000;
 const MAX_PENDING = 1000;
 // Identity provider sign-ins started from one address in a minute
-const MAX_STARTS_PER_MINUTE = 20;
+const MAX_STARTS_PER_MINUTE = 120;
 const MAX_ENTRIES_STARTS = 10_000;
 // Directory sign-ins at once, by directory: more wait for a free one
 const MAX_DIRECTORY_LOGINS = 8;

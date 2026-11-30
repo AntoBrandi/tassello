@@ -1,0 +1,60 @@
+{
+  "providers": [
+    {
+      "id": "ldap",
+      "type": "ldap",
+      "flavor": "ldap",
+      "label": "OpenLDAP (dev)",
+      "url": "ldaps://ldap:1636",
+      "caFile": "../certs/openldap-ca.pem",
+      "userDn": "uid={username},ou=people,dc=example,dc=org",
+      "baseDn": "dc=example,dc=org",
+      "roles": {
+        "admin": ["cn=robot-admins,ou=groups,dc=example,dc=org"],
+        "operator": ["cn=robot-operators,ou=groups,dc=example,dc=org"]
+      }
+    },
+    {
+      "id": "corp",
+      "type": "ldap",
+      "flavor": "ad",
+      "label": "Active Directory (dev)",
+      "url": "ldaps://dc1.corp.example:2636",
+      "caFile": "../certs/samba-ca.pem",
+      "bindDn": "CN=Service Tassello,CN=Users,DC=corp,DC=example",
+      "bindPassword": "Svc-password-1",
+      "baseDn": "DC=corp,DC=example",
+      "roles": {
+        "admin": ["CN=Robot Admins,CN=Users,DC=corp,DC=example"],
+        "operator": ["CN=Robot Operators,CN=Users,DC=corp,DC=example"]
+      }
+    },
+    {
+      "id": "corp-direct",
+      "type": "ldap",
+      "flavor": "ad",
+      "label": "Active Directory, no service account (dev)",
+      "url": "ldaps://dc1.corp.example:2636",
+      "caFile": "../certs/samba-ca.pem",
+      "userDn": "{username}@corp.example",
+      "baseDn": "DC=corp,DC=example",
+      "roles": {
+        "admin": ["CN=Robot Admins,CN=Users,DC=corp,DC=example"],
+        "operator": ["CN=Robot Operators,CN=Users,DC=corp,DC=example"]
+      }
+    },
+    {
+      "id": "keycloak",
+      "type": "oidc",
+      "label": "Keycloak (dev)",
+      "issuer": "http://localhost:8180/realms/robots",
+      "clientId": "tassello",
+      "clientSecret": "tassello-dev-secret",
+      "redirectUri": "http://localhost:8080/api/auth/oidc/keycloak/callback",
+      "roles": {
+        "admin": ["robot-admins"],
+        "operator": ["robot-operators"]
+      }
+    }
+  ]
+}

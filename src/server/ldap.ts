@@ -4,8 +4,9 @@
 //
 // With a service account (bindDn): bind as it, search the user by
 // userFilter, bind as the user's DN with their password, then read their
-// groups as the service account. Without: bind as userDn ("{username}@corp"
-// in AD), find their entry by userFilter, and bind as that entry too, so that
+// groups as the service account. Without: bind as userDn, and read the entry
+// it names if it is a DN (uid={username},ou=people,...), else ("{username}@corp"
+// in AD) find their entry by userFilter and bind as that entry too, so that
 // the entry is theirs.
 
 import { Client, type Entry } from 'ldapts';
@@ -111,11 +112,18 @@ export class LdapProvider {
         // Their groups, as the service account reads them
         await client.bind(config.bindDn, config.bindPassword);
       } else {
-        await bindAs(client, fill(config.userDn!, { username }, escapeDnValue), password);
-        entry = await this.findUser(client, filter, attributes);
-        // The filter may find another than who signed in (one's UPN another's
-        // sAMAccountName): the password must be that entry's too
-        await bindAs(client, entry.dn, password);
+        const boundDn = fill(config.userDn!, { username }, escapeDnValue);
+        await bindAs(client, boundDn, password);
+        if (isDn(boundDn)) {
+          // Their own entry, which they may read where the rest of the tree
+          // is closed to them (OpenLDAP's default access)
+          entry = await this.readEntry(client, boundDn, attributes);
+        } else {
+          entry = await this.findUser(client, filter, attributes);
+          // The filter may find another than who signed in (one's UPN
+          // another's sAMAccountName): the password must be that entry's too
+          await bindAs(client, entry.dn, password);
+        }
       }
       const groups = new Set(attributeValues(entry, config.groupAttribute));
       for (const group of await this.moreGroups(client, entry.dn, username)) {
@@ -136,6 +144,14 @@ export class LdapProvider {
     if (searchEntries.length !== 1) {
       // None, or the filter is ambiguous: never pick one
       throw new LdapRefused(searchEntries.length ? 'More than one entry for the username' : 'No such user');
+    }
+    return searchEntries[0];
+  }
+
+  private async readEntry(client: LdapClient, dn: string, attributes: string[]): Promise<Entry> {
+    const { searchEntries } = await client.search(dn, { scope: 'base', filter: '(objectClass=*)', attributes });
+    if (searchEntries.length !== 1) {
+      throw new LdapRefused('Their entry cannot be read');
     }
     return searchEntries[0];
   }
@@ -161,6 +177,12 @@ export class LdapProvider {
     }
     return groups;
   }
+}
+
+// A DN (uid=ada,ou=people,...), not a name the directory maps to one
+// (ada@corp.example, CORP\\ada)
+function isDn(name: string): boolean {
+  return /^[A-Za-z][\w-]*=/.test(name);
 }
 
 async function bindAs(client: LdapClient, dn: string, password: string): Promise<void> {

@@ -1,0 +1,41 @@
+# Test people and groups of dc=example,dc=org (development only). The image's
+# memberOf overlay fills memberOf from groupOfUniqueNames' uniqueMember.
+
+dn: ou=people,dc=example,dc=org
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: groups
+
+dn: uid=lea,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: lea
+cn: Lea Admin
+sn: Admin
+userPassword: lea-password-1
+
+dn: uid=olaf,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: olaf
+cn: Olaf Operator
+sn: Operator
+userPassword: olaf-password-1
+
+dn: uid=nils,ou=people,dc=example,dc=org
+objectClass: inetOrgPerson
+uid: nils
+cn: Nils Nogroup
+sn: Nogroup
+userPassword: nils-password-1
+
+dn: cn=robot-admins,ou=groups,dc=example,dc=org
+objectClass: groupOfUniqueNames
+cn: robot-admins
+uniqueMember: uid=lea,ou=people,dc=example,dc=org
+
+dn: cn=robot-operators,ou=groups,dc=example,dc=org
+objectClass: groupOfUniqueNames
+cn: robot-operators
+uniqueMember: uid=olaf,ou=people,dc=example,dc=org

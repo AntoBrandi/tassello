@@ -135,6 +135,23 @@ test('without a service account, the entry found must be who signed in', async (
   assert.ok(directory.calls.includes('bind CN=Other,OU=People,DC=corp,DC=example'));
 });
 
+test('without a service account, a userDn that is a DN: that entry is read, not the tree searched', async () => {
+  const { directory, ldap } = provider({
+    bindDn: undefined,
+    bindPassword: undefined,
+    userDn: 'CN=Ada Lovelace,OU=People,DC=corp,DC=example',
+    nestedGroups: false,
+  });
+  // Only their own entry is readable to them
+  directory.search = async (base: string, options: { filter: string; scope: string }) => {
+    directory.calls.push(`search ${options.scope} ${base} ${options.filter}`);
+    return { searchEntries: base === ADA_DN && options.scope === 'base' ? directory.entries : [] };
+  };
+  const profile = await ldap.authenticate('ada', 'right one');
+  assert.deepEqual(profile.groups, [ADMINS]);
+  assert.deepEqual(directory.calls.slice(0, 2), [`bind ${ADA_DN}`, `search base ${ADA_DN} (objectClass=*)`]);
+});
+
 test('StartTLS before anything, and groups found by groupFilter', async () => {
   const { directory, ldap } = provider({
     url: 'ldap://ldap.example',

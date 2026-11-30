@@ -1,0 +1,54 @@
+# Identity providers to try Tassello's company sign-in against, on this
+# machine (see README.md): Keycloak (OpenID Connect), OpenLDAP, and a Samba
+# Active Directory domain controller. For development only: fixed passwords.
+
+name: tassello-sso
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ['start-dev', '--import-realm', '--http-port=8180']
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    ports:
+      - '127.0.0.1:8180:8180'
+
+  openldap:
+    image: osixia/openldap:1.5.0
+    hostname: ldap
+    domainname: example.org
+    command: ['--copy-service']
+    environment:
+      LDAP_ORGANISATION: Example
+      LDAP_DOMAIN: example.org
+      LDAP_ADMIN_PASSWORD: ldap-admin-password
+      LDAP_TLS: 'true'
+      LDAP_TLS_VERIFY_CLIENT: never
+      # The image's own certificate expired: setup.sh makes these (CN ldap)
+      LDAP_TLS_CRT_FILENAME: ldap.crt
+      LDAP_TLS_KEY_FILENAME: ldap.key
+      LDAP_TLS_CA_CRT_FILENAME: ca.crt
+    volumes:
+      - ./openldap/seed.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-seed.ldif:ro
+      - ./run/certs/openldap:/container/service/slapd/assets/certs
+    ports:
+      - '127.0.0.1:1389:389'
+      - '127.0.0.1:1636:636'
+
+  samba:
+    image: diegogslomp/samba-ad-dc:latest
+    hostname: dc1
+    domainname: corp.example
+    privileged: true
+    environment:
+      REALM: CORP.EXAMPLE
+      DOMAIN: CORP
+      ADMIN_PASS: Samba-Admin-Pass1
+      DNS_FORWARDER: 1.1.1.1
+      BIND_NETWORK_INTERFACES: 'false'
+    ports:
+      - '127.0.0.1:2389:389'
+      - '127.0.0.1:2636:636'
