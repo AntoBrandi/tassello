@@ -51,6 +51,25 @@ const SKEW_S = 120;
 const METADATA_MS = 24 * 3600_000;
 // The keys fetched again for an unknown key id at most this often
 const KEYS_RETRY_MS = 60_000;
+// The keys fetched again this often anyway: a key the provider dropped is
+// trusted no longer than this
+const KEYS_MS = 3600_000;
+// A discovery that failed is not asked again for this long
+const DISCOVERY_RETRY_MS = 30_000;
+// What a provider may answer
+const MAX_RESPONSE_BYTES = 1024 * 1024;
+// The curve of each EC and EdDSA algorithm (RFC 7518 3.4, RFC 8037)
+const CURVES: Record<string, string[]> = {
+  ES256: ['P-256'],
+  ES384: ['P-384'],
+  ES512: ['P-521'],
+  EdDSA: ['Ed25519', 'Ed448'],
+};
+
+// https, or http on the machine itself
+function secureUrl(value: unknown): value is string {
+  return typeof value === 'string' && /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(value);
+}
 
 function base64url(bytes: Buffer): string {
   return bytes.toString('base64url');
@@ -73,6 +92,7 @@ export class OidcProvider {
   private readonly fetch: Fetch;
   private metadata: { value: Metadata; at: number } | null = null;
   private keys: { value: JsonWebKey[]; at: number } | null = null;
+  private discoveryFailed: { error: unknown; at: number } | null = null;
 
   constructor(config: OidcConfig, fetchImpl: Fetch = fetch) {
     this.config = config;
@@ -133,12 +153,17 @@ export class OidcProvider {
     if (typeof username !== 'string' || !username) {
       throw new OidcError(`The provider gave no "${usernameClaim}" claim (usernameClaim)`);
     }
+    // An address anyone could have typed in at the provider is not who they are
+    if (usernameClaim === 'email' && all.email_verified !== true && all.email_verified !== 'true') {
+      throw new OidcError(`${this.config.label} has not verified this email address`);
+    }
     const displayName = all[displayNameClaim];
     const groups = all[groupsClaim];
     return {
       username,
       displayName: typeof displayName === 'string' && displayName ? displayName : username,
       groups: Array.isArray(groups) ? groups.filter((g): g is string => typeof g === 'string') : typeof groups === 'string' ? [groups] : [],
+      subject: String(claims.sub),
     };
   }
 
@@ -149,7 +174,7 @@ export class OidcProvider {
       signal: AbortSignal.timeout(this.config.timeoutMs),
       headers: { Accept: 'application/json', ...init?.headers },
     });
-    const text = await response.text();
+    const text = await readLimited(response, url);
     let body: unknown;
     try {
       body = JSON.parse(text);
@@ -172,17 +197,39 @@ export class OidcProvider {
     if (this.metadata && Date.now() - this.metadata.at < METADATA_MS) {
       return this.metadata.value;
     }
+    // Down a moment ago: not asked again for every sign-in started
+    if (this.discoveryFailed && Date.now() - this.discoveryFailed.at < DISCOVERY_RETRY_MS) {
+      throw this.discoveryFailed.error;
+    }
+    try {
+      const value = await this.fetchMetadata();
+      this.discoveryFailed = null;
+      this.metadata = { value, at: Date.now() };
+      return value;
+    } catch (e) {
+      this.discoveryFailed = { error: e, at: Date.now() };
+      throw e;
+    }
+  }
+
+  private async fetchMetadata(): Promise<Metadata> {
     const value = (await this.getJson(`${this.config.issuer}/.well-known/openid-configuration`)) as unknown as Metadata;
     // OIDC Discovery 4.3: the same issuer, exactly
     if (value.issuer?.replace(/\/+$/, '') !== this.config.issuer) {
       throw new OidcError(`The discovery document is of the issuer ${JSON.stringify(value.issuer)}, not ${this.config.issuer}`);
     }
     for (const key of ['authorization_endpoint', 'token_endpoint', 'jwks_uri'] as const) {
-      if (typeof value[key] !== 'string' || !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(value[key])) {
+      if (!secureUrl(value[key])) {
         throw new OidcError(`The discovery document has no https ${key}`);
       }
     }
-    this.metadata = { value, at: Date.now() };
+    // The access token goes there: https only, else not asked
+    if (value.userinfo_endpoint !== undefined && !secureUrl(value.userinfo_endpoint)) {
+      delete value.userinfo_endpoint;
+    }
+    if (!Array.isArray(value.token_endpoint_auth_methods_supported)) {
+      delete value.token_endpoint_auth_methods_supported;
+    }
     return value;
   }
 
@@ -289,7 +336,8 @@ export class OidcProvider {
   private async key(kid: string | undefined, alg: string): Promise<KeyObject> {
     const metadata = await this.discover();
     for (let attempt = 0; attempt < 2; attempt++) {
-      const stale = !this.keys || (attempt === 1 && Date.now() - this.keys.at > KEYS_RETRY_MS);
+      const age = this.keys ? Date.now() - this.keys.at : Infinity;
+      const stale = age > KEYS_MS || (attempt === 1 && age > KEYS_RETRY_MS);
       if (stale) {
         const set = await this.getJson(metadata.jwks_uri);
         this.keys = { value: Array.isArray(set.keys) ? (set.keys as JsonWebKey[]) : [], at: Date.now() };
@@ -301,7 +349,8 @@ export class OidcProvider {
           (kid === undefined || jwk.kid === kid) &&
           (jwk.use === undefined || jwk.use === 'sig') &&
           (jwk.alg === undefined || jwk.alg === alg) &&
-          jwk.kty === (alg.startsWith('ES') ? 'EC' : alg === 'EdDSA' ? 'OKP' : 'RSA'),
+          jwk.kty === (alg.startsWith('ES') ? 'EC' : alg === 'EdDSA' ? 'OKP' : 'RSA') &&
+          (!Object.hasOwn(CURVES, alg) || CURVES[alg].includes(String(jwk.crv))),
       );
       if (candidates.length === 1 || (kid !== undefined && candidates.length > 0)) {
         return createPublicKey({ key: candidates[0], format: 'jwk' });
@@ -312,4 +361,25 @@ export class OidcProvider {
     }
     throw new OidcError('The ID token is signed with a key the provider does not publish');
   }
+}
+
+// The body, refused past MAX_RESPONSE_BYTES
+async function readLimited(response: Response, url: string): Promise<string> {
+  const declared = Number(response.headers.get('content-length'));
+  if (declared > MAX_RESPONSE_BYTES) {
+    throw new OidcError(`${new URL(url).host} answered too much`);
+  }
+  if (!response.body) {
+    return '';
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    if (size > MAX_RESPONSE_BYTES) {
+      throw new OidcError(`${new URL(url).host} answered too much`);
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }

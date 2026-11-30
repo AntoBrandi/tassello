@@ -127,6 +127,14 @@ test('without a service account: bind as userDn, then read their own entry', asy
   assert.deepEqual(directory.calls.slice(0, 2), ['bind ada@corp.example', 'search DC=corp,DC=example (&(objectClass=user)(sAMAccountName=ada))']);
 });
 
+test('without a service account, the entry found must be who signed in', async () => {
+  // ada's UPN is another's sAMAccountName: the filter finds the other
+  const { directory, ldap } = provider({ bindDn: undefined, bindPassword: undefined, userDn: '{username}@corp.example', nestedGroups: false });
+  directory.entries = [{ dn: 'CN=Other,OU=People,DC=corp,DC=example', sAMAccountName: 'ada', displayName: 'Other', memberOf: [ADMINS] }];
+  await assert.rejects(ldap.authenticate('ada', 'right one'), LdapRefused);
+  assert.ok(directory.calls.includes('bind CN=Other,OU=People,DC=corp,DC=example'));
+});
+
 test('StartTLS before anything, and groups found by groupFilter', async () => {
   const { directory, ldap } = provider({
     url: 'ldap://ldap.example',

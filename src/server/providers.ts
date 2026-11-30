@@ -34,6 +34,9 @@ export interface ExternalProfile {
   displayName: string;
   // Group DNs (LDAP), or a claim's values (OIDC)
   groups: string[];
+  // Who they are for good at the provider, whatever their username becomes:
+  // OIDC's sub. None for a directory, whose usernames are unique and its own
+  subject?: string;
 }
 
 interface CommonConfig {

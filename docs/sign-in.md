@@ -155,6 +155,24 @@ sessions end `sessionHours` after the sign-in (12), so that someone disabled in 
 out within it. A provider's username that is already a local user's, or another provider's, is
 refused: nobody named `admin` in the directory becomes the robot's `admin`.
 
+**A user is who the provider says, for good.** An identity provider's user is kept with its
+`sub`, the provider's own id for them: a later sign-in under the same username but another `sub`
+(the name renamed or given to someone else) is refused until an administrator removes the old
+user. With `"usernameClaim": "email"`, the provider must have verified the address
+(`email_verified`). A directory checks the password of the very entry it reads. Usernames are
+sent to the directory as typed (`DOMAIN\ada`, `o'brien`, escaped); the one kept on the robot,
+`usernameAttribute` or `usernameClaim`, must be letters, digits and `. _ @ -`, else the sign-in is
+refused, saying so.
+
+**Limits.** An address starts at most 20 identity provider sign-ins a minute, and 1,000 can be
+under way (10 minutes each), each with its own cookie, so that two tabs do not undo each other's.
+A directory checks at most 8 sign-ins at once, each within three times its `timeoutSeconds`; it
+answers 503 when busy or unreachable, which does not count as a failed sign-in. The provider's
+keys are fetched again every hour, and when a token names a new one; a provider that cannot be
+reached is not asked again for 30 seconds. Errors that are not the provider's or Tassello's
+answer (a network error) are logged, and the sign-in page only says the provider cannot be
+reached.
+
 **Keep a local administrator.** The robot refuses to disable or remove the last local one: when
 the directory cannot be reached, someone can still sign in.
 

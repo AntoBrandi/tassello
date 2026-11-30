@@ -30,6 +30,9 @@ import { hashPassword } from './passwords.ts';
 export interface StoredUser extends UserInfo {
   // Its scrypt hash (passwords.ts); '' for a provider's users
   password: string;
+  // An identity provider's user: its sub, which a later sign-in under the
+  // same username must have (usernames and emails get reassigned)
+  subject?: string;
 }
 
 // A provider's user, as it signed in
@@ -38,6 +41,7 @@ export interface ExternalUser {
   displayName: string;
   role: Role;
   provider: string;
+  subject?: string;
 }
 
 export interface NewUser {
@@ -109,10 +113,11 @@ function readUser(value: unknown): StoredUser | null {
     lastLogin: typeof user.lastLogin === 'string' ? user.lastLogin : null,
     mustChangePassword: user.mustChangePassword === true,
     provider,
+    ...(typeof user.subject === 'string' && user.subject ? { subject: user.subject } : {}),
   };
 }
 
-export function publicUser({ password: _, ...info }: StoredUser): UserInfo {
+export function publicUser({ password: _, subject: __, ...info }: StoredUser): UserInfo {
   return info;
 }
 
@@ -199,8 +204,15 @@ export class UserStore extends EventEmitter<{ changed: [username: string] }> {
       if (existing?.disabled) {
         throw new HttpError(403, `${username} is disabled on this robot`);
       }
+      // The username was someone else's at the provider: renamed, reassigned
+      if (existing?.subject && input.subject && existing.subject !== input.subject) {
+        throw new HttpError(
+          409,
+          `${username} belonged to another ${input.provider} account: an administrator removes the old user first`,
+        );
+      }
       const next: StoredUser = existing
-        ? { ...existing, displayName, role: input.role, lastLogin: now }
+        ? { ...existing, displayName, role: input.role, lastLogin: now, ...(input.subject ? { subject: input.subject } : {}) }
         : {
             username,
             displayName,
@@ -212,6 +224,7 @@ export class UserStore extends EventEmitter<{ changed: [username: string] }> {
             lastLogin: now,
             mustChangePassword: false,
             provider: input.provider,
+            ...(input.subject ? { subject: input.subject } : {}),
           };
       changed = !existing || existing.role !== next.role || existing.displayName !== next.displayName;
       users.set(username, next);

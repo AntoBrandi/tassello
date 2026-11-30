@@ -14,7 +14,8 @@ function errorText(e: unknown): string {
   return e instanceof TypeError ? 'The robot cannot be reached' : e instanceof Error ? e.message : String(e);
 }
 
-export function LoginPage({ status }: { status: AuthStatus }) {
+// error: why the identity provider's sign-in failed (takeSignInError)
+export function LoginPage({ status, error = null }: { status: AuthStatus; error?: string | null }) {
   return (
     <div className="login-page">
       <div className="login-card">
@@ -28,7 +29,7 @@ export function LoginPage({ status }: { status: AuthStatus }) {
         {status.user && status.mustChangePassword ? (
           <NewPasswordForm user={status.user} minLength={status.minPasswordLength} />
         ) : (
-          <SignInForm providers={status.providers} />
+          <SignInForm providers={status.providers} initialError={error} />
         )}
         {status.anonymous && (
           <a className="login-hint login-back" href={location.pathname}>
@@ -42,17 +43,6 @@ export function LoginPage({ status }: { status: AuthStatus }) {
 
 const PROVIDER_KEY = 'tassello.signInWith';
 
-// Why the identity provider's sign-in failed: the server sends the page back
-// with ?signin-error=, taken off the address at once
-function takeSignInError(): string | null {
-  const url = new URL(location.href);
-  const error = url.searchParams.get('signin-error');
-  if (error !== null) {
-    url.searchParams.delete('signin-error');
-    history.replaceState(null, '', url);
-  }
-  return error;
-}
 
 function remembered(providers: ProviderInfo[]): string {
   let last: string | null = null;
@@ -68,10 +58,10 @@ function remembered(providers: ProviderInfo[]): string {
   );
 }
 
-function SignInForm({ providers }: { providers: ProviderInfo[] }) {
+function SignInForm({ providers, initialError }: { providers: ProviderInfo[]; initialError: string | null }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(takeSignInError);
+  const [error, setError] = useState<string | null>(initialError);
   const [busy, setBusy] = useState(false);
   const [provider, setProvider] = useState(() => remembered(providers));
   const directories = providers.filter((p) => p.kind === 'password');

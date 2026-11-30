@@ -140,3 +140,15 @@ export function makePassword(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return [...bytes].map((b) => alphabet[b % alphabet.length]).join('');
 }
+
+// Why the identity provider's sign-in failed: the server sends the page back
+// with ?signin-error=, taken off the address at once
+export function takeSignInError(): string | null {
+  const url = new URL(location.href);
+  const error = url.searchParams.get('signin-error');
+  if (error !== null) {
+    url.searchParams.delete('signin-error');
+    history.replaceState(null, '', url);
+  }
+  return error;
+}

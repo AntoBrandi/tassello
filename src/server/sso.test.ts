@@ -12,7 +12,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
-import { Auth, parseCookies } from './auth.ts';
+import { Auth } from './auth.ts';
 import type { LdapClient } from './ldap.ts';
 import { OidcProvider } from './oidc.ts';
 import { HttpError } from './panels.ts';
@@ -117,8 +117,19 @@ class FakeProvider {
     return { state: url.searchParams.get('state')!, code };
   }
 
+  // More of the discovery document, more published keys
+  metadata: Record<string, unknown> = {};
+  extraKeys: JsonWebKey[] = [];
+  // Every URL fetched
+  readonly fetched: string[] = [];
+  down = false;
+
   readonly fetch: typeof fetch = async (input, init) => {
     const url = String(input);
+    this.fetched.push(url);
+    if (this.down) {
+      throw new TypeError('fetch failed');
+    }
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (url === `${ISSUER}/.well-known/openid-configuration`) {
       return json({
@@ -127,11 +138,12 @@ class FakeProvider {
         token_endpoint: `${ISSUER}/token`,
         jwks_uri: `${ISSUER}/keys`,
         token_endpoint_auth_methods_supported: ['client_secret_basic'],
+        ...this.metadata,
       });
     }
     if (url === `${ISSUER}/keys`) {
       const jwk = this.keys.publicKey.export({ format: 'jwk' }) as JsonWebKey;
-      return json({ keys: [{ ...jwk, kid: this.kid, use: 'sig', alg: 'RS256' }] });
+      return json({ keys: [{ ...jwk, kid: this.kid, use: 'sig', alg: 'RS256' }, ...this.extraKeys] });
     }
     if (url === `${ISSUER}/token`) {
       const body = new URLSearchParams(String(init?.body));
@@ -148,11 +160,20 @@ class FakeProvider {
   };
 }
 
-// A directory where grace's password is "her password", in cn=operators
+// What the directory was asked to bind as
+const binds: string[] = [];
+
+// A directory where grace's password is "her password", in cn=operators;
+// "down" cannot be reached
 const directory = (): LdapClient => ({
   async startTLS() {},
   async bind(dn, password) {
-    if (dn !== 'uid=grace,ou=people,dc=example' || password !== 'her password') {
+    binds.push(dn);
+    if (dn.startsWith('uid=down,')) {
+      throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:636'), { code: 'ECONNREFUSED' });
+    }
+    // DNs compare without case, as directories compare them
+    if (dn.toLowerCase() !== 'uid=grace,ou=people,dc=example' || password !== 'her password') {
       throw Object.assign(new Error('Invalid credentials'), { code: 49 });
     }
   },
@@ -170,9 +191,10 @@ interface Setup {
   users: UserStore;
   auth: Auth;
   warnings: string[];
+  dir: string;
 }
 
-async function withSso(run: (setup: Setup) => Promise<void>): Promise<void> {
+async function withSso(run: (setup: Setup) => Promise<void>, oidc: Partial<OidcConfig> = {}): Promise<void> {
   const dir = await mkdtemp(path.join(tmpdir(), 'tassello-sso-'));
   const idp = new FakeProvider();
   const warnings: string[] = [];
@@ -189,7 +211,7 @@ async function withSso(run: (setup: Setup) => Promise<void>): Promise<void> {
     hostname: 'robot',
     logger,
     tokens: new TokenStore(path.join(dir, 'tokens.json')),
-    providers: [LDAP, OIDC],
+    providers: [LDAP, { ...OIDC, ...oidc }],
     ldapConnect: directory,
     fetch: idp.fetch,
   });
@@ -210,7 +232,7 @@ async function withSso(run: (setup: Setup) => Promise<void>): Promise<void> {
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
-    await run({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, idp, users, auth, warnings });
+    await run({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, idp, users, auth, warnings, dir });
   } finally {
     server.close();
     await auth.stop();
@@ -233,15 +255,22 @@ function cookieValue(cookie: string | undefined): string {
   return cookie ? cookie.split(';')[0].split('=').slice(1).join('=') : '';
 }
 
+// The state cookie of a sign-in (one per sign-in under way), as a Cookie header
+function stateCookieOf(response: Response): { header: string; setCookie: string } {
+  const entry = [...setCookies(response)].find(([name]) => name.startsWith('tassello_oidc_8080_'));
+  assert.ok(entry, 'a state cookie');
+  return { header: `${entry[0]}=${cookieValue(entry[1])}`, setCookie: entry[1] };
+}
+
 // Through the provider's sign-in: the callback's response
 async function signIn(url: string, idp: FakeProvider, tamper?: { state?: string; cookie?: string | null }): Promise<Response> {
   const start = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
   assert.equal(start.status, 302);
-  const stateCookie = setCookies(start).get('tassello_oidc_8080');
-  assert.match(stateCookie ?? '', /HttpOnly; SameSite=Lax; Max-Age=600/);
-  assert.match(stateCookie ?? '', /Path=\/api\/auth\/oidc/);
+  const stateCookie = stateCookieOf(start);
+  assert.match(stateCookie.setCookie, /HttpOnly; SameSite=Lax; Max-Age=600/);
+  assert.match(stateCookie.setCookie, /Path=\/api\/auth\/oidc/);
   const { state, code } = idp.authorize(start.headers.get('location')!);
-  const cookie = tamper?.cookie === undefined ? `tassello_oidc_8080=${cookieValue(stateCookie)}` : tamper.cookie;
+  const cookie = tamper?.cookie === undefined ? stateCookie.header : tamper.cookie;
   return fetch(`${url}/api/auth/oidc/idp/callback?code=${code}&state=${tamper?.state ?? state}`, {
     redirect: 'manual',
     headers: cookie ? { Cookie: cookie } : {},
@@ -280,7 +309,7 @@ test('OIDC: signed in with the provider, the role from the groups, kept with the
     assert.equal(back.headers.get('location'), '/');
     // The state cookie is cleared, the session's is set: Strict, 8 hours
     const cookies = setCookies(back);
-    assert.match(cookies.get('tassello_oidc_8080')!, /Max-Age=0/);
+    assert.match(stateCookieOf(back).setCookie, /Max-Age=0/);
     assert.match(cookies.get('tassello_session_8080')!, /HttpOnly; SameSite=Strict; Max-Age=28800/);
     const me = await whoAmI(url, session(back));
     assert.deepEqual(me.user, { username: 'grace@example.com', displayName: 'Grace Hopper', role: 'operator', provider: 'idp' });
@@ -321,7 +350,7 @@ test('OIDC: refused, and back at the sign-in saying why', async () => {
       ],
       ['an unknown key id', (nonce) => ({ claims: idp.claims(nonce), kid: 'key-2' }), /does not publish/],
       ['no username', (nonce) => ({ claims: idp.claims(nonce, { preferred_username: undefined }) }), /no "preferred_username"/],
-      ['a username not allowed', (nonce) => ({ claims: idp.claims(nonce, { preferred_username: 'Grace Hopper' }) }), /A username is/],
+      ['a username not allowed', (nonce) => ({ claims: idp.claims(nonce, { preferred_username: 'Grace Hopper' }) }), /cannot be used on this robot/],
     ];
     for (const [what, issue, message] of refusals) {
       idp.next = issue;
@@ -346,7 +375,7 @@ test('OIDC: a state not started in this browser, or used twice, signs no one in'
     assert.match(otherState.headers.get('location')!, /signin-error/);
 
     const start = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
-    const cookie = `tassello_oidc_8080=${cookieValue(setCookies(start).get('tassello_oidc_8080'))}`;
+    const cookie = stateCookieOf(start).header;
     const { state, code } = idp.authorize(start.headers.get('location')!);
     const callback = `${url}/api/auth/oidc/idp/callback?code=${code}&state=${state}`;
     assert.equal((await fetch(callback, { redirect: 'manual', headers: { Cookie: cookie } })).headers.get('location'), '/');
@@ -359,7 +388,7 @@ test('OIDC: the provider refusing, or an unknown provider', async () => {
   await withSso(async ({ url }) => {
     const start = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
     const state = new URL(start.headers.get('location')!).searchParams.get('state');
-    const cookie = `tassello_oidc_8080=${cookieValue(setCookies(start).get('tassello_oidc_8080'))}`;
+    const cookie = stateCookieOf(start).header;
     const denied = await fetch(`${url}/api/auth/oidc/idp/callback?error=access_denied&error_description=Not+assigned&state=${state}`, {
       redirect: 'manual',
       headers: { Cookie: cookie },
@@ -441,4 +470,152 @@ test('the ID token check, alone', async () => {
   assert.equal((await provider.verifyIdToken(token, 'n')).sub, 'user-1');
   await assert.rejects(provider.verifyIdToken(token.slice(0, -4) + 'AAAA', 'n'), /signature is wrong/);
   await assert.rejects(provider.verifyIdToken('a.b', 'n'), /not a signed JWT/);
+});
+
+test('OIDC: a username taken over by another account at the provider is refused', async () => {
+  await withSso(async ({ url, idp, users }) => {
+    await signIn(url, idp);
+    assert.equal(users.get('grace@example.com')?.subject, 'user-1');
+    // Renamed or reassigned at the provider: another sub, the same username
+    idp.next = (nonce) => ({ claims: idp.claims(nonce, { sub: 'user-2' }) });
+    const back = await signIn(url, idp);
+    assert.match(decodeURIComponent(back.headers.get('location')!), /belonged to another idp account/);
+    assert.ok(!setCookies(back).has('tassello_session_8080'));
+    // Removed by an administrator: theirs from now on
+    await users.remove('grace@example.com');
+    assert.equal((await whoAmI(url, session(await signIn(url, idp)))).user?.username, 'grace@example.com');
+    assert.equal(users.get('grace@example.com')?.subject, 'user-2');
+  });
+});
+
+test('OIDC: signing in by email needs an email the provider verified', async () => {
+  await withSso(
+    async ({ url, idp }) => {
+      idp.next = (nonce) => ({ claims: idp.claims(nonce, { email: 'grace@example.com' }) });
+      assert.match(decodeURIComponent((await signIn(url, idp)).headers.get('location')!), /has not verified this email/);
+      idp.next = (nonce) => ({ claims: idp.claims(nonce, { email: 'grace@example.com', email_verified: true }) });
+      assert.equal((await signIn(url, idp)).headers.get('location'), '/');
+    },
+    { usernameClaim: 'email' },
+  );
+});
+
+test('OIDC: two sign-ins under way, in two tabs, do not undo each other', async () => {
+  await withSso(async ({ url, idp }) => {
+    const first = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
+    const second = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
+    const cookies = `${stateCookieOf(first).header}; ${stateCookieOf(second).header}`;
+    for (const start of [first, second]) {
+      const { state, code } = idp.authorize(start.headers.get('location')!);
+      const back = await fetch(`${url}/api/auth/oidc/idp/callback?code=${code}&state=${state}`, {
+        redirect: 'manual',
+        headers: { Cookie: cookies },
+      });
+      assert.equal(back.headers.get('location'), '/');
+    }
+  });
+});
+
+test('OIDC: sign-ins started too often from one address are refused', async () => {
+  await withSso(async ({ url, warnings }) => {
+    const starts = [];
+    for (let i = 0; i < 21; i++) {
+      starts.push((await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' })).headers.get('location')!);
+    }
+    assert.ok(starts.slice(0, 20).every((location) => location.startsWith(ISSUER)));
+    assert.match(decodeURIComponent(starts[20]), /Too many sign-ins started/);
+    assert.ok(warnings.some((w) => w.includes('too many started')));
+  });
+});
+
+test('OIDC: a provider that cannot be reached is said so, without its details', async () => {
+  await withSso(async ({ url, idp }) => {
+    const start = await fetch(`${url}/api/auth/oidc/idp/start`, { redirect: 'manual' });
+    const { state, code } = idp.authorize(start.headers.get('location')!);
+    idp.down = true;
+    const back = await fetch(`${url}/api/auth/oidc/idp/callback?code=${code}&state=${state}`, {
+      redirect: 'manual',
+      headers: { Cookie: stateCookieOf(start).header },
+    });
+    const message = decodeURIComponent(back.headers.get('location')!);
+    assert.match(message, /Company SSO cannot be reached/);
+    assert.doesNotMatch(message, /fetch failed/);
+  });
+});
+
+test('OIDC: userinfo only over https, and keys only of their algorithm\'s curve', async () => {
+  const idp = new FakeProvider();
+  idp.metadata = { userinfo_endpoint: 'http://internal.example/userinfo' };
+  const provider = new OidcProvider(OIDC, idp.fetch);
+  const { pending, url } = await provider.start();
+  const { code } = idp.authorize(url);
+  // No groups in the ID token: userinfo would be asked, but not over http
+  idp.next = (nonce) => ({ claims: idp.claims(nonce, { groups: undefined }) });
+  const profile = await provider.finish(new URLSearchParams({ code, state: pending.state }), pending);
+  assert.deepEqual(profile.groups, []);
+  assert.equal(profile.subject, 'user-1');
+  assert.ok(!idp.fetched.some((fetched) => fetched.startsWith('http://internal')));
+
+  // An ES256 token, verified with a P-384 key: refused
+  const p384 = generateKeyPairSync('ec', { namedCurve: 'P-384' });
+  idp.extraKeys = [{ ...(p384.publicKey.export({ format: 'jwk' }) as JsonWebKey), kid: 'ec', use: 'sig' }];
+  const fresh = new OidcProvider(OIDC, idp.fetch);
+  const header = Buffer.from(JSON.stringify({ alg: 'ES256', kid: 'ec' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify(idp.claims('n'))).toString('base64url');
+  const signature = sign('sha384', Buffer.from(`${header}.${payload}`), { key: p384.privateKey, dsaEncoding: 'ieee-p1363' });
+  await assert.rejects(fresh.verifyIdToken(`${header}.${payload}.${signature.toString('base64url')}`, 'n'), /does not publish/);
+});
+
+test('LDAP: usernames as the directory has them, its answers told apart', async () => {
+  await withSso(async ({ url }) => {
+    const login = (username: string, password: string) =>
+      fetch(`${url}/api/auth/login`, {
+        method: 'POST',
+        headers: { [DASHBOARD_CLIENT_HEADER]: '', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password, provider: 'corp' }),
+      });
+    // Not one of Tassello's usernames, but the directory's to check
+    binds.length = 0;
+    assert.equal((await login("o'brien", 'whatever')).status, 401);
+    assert.deepEqual(binds, ["uid=o'brien,ou=people,dc=example"]);
+    // Cannot be reached: 503, and not counted as a wrong password
+    for (let i = 0; i < 8; i++) {
+      assert.equal((await login('down', 'whatever')).status, 503);
+    }
+    // Wrong passwords: 401, then slowed down
+    const statuses = [];
+    for (let i = 0; i < 7; i++) {
+      statuses.push((await login('grace', 'wrong')).status);
+    }
+    assert.deepEqual(statuses.slice(0, 5), [401, 401, 401, 401, 401]);
+    assert.equal(statuses.at(-1), 429);
+  });
+});
+
+test('a session of a provider removed from providers.json ends', async () => {
+  await withSso(async ({ url, idp, dir, users, auth }) => {
+    const cookie = session(await signIn(url, idp));
+    // Its sessions saved, as at a restart
+    await auth.stop();
+    const key = createHash('sha256').update(cookie.split('=')[1]).digest('hex');
+    const logger = { debug() {}, info() {}, warn() {}, error() {} };
+    const without = new Auth({
+      enabled: true,
+      users,
+      dir,
+      port: 8080,
+      tls: false,
+      idleHours: 12,
+      hostname: 'robot',
+      logger,
+      tokens: new TokenStore(path.join(dir, 'tokens.json')),
+      providers: [LDAP],
+    });
+    await without.init();
+    try {
+      assert.equal(await without.lookup(key), null);
+    } finally {
+      await without.stop();
+    }
+  });
 });

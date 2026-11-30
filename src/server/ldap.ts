@@ -5,7 +5,8 @@
 // With a service account (bindDn): bind as it, search the user by
 // userFilter, bind as the user's DN with their password, then read their
 // groups as the service account. Without: bind as userDn ("{username}@corp"
-// in AD), then read their own entry.
+// in AD), find their entry by userFilter, and bind as that entry too, so that
+// the entry is theirs.
 
 import { Client, type Entry } from 'ldapts';
 import type { ConnectionOptions } from 'node:tls';
@@ -112,6 +113,9 @@ export class LdapProvider {
       } else {
         await bindAs(client, fill(config.userDn!, { username }, escapeDnValue), password);
         entry = await this.findUser(client, filter, attributes);
+        // The filter may find another than who signed in (one's UPN another's
+        // sAMAccountName): the password must be that entry's too
+        await bindAs(client, entry.dn, password);
       }
       const groups = new Set(attributeValues(entry, config.groupAttribute));
       for (const group of await this.moreGroups(client, entry.dn, username)) {
