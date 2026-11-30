@@ -4,8 +4,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { ImageTransport } from '../../shared/protocol.ts';
-import { connection } from '../connection.ts';
 import { CameraIcon } from '../icons.tsx';
+import { useConnection } from '../target.tsx';
 import { defineWidget, type WidgetProps } from './types.ts';
 
 type Fit = 'contain' | 'cover' | 'fill';
@@ -58,6 +58,7 @@ interface Info {
 }
 
 function CameraWidget({ config }: WidgetProps<CameraConfig>) {
+  const connection = useConnection();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const latest = useRef<ImageBitmap | null>(null);
   const fitRef = useRef(config.fit);
@@ -118,7 +119,7 @@ function CameraWidget({ config }: WidgetProps<CameraConfig>) {
       const canvas = canvasRef.current;
       canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [topic, transport, maxFps, quality, maxWidth]);
+  }, [connection, topic, transport, maxFps, quality, maxWidth]);
 
   // Redraws the last image when the widget is resized or its fit changes
   useEffect(() => {

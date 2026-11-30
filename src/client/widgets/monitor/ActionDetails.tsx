@@ -6,14 +6,15 @@
 import { useEffect, useState } from 'react';
 
 import type { ActionGoal, GraphSnapshot } from '../../../shared/monitor.ts';
-import { connection } from '../../connection.ts';
+import { targetKey } from '../../../shared/robots.ts';
 import { useDialogs } from '../../dialogs.tsx';
 import { ActionIcon, BanIcon, CodeIcon, CopyIcon, FlagIcon, InfoIcon, SendIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection, useServerNow, useTarget } from '../../target.tsx';
 import { MessageForm } from './MessageForm.tsx';
 import { MessageView } from './MessageView.tsx';
 import { cancelCodeText, formatSeconds, GOAL_DONE, goalTone, yamlText, type Entry } from './model.ts';
-import { copy, Definition, DetailsHeader, Dot, NodeList, Section, useInterface, useNow, type Tab } from './parts.tsx';
+import { copy, Definition, DetailsHeader, Dot, NodeList, Section, useInterface, type Tab } from './parts.tsx';
 
 export type ActionTab = 'goals' | 'send' | 'info' | 'type';
 
@@ -24,7 +25,7 @@ const TABS: Tab<ActionTab>[] = [
   { id: 'type', label: 'Type', title: 'Its type’s definition (ros2 interface show)', Icon: CodeIcon },
 ];
 
-// Of the page's actions, kept while it lives
+// Of the page's actions, kept while it lives: by target, action and type
 const drafts = new Map<string, unknown>();
 
 function clock(ms: number): string {
@@ -120,6 +121,7 @@ function GoalCard({
 }
 
 function useCancel(action: string, type: string): (goal: string | null) => void {
+  const connection = useConnection();
   const dialogs = useDialogs();
   return (goal) => {
     void (async () => {
@@ -160,7 +162,7 @@ function GoalsView({
   status: { state: string; message: string };
 }) {
   const [opened, setOpened] = useState<string | null>(null);
-  const now = useNow(1000);
+  const now = useServerNow(1000);
   const cancel = useCancel(action, type);
   if (status.state === 'error') {
     return <p className="mon-error">{status.message}</p>;
@@ -202,14 +204,16 @@ function GoalsView({
 }
 
 function SendView({ action, type, goals }: { action: string; type: string; goals: ActionGoal[] | null }) {
+  const connection = useConnection();
+  const target = useTarget();
   const { info, error } = useInterface(type || null);
-  const key = `${action} ${type}`;
+  const key = `${targetKey(target)} ${action} ${type}`;
   const [value, setValue] = useState<unknown>(() => drafts.get(key));
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const cancel = useCancel(action, type);
-  const now = useNow(1000);
+  const now = useServerNow(1000);
   const part = info?.parts.find((p) => p.name === 'goal');
   if (!type) {
     return <p className="mon-muted">Its type is not known</p>;
@@ -278,6 +282,7 @@ export function ActionDetails({
   initialTab: ActionTab;
   onClose: () => void;
 }) {
+  const connection = useConnection();
   const [tab, setTab] = useState<ActionTab>(initialTab);
   const type = action.types[0] ?? '';
   const [goals, setGoals] = useState<ActionGoal[] | null>(null);
@@ -295,7 +300,7 @@ export function ActionDetails({
         goals: setGoals,
       },
     );
-  }, [action.name, type, following]);
+  }, [connection, action.name, type, following]);
 
   const endpoints = graph.actions.find((a) => a.name === action.name);
   let content;

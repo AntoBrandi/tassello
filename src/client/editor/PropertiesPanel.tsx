@@ -1,15 +1,20 @@
 // Edits the selected widget, of the board or of the status bar: its title
-// (the board's only) and the properties its definition declares. Text and
+// (the board's only), what it reaches (a robot of a hub's, a ROS domain) and
+// the properties its definition declares. Text and
 // numbers are applied when the field is left (or on Enter), not on every
 // keystroke: a camera would resubscribe for every letter typed.
 
 import { useEffect, useId, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
 
-import type { DisplayInstance, TopicInfo } from '../../shared/panel.ts';
-import { api } from '../api.ts';
+import { isDomainId, MAX_DOMAIN_ID, type DisplayInstance, type TopicInfo } from '../../shared/panel.ts';
+import { LOCAL_ROBOT, type TargetFields } from '../../shared/robots.ts';
+import { useRobotList } from '../robots.ts';
+import { RobotOptions } from '../RobotOptions.tsx';
+import { reachMessage, TargetProvider, useApi, useReach } from '../target.tsx';
 import { CloseIcon, CopyIcon, QuestionIcon, TrashIcon } from '../icons.tsx';
 import { DisplaysEditor } from './DisplaysEditor.tsx';
 import { FileInput } from './FileInput.tsx';
+import { RobotsInput } from './RobotsInput.tsx';
 import { resolveConfig } from '../widgets/registry.ts';
 import type { Property } from '../widgets/types.ts';
 
@@ -36,8 +41,15 @@ export interface PropertiesPanelProps {
   // Where it is
   meta: string;
   label: string;
+  // The widget's or status widget's own robot and domain: its properties
+  // reach what it reaches (topics, files), or say why they cannot
+  instance: TargetFields;
   onConfig: (config: Record<string, unknown>) => void;
   onTitle?: (title: string) => void;
+  // What it reaches, if it may reach its own (robotAware): the robot (a
+  // hub's) and the ROS domain it names, the panel's if missing
+  reach?: TargetFields & { hub: boolean; panelLabel: string };
+  onReach?: (fields: TargetFields) => void;
   onDuplicate: () => void;
   onRemove: () => void;
   onClose: () => void;
@@ -50,13 +62,19 @@ export function PropertiesPanel({
   title,
   meta,
   label,
+  instance,
   onConfig,
   onTitle,
+  reach,
+  onReach,
   onDuplicate,
   onRemove,
   onClose,
 }: PropertiesPanelProps) {
   const config = definition ? resolveConfig(definition, stored) : stored;
+  // Never the hub's in place of a robot not reached: a topic would be the
+  // hub's, an upload would land on the hub
+  const instanceReach = useReach(instance);
   const Icon = definition?.icon ?? QuestionIcon;
   // Onto the config as upgraded, if saved by an earlier version
   const setProperty = (key: string, value: unknown) =>
@@ -77,16 +95,25 @@ export function PropertiesPanel({
             {(id) => <CommittedInput id={id} value={title} onCommit={onTitle} />}
           </Field>
         )}
-        {definition?.properties
-          .filter((property) => !property.visible || property.visible(config))
-          .map((property) => (
-            <PropertyField
-              key={property.key}
-              property={property}
-              value={config[property.key]}
-              onChange={(value) => setProperty(property.key, value)}
-            />
-          ))}
+        {reach && onReach && <ReachFields reach={reach} onReach={onReach} />}
+        {instanceReach.kind === 'target' ? (
+          <TargetProvider target={instanceReach.target}>
+            {definition?.properties
+              .filter((property) => !property.visible || property.visible(config))
+              .map((property) => (
+                <PropertyField
+                  key={property.key}
+                  property={property}
+                  value={config[property.key]}
+                  onChange={(value) => setProperty(property.key, value)}
+                />
+              ))}
+          </TargetProvider>
+        ) : (
+          <p className={`widget-message${instanceReach.kind === 'unknown' ? ' error' : ''}`} role="status">
+            {reachMessage(instanceReach)}
+          </p>
+        )}
         <p className="properties-meta">{meta}</p>
       </div>
       <footer className="properties-footer">
@@ -133,6 +160,15 @@ function PropertyField({
           onChange={onChange}
           renderProperty={(p, v, change) => <PropertyField property={p} value={v} onChange={change} />}
         />
+      </div>
+    );
+  }
+  if (property.kind === 'robots') {
+    return (
+      <div className="field">
+        <span className="field-label">{property.label}</span>
+        <RobotsInput value={value as string[]} onChange={onChange} />
+        {property.help && <p className="field-help">{property.help}</p>}
       </div>
     );
   }
@@ -345,6 +381,7 @@ function TopicInput({
   placeholder?: string;
   onCommit: (value: string) => void;
 }) {
+  const api = useApi();
   const [topics, setTopics] = useState<TopicInfo[]>([]);
   const listId = `${id}-topics`;
   const refresh = () =>
@@ -370,6 +407,70 @@ function TopicInput({
           </option>
         ))}
       </datalist>
+    </>
+  );
+}
+
+// The robot (a hub's) and the ROS domain a widget reaches, if not its panel's
+function ReachFields({
+  reach,
+  onReach,
+}: {
+  reach: TargetFields & { hub: boolean; panelLabel: string };
+  onReach: (fields: TargetFields) => void;
+}) {
+  const { robots } = useRobotList();
+  const robot = reach.robot ?? '';
+  const change = (fields: TargetFields) => {
+    const next: TargetFields = { robot: reach.robot, domainId: reach.domainId, ...fields };
+    onReach(
+      Object.fromEntries(Object.entries(next).filter(([, value]) => value !== undefined)) as TargetFields,
+    );
+  };
+  return (
+    <>
+      {reach.hub && (
+        <Field label="Robot" help="What it reaches: its panel’s robot, this server, or another robot of the hub">
+          {(id) => (
+            <select id={id} value={robot} onChange={(e) => change({ robot: e.target.value || undefined })}>
+              <option value="">The panel’s ({reach.panelLabel})</option>
+              <option value={LOCAL_ROBOT}>This server</option>
+              <RobotOptions robots={robots} />
+              {robot && robot !== LOCAL_ROBOT && !robots.some((r) => r.id === robot) && (
+                <option value={robot}>{robot} (unknown)</option>
+              )}
+            </select>
+          )}
+        </Field>
+      )}
+      <Field
+        label="ROS domain"
+        help={
+          reach.robot === undefined
+            ? 'Its own ROS_DOMAIN_ID, e.g. a bag played apart from the robot’s topics; empty: the panel’s'
+            : 'Its own ROS_DOMAIN_ID on that robot; empty: the robot’s'
+        }
+      >
+        {(id) => (
+          <CommittedInput
+            id={id}
+            type="number"
+            min={0}
+            max={MAX_DOMAIN_ID}
+            step={1}
+            placeholder={reach.robot === undefined ? 'The panel’s' : 'The robot’s own'}
+            value={reach.domainId === undefined ? '' : String(reach.domainId)}
+            onCommit={(text) => {
+              const number = Number(text);
+              if (!text.trim()) {
+                change({ domainId: undefined });
+              } else if (isDomainId(number)) {
+                change({ domainId: number });
+              }
+            }}
+          />
+        )}
+      </Field>
     </>
   );
 }

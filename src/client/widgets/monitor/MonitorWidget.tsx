@@ -12,9 +12,8 @@
 
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 
-import type { GraphSnapshot } from '../../../shared/monitor.ts';
-import { connection } from '../../connection.ts';
 import { ActionIcon, EyeIcon, EyeOffIcon, MonitorIcon, SearchIcon, ServiceIcon, StopIcon, TopicIcon } from '../../icons.tsx';
+import { useConnection, useGraph } from '../../target.tsx';
 import { shortCount, textMatch } from '../logs/model.ts';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { ActionDetails } from './ActionDetails.tsx';
@@ -84,7 +83,8 @@ function Row({
 }
 
 function MonitorWidget({ config }: WidgetProps<MonitorConfig>) {
-  const [graph, setGraph] = useState<GraphSnapshot | null>(null);
+  const connection = useConnection();
+  const graph = useGraph();
   const [sheet, setSheet] = useState<Sheet>(config.sheet);
   const [filterText, setFilterText] = useState(config.filter);
   const [regex, setRegex] = useState(config.regex);
@@ -94,7 +94,9 @@ function MonitorWidget({ config }: WidgetProps<MonitorConfig>) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
-  const [publishings] = useState(() => new Publishings());
+  // What it publishes, live: state, not a cache (useMemo's may be dropped).
+  // The connection is the same while it is mounted (TargetProvider).
+  const [publishings] = useState(() => new Publishings(connection));
   const publishing = useSyncExternalStore(publishings.subscribe, publishings.list);
 
   useEffect(() => setSheet(config.sheet), [config.sheet]);
@@ -103,7 +105,6 @@ function MonitorWidget({ config }: WidgetProps<MonitorConfig>) {
   useEffect(() => setHidden(config.hidden), [config.hidden]);
   useEffect(() => () => publishings.stopAll(), [publishings]);
 
-  useEffect(() => connection.subscribeGraph(setGraph), []);
 
   useEffect(() => {
     const root = rootRef.current;

@@ -17,6 +17,8 @@ and plugins add more.
   downloaded and played back), a file manager, a terminal, its networks (Wi-Fi
   joined, connections switched, the robot as an access point), and its computer: CPU, memory,
   temperatures, a Raspberry Pi's throttling, a Jetson's GPU and power, disks and networks.
+- **Fleets**: one Tassello started with `--hub` shows every robot's: a panel reaches a robot (or
+  one chosen in the top bar), a widget its own, and the Fleet widget lists them side by side.
 - **Plugins**: widgets of your own, with server-side code if they need it, as npm or ROS packages.
 - **One process**: a ROS 2 node in Node.js. Nothing to install on the robot but Node.js.
 
@@ -81,12 +83,15 @@ tassello [options] [--ros-args ...]
       --anonymous-role <r>  viewer: anyone not signed in watches, as a viewer
                             (kiosks); signing in operates. none: everyone signs in
       --frame-ancestors <l> sites that may frame the page, e.g. "'self' https://ops.example.com" ('none')
+      --hub                 a hub: its panels and widgets also reach other robots' Tassellos, see Fleets
 
 tassello users <list|add|passwd|role|disable|enable|remove> ...   the users, see Security
+tassello tokens <list|add|role|remove> ...                        the hubs reaching this robot
+tassello robots <list|add|remove> ...                             a hub's robots, see Fleets
 ```
 
-ROS arguments go after `--ros-args`, e.g. `tassello --ros-args -p use_sim_time:=true`. The port
-and the panels directory are also the node's parameters `port` and `panels_dir`.
+ROS arguments go after `--ros-args`, e.g. `tassello --ros-args -p use_sim_time:=true`. The port,
+the panels directory and `--hub` are also the node's parameters `port`, `panels_dir` and `hub`.
 
 ### As a service
 
@@ -159,11 +164,16 @@ simulation, or two robots each on its own domain, then each have their panels, o
 The page connects to the server on the domain of the panel it shows, and moves to another's when
 another panel is shown; the top bar shows the domain of a panel that is not on the server's.
 
+A widget or a status widget (Tassello's, and plugins' that say so) may reach a domain of its own
+(its **ROS domain** property, in edit mode), shown in its corner: a bag replayed on another domain,
+apart from the robot's topics, next to the robot live on one panel. One that names none reaches its
+panel's; one that names the server's own shares the server's connection.
+
 The server joins a domain with a node of its own (of the same name) the first time a page asks
-for it, and keeps it until it stops. A panel's terminals, button commands and rosbags run with
-its `ROS_DOMAIN_ID` too. Administrators may open any domain, 0 to 232; the others only the
-server's and those of the panels they see. The domain is saved in the panel's file (`domainId`),
-exported, imported and duplicated with it.
+for it, and keeps it until it stops. A widget's terminal, button command and rosbags run with its
+`ROS_DOMAIN_ID` too. Administrators may open any domain, 0 to 232; the others only the
+server's and those of the panels (and widgets) they see. The domain is saved in the panel's file
+(`domainId`, the panel's and its widgets'), exported, imported and duplicated with it.
 
 ### Phones and tablets
 
@@ -209,6 +219,7 @@ after the others on the devices already arranged.
 | **Terminal** | A shell on the robot, or a command (`htop`, `tmux attach`), in a full terminal: colours, full screen programs, the mouse. It outlives the page: reloaded, reconnected or shown again, it is as it was. On touch screens, the keys phones lack, as Termux has them: Esc, Tab, Ctrl, Alt, Home, End, the arrows, Page Up and Down, and while typing the terminal fills the screen above the on-screen keyboard |
 | **System Monitor** | The robot's computer, as top, sensors and a Jetson's jtop show it: the CPU's load, of each core, and their frequencies; the memory and swap; the temperatures by chip, and the fans; a Raspberry Pi's throttling (under-voltage, capped frequency, now and since boot); the GPUs (a Jetson's, NVIDIA's, AMD's) and the power rails (a Jetson's); the disks' traffic and space; the networks' traffic. With charts of the last 5 minutes |
 | **Networking** | The robot's networks, through NetworkManager, as a phone's settings show them: the Wi-Fi networks in range, joined with their password; the connections saved, switched between, edited (their addresses by DHCP or static), forgotten; the robot as an access point, its network shared by a QR code; the interfaces, their state and addresses. Asks before a change that would cut the page off from the robot |
+| **Fleet** | A hub's robots side by side (see [Fleets](#fleets)): all of them, those of a tag, or some, each reached or not, with its computer, its ROS domain and fields of its topics' latest messages as columns (a battery's charge, the speed). A row opens a panel for that robot |
 
 Their properties (topics, frames, speeds, colours, ...) are edited in the side panel of edit mode.
 
@@ -645,6 +656,38 @@ Notes on some of them:
   loop devices, device mapper or RAID), their space the File Manager's; the networks are the
   device's own interfaces (not docker's bridges, VPN clients' tunnels: their traffic is the
   devices' too), or those of its *interfaces* (`wlan0, tun*`). Each section can be hidden.
+- **Fleet** lists the robots of its *Robots*: *All robots*, a `#tag`, some, or *This server*;
+  robots added to the hub later appear in *All robots* and in their tags'. On a server that is not
+  a hub, only *This server*. Its *Columns* are, one a line, a topic, a dot and a field of its
+  messages, then a label, as the Plot's series (`/battery_state.percentage Battery`), each the
+  latest message's, at most twice a second. *A row opens* a panel whose robot is chosen when
+  viewing, shown for the robot of the row. At most 50 robots: each is a WebSocket of the page's to
+  the hub, and of the hub's to the robot.
+
+## Fleets
+
+Each robot runs its Tassello. One more, started with `--hub` (on a PC, or a robot), shows them
+all, signed in once, its panels and widgets reaching the robots through it:
+
+```bash
+tassello --hub
+```
+
+- an administrator adds the robots (account menu, **Robots…**): each by signing in on it once as
+  one of its administrators, or with a token it gave (`tassello tokens add hub-ops` on the robot,
+  the same for a whole fleet);
+- a panel reaches a robot, or one **chosen when viewing** from the top bar (`#/navigation@tb1`):
+  one panel for the fleet, a widget added once (**⋯ → Robot…**), on a ROS domain of it (a bag
+  replayed apart from its topics);
+- a widget may reach its own robot and domain (its **Robot** and **ROS domain** properties): robot
+  A's camera next to robot B's;
+- the **Fleet** widget lists the robots side by side, with fields of their topics.
+
+The hub relays each widget's connection to its robot as it is: the robot compresses its images,
+thins its points and stops its teleop as it does for its own pages, and checks every message for
+the hub's user, whose role there is never above the token's. A hub's buttons run their commands
+on the robot, as saved in the hub's panel. Without `--hub`, Tassello is as before.
+See **[docs/fleet.md](docs/fleet.md)**.
 
 ## Plugins
 
@@ -681,7 +724,7 @@ of every request and of every message of the page; the page only hides what a ro
 |---|---|
 | **Viewer** | Watch: cameras, maps, the robot model, logs, diagnostics, plots, the ROS graph and its messages, parameters, rosbags, the system monitor, behavior trees |
 | **Operator** | Also operate the robot: drive it (Teleop, Arm Teleop), send navigation goals and pose estimates, press buttons, lock a twist_mux's locks and switch its joystick relay, publish on topics, call services, send and cancel goals, set and load parameters, start and stop services, record, play and repair rosbags, plugins' requests; see the robot's files and networks |
-| **Administrator** | Also everything about the robot's system: edit the panels, open terminals, change the files (File Manager, behavior tree files), change the networks and read their passwords, delete rosbags, manage the users |
+| **Administrator** | Also everything about the robot's system: edit the panels, open terminals, change the files (File Manager, behavior tree files), change the networks and read their passwords, delete rosbags, manage the users, a hub's robots and the tokens of the hubs reaching the robot |
 
 **Who sees a panel** is its choice: in edit mode, ⋯ → *Visible to*: viewers and up, operators and
 up, or administrators only. The server lists and sends a panel, and runs its commands, for those
@@ -702,6 +745,14 @@ tassello users passwd bob                              # or: echo "$PASSWORD" | 
 tassello users role bob viewer
 tassello users disable bob                             # enable, remove
 ```
+
+**Hubs** (see [Fleets](#fleets)) reach a robot with an access token it gave them, made by its
+administrators (the account menu, *Hubs reaching this robot…*, or `tassello tokens add hub-ops`),
+of which it keeps only a hash, as of the sessions. A hub's users act on the robot as
+`<user>@<token name>`, with their role on the hub but never above the token's; a wrong token is
+refused, even with `--anonymous-role viewer`, and removing a token, or lowering its role, closes
+its hubs' connections. A hub's buttons run their commands on a robot only with an administrator's
+token of it.
 
 How it is protected:
 
@@ -729,7 +780,10 @@ How it is protected:
 - **HTTPS**: over HTTP, passwords and sessions cross the network readable by whoever is on it.
   Serve HTTPS with `--tls-cert` and `--tls-key` (a certificate for the robot's name, e.g. from
   your organization's CA, or `mkcert`), or put Tassello behind a reverse proxy that does (it
-  serves everything under `/`, its WebSocket at `/ws`; forward `X-Forwarded-Proto`).
+  serves everything under `/`, its WebSockets at `/ws`, `/hub-link` and a hub's `/robots/…/ws`;
+  forward `X-Forwarded-Proto`). A hub's tokens too cross HTTP readable: serve its robots over
+  HTTPS. A robot's certificate no authority vouches for is pinned by the hub, once its fingerprint
+  is confirmed.
 
 The root, the home folder and the system's top folders (`/usr`, `/etc`…) are never deleted nor
 moved by the File Manager. Behind a proxy the addresses failed sign-ins slow down are the proxy's.
@@ -794,7 +848,13 @@ Safety and bandwidth are the server's concern:
 - A button runs the command saved in its panel, never one sent by the page.
 - A page reaches one ROS domain, its panel's (`/ws?domain=<id>`), and the server keeps a node on
   each domain its pages asked for: what is said above of a topic, a map or a log is said of each
-  domain's.
+  domain's. A widget with a domain of its own has a connection of its own, on it.
+- A hub (`--hub`) relays a page's connection to a robot (`/robots/<id>/ws`) frame by frame, the
+  frames' acknowledgements included, so that the robot paces its cameras and points to the page
+  as to its own; a page slower than the robot's messages slows the robot's sending, not the hub's
+  memory. The robot's REST answers (meshes, downloads, uploads) are streamed through, not held.
+  The hub keeps one link to each robot, pinged every 10 s: a robot that stops answering is seen
+  within seconds.
 - A terminal's pseudo-terminal is opened by a few lines of Python (ROS 2's own), no native module
   to build. Its output is also played on a terminal of the server's own (xterm.js, headless), which
   paces the program, never the pages: a page gets at most 256 KB ahead of what it has drawn, and a

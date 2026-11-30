@@ -83,6 +83,8 @@ export default defineConfig({
       '/api': server,
       '/plugins': server,
       '/ws': { target: server, ws: true },
+      // A hub's robots: their REST API and WebSockets, relayed
+      '/robots': { target: server, ws: true },
     },
   },
 });

@@ -179,6 +179,7 @@ export class RobotModelDisplay extends Display<RobotModelDisplayConfig> {
           }
         },
         () => this.render(),
+        this.api,
       );
     } catch (e) {
       this.problem = { level: 'error', message: `Invalid robot description: ${e instanceof Error ? e.message : e}` };

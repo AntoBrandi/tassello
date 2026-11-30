@@ -22,10 +22,11 @@ import {
   type WifiNetwork,
   type WifiSecurity,
 } from '../../../shared/networking.ts';
-import { connection as robot } from '../../connection.ts';
+import type { Connection } from '../../connection.ts';
 import { Modal } from '../../dialogs.tsx';
 import { CopyIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection } from '../../target.tsx';
 import { copyText, errorMessage } from '../file_manager/folders.ts';
 import { bandOf, cutsOff, joinSettings, uniqueName, type PageState } from './model.ts';
 import { Field, PasswordInput, QrCode, randomPassword, SignalIcon, Toggle } from './parts.tsx';
@@ -46,10 +47,11 @@ function lostRobot(error: unknown): boolean {
   return /Disconnected from the robot|No answer from the robot/.test(errorMessage(error));
 }
 
-// Runs the request and says how it went (done, or what NetworkManager adds);
-// rejects with why not. The robot may take the page's network with it,
-// risky: that is no failure.
+// Runs the request on the robot and says how it went (done, or what
+// NetworkManager adds); rejects with why not. The robot may take the page's
+// network with it, risky: that is no failure.
 export async function act(
+  robot: Connection,
   request: Exclude<NetworkRequest, { action: 'secrets' }>,
   done: string | null,
   risky: boolean,
@@ -92,6 +94,7 @@ function JoinDialog({
   request: Extract<DialogRequest, { kind: 'join' | 'password' }>;
   onClose: () => void;
 }) {
+  const robot = useConnection();
   const saved = request.kind === 'password' ? request.connection : null;
   const network =
     request.kind === 'join'
@@ -128,7 +131,7 @@ function JoinDialog({
     setBusy(true);
     setError(null);
     try {
-      await act(action, `Connected to ${ssid}`, risk !== null);
+      await act(robot, action, `Connected to ${ssid}`, risk !== null);
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -213,7 +216,12 @@ const CHANNELS = {
 
 const CLIENT_SECURITIES: WifiSecurity[] = ['wpa-psk', 'sae', 'wpa-eap', 'open', 'owe', 'wep'];
 
-function initialSettings(state: PageState, request: Extract<DialogRequest, { kind: 'create' | 'edit' }>): NetworkSettings {
+// hostname: the robot's, for a new access point's name
+function initialSettings(
+  state: PageState,
+  request: Extract<DialogRequest, { kind: 'create' | 'edit' }>,
+  hostname: string,
+): NetworkSettings {
   if (request.kind === 'edit') {
     return settingsOf(request.connection)!;
   }
@@ -224,7 +232,7 @@ function initialSettings(state: PageState, request: Extract<DialogRequest, { kin
     const capable = state.devices.filter((d) => d.type === 'wifi' && d.accessPoint);
     const device =
       capable.find((d) => d.name === request.device) ?? capable.find((d) => d.name !== state.via) ?? capable[0];
-    const ssid = (robot.hostname || 'robot').slice(0, 32);
+    const ssid = (hostname || 'robot').slice(0, 32);
     return {
       ...settings,
       interface: device?.name ?? '',
@@ -249,8 +257,9 @@ function ConnectionDialog({
   request: Extract<DialogRequest, { kind: 'create' | 'edit' }>;
   onClose: () => void;
 }) {
+  const robot = useConnection();
   const editing = request.kind === 'edit' ? request.connection : null;
-  const [settings, setSettings] = useState(() => initialSettings(state, request));
+  const [settings, setSettings] = useState(() => initialSettings(state, request, robot.hostname));
   const [addresses, setAddresses] = useState(settings.addresses.join(', '));
   const [dns, setDns] = useState(settings.dns.join(', '));
   const [nameTouched, setNameTouched] = useState(editing !== null);
@@ -301,7 +310,7 @@ function ConnectionDialog({
       done = kind === 'hotspot' ? `The access point ${settings.ssid} is on` : `Connected to ${settings.ssid || settings.name}`;
     }
     try {
-      await act(action, done, risk !== null);
+      await act(robot, action, done, risk !== null);
       onClose();
     } catch (e) {
       setError(errorMessage(e));
@@ -667,6 +676,7 @@ function CopyButton({ text, what }: { text: string; what: string }) {
 }
 
 function ShareDialog({ connection, onClose }: { connection: NetworkConnection; onClose: () => void }) {
+  const robot = useConnection();
   const [secrets, setSecrets] = useState<NetworkSecrets | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
@@ -679,7 +689,7 @@ function ShareDialog({ connection, onClose }: { connection: NetworkConnection; o
     return () => {
       current = false;
     };
-  }, [connection.uuid]);
+  }, [robot, connection.uuid]);
 
   const ssid = secrets?.ssid ?? connection.ssid;
   const security = secrets?.security ?? connection.security ?? 'open';

@@ -9,9 +9,9 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 
 import type { GridInfo, GridStyle, OverlayKind, PathUpdate, Transform2D, TfUpdate } from '../../shared/protocol.ts';
-import { connection, useTf } from '../connection.ts';
 import { FitIcon, FlagIcon, LocateIcon, MapIcon, NavigationIcon } from '../icons.tsx';
 import { notify } from '../notifications.tsx';
+import { useConnection, useTf } from '../target.tsx';
 import { defineWidget, type WidgetProps } from './types.ts';
 
 interface NavigationConfig {
@@ -338,6 +338,7 @@ type Gesture =
   | { kind: 'place'; tool: Tool; pointerId: number; anchor: { x: number; y: number }; start: { x: number; y: number } };
 
 function NavigationWidget({ config, editing }: WidgetProps<NavigationConfig>) {
+  const connection = useConnection();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const view = useRef<View | null>(null);
   // What the view was last fitted to. The map, whenever it comes, replaces a
@@ -464,7 +465,7 @@ function NavigationWidget({ config, editing }: WidgetProps<NavigationConfig>) {
         redraw();
       };
     },
-    [fit, redraw],
+    [connection, fit, redraw],
   );
 
   const mapTopic = config.mapTopic.trim();
@@ -501,7 +502,7 @@ function NavigationWidget({ config, editing }: WidgetProps<NavigationConfig>) {
       setPlanFrame('');
       redraw();
     };
-  }, [planTopic, redraw]);
+  }, [connection, planTopic, redraw]);
 
   // ── Scan and footprint ──
   const setOverlayError = useCallback(
@@ -537,7 +538,7 @@ function NavigationWidget({ config, editing }: WidgetProps<NavigationConfig>) {
       setOverlayError('scan', null);
       redraw();
     };
-  }, [scanTopic, mapFrame, redraw, setOverlayError]);
+  }, [connection, scanTopic, mapFrame, redraw, setOverlayError]);
 
   const footprintTopic = config.showFootprint ? config.footprintTopic.trim() : '';
   const robotFrame = config.robotFrame.trim();
@@ -562,7 +563,7 @@ function NavigationWidget({ config, editing }: WidgetProps<NavigationConfig>) {
       setOverlayError('footprint', null);
       redraw();
     };
-  }, [footprintTopic, robotFrame, redraw, setOverlayError]);
+  }, [connection, footprintTopic, robotFrame, redraw, setOverlayError]);
 
   // ── Robot ──
   useEffect(() => {

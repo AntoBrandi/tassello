@@ -5,30 +5,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { FsListing } from '../../../shared/file_manager.ts';
-import { ApiError, fsApi } from '../../api.ts';
+import { ApiError } from '../../api.ts';
+import { useApi } from '../../target.tsx';
 
 // The folders shown and the files open are read again this often
 export const POLL_MS = 3000;
 
-// navigator.clipboard is for secure pages only (https, localhost), and the
-// dashboard is mostly served over http
-export async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard && window.isSecureContext) {
-    return navigator.clipboard.writeText(text);
-  }
-  const area = document.createElement('textarea');
-  area.value = text;
-  area.setAttribute('readonly', '');
-  area.style.position = 'fixed';
-  area.style.opacity = '0';
-  document.body.append(area);
-  area.select();
-  const copied = document.execCommand('copy');
-  area.remove();
-  if (!copied) {
-    throw new Error('the browser does not allow it');
-  }
-}
+export { copyText } from '../../clipboard.ts';
 
 export function startDownload(url: string): void {
   const link = document.createElement('a');
@@ -79,6 +62,7 @@ export function droppedFiles(transfer: DataTransfer): Promise<{ file: File; name
 // The listings of the folders, read again every POLL_MS while the page is
 // shown, and at once when asked (refresh). Unreachable, those known stay.
 export function useListings(paths: readonly string[]) {
+  const api = useApi();
   const [listings, setListings] = useState<ReadonlyMap<string, FsListing>>(new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, string>>(new Map());
   const [offline, setOffline] = useState(false);
@@ -100,7 +84,7 @@ export function useListings(paths: readonly string[]) {
     };
     const read = async (path: string) => {
       try {
-        const listing = await fsApi.list(path, versions.current.get(path));
+        const listing = await api.fs.list(path, versions.current.get(path));
         if (stopped) {
           return;
         }
@@ -136,7 +120,7 @@ export function useListings(paths: readonly string[]) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [key, asked]);
+  }, [api, key, asked]);
 
   const refresh = useCallback(() => setAsked((n) => n + 1), []);
   return { listings, errors, offline, refresh };

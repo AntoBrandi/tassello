@@ -8,10 +8,7 @@
 //     "created": "<ISO>", "passwordChanged": "<ISO>", "lastLogin": null,
 //     "mustChangePassword": false}]}
 
-import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { promises as fs } from 'node:fs';
-import path from 'node:path';
 
 import {
   isRole,
@@ -21,6 +18,7 @@ import {
   type Role,
   type UserInfo,
 } from '../shared/auth.ts';
+import { JsonStore } from './json_store.ts';
 import { HttpError } from './panels.ts';
 import { hashPassword } from './passwords.ts';
 
@@ -46,8 +44,6 @@ export interface UserChanges {
   mustChangePassword?: boolean;
   disabled?: boolean;
 }
-
-const RELOAD_MS = 1000;
 
 export function checkUsername(input: unknown): string {
   const username = typeof input === 'string' ? normalizeUsername(input) : '';
@@ -108,68 +104,38 @@ export function publicUser({ password: _, ...info }: StoredUser): UserInfo {
 // Emits 'changed' (username) when a user is added, changed or removed, here
 // or by another process
 export class UserStore extends EventEmitter<{ changed: [username: string] }> {
-  readonly file: string;
-  private users = new Map<string, StoredUser>();
-  private loadedVersion = '';
-  private checkedAt = 0;
-  // One write at a time, in order
-  private writing: Promise<void> = Promise.resolve();
+  private readonly store: JsonStore<StoredUser>;
 
   constructor(file: string) {
     super();
-    this.file = file;
+    this.store = new JsonStore({ file, field: 'users', read: readUser, key: (user) => user.username });
+    this.store.on('changed', (username) => this.emit('changed', username));
   }
 
-  // Reads the file, created empty if missing; throws if it cannot be read
-  async load(): Promise<void> {
-    await fs.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    await this.reload(true);
+  get file(): string {
+    return this.store.file;
+  }
+
+  // Reads the file, if any; throws if it cannot be read
+  load(): Promise<void> {
+    return this.store.load();
   }
 
   // Reads the file again if it changed, at most once a second (force: now)
   async reload(force = false): Promise<void> {
-    const now = Date.now();
-    if (!force && now - this.checkedAt < RELOAD_MS) {
-      return;
-    }
-    this.checkedAt = now;
-    const stat = await fs.stat(this.file).catch(() => null);
-    const version = stat ? `${stat.size}-${stat.mtimeMs}-${stat.ino}` : 'none';
-    if (version === this.loadedVersion) {
-      return;
-    }
-    let users = new Map<string, StoredUser>();
-    if (stat) {
-      const data = JSON.parse(await fs.readFile(this.file, 'utf8')) as { users?: unknown[] };
-      users = new Map(
-        (Array.isArray(data.users) ? data.users : []).flatMap((value) => {
-          const user = readUser(value);
-          return user ? [[user.username, user] as const] : [];
-        }),
-      );
-    }
-    const before = this.users;
-    this.users = users;
-    this.loadedVersion = version;
-    if (this.listenerCount('changed') > 0) {
-      for (const name of new Set([...before.keys(), ...users.keys()])) {
-        if (JSON.stringify(before.get(name)) !== JSON.stringify(users.get(name))) {
-          this.emit('changed', name);
-        }
-      }
-    }
+    await this.store.reload(force);
   }
 
   get(username: string): StoredUser | undefined {
-    return this.users.get(normalizeUsername(username));
+    return this.store.get(normalizeUsername(username));
   }
 
   list(): StoredUser[] {
-    return [...this.users.values()].sort((a, b) => a.username.localeCompare(b.username));
+    return this.store.list().sort((a, b) => a.username.localeCompare(b.username));
   }
 
   isEmpty(): boolean {
-    return this.users.size === 0;
+    return this.store.list().length === 0;
   }
 
   async add(input: NewUser): Promise<StoredUser> {
@@ -197,7 +163,7 @@ export class UserStore extends EventEmitter<{ changed: [username: string] }> {
       };
       users.set(username, user);
       return user;
-    }, username);
+    });
   }
 
   async update(username: string, changes: UserChanges): Promise<StoredUser> {
@@ -232,7 +198,7 @@ export class UserStore extends EventEmitter<{ changed: [username: string] }> {
         throw new HttpError(409, 'There must be an administrator left who can sign in');
       }
       return next;
-    }, name);
+    });
   }
 
   async remove(username: string): Promise<void> {
@@ -244,7 +210,7 @@ export class UserStore extends EventEmitter<{ changed: [username: string] }> {
       if (!hasActiveAdmin(users) && users.size > 0) {
         throw new HttpError(409, 'There must be an administrator left who can sign in');
       }
-    }, name);
+    });
   }
 
   // Without telling: a sign-in, not a change of the user
@@ -256,42 +222,13 @@ export class UserStore extends EventEmitter<{ changed: [username: string] }> {
           users.set(username, { ...user, lastLogin: new Date().toISOString(), password: rehashed ?? user.password });
         }
       },
-      null,
+      { silent: true },
     ).catch(() => {});
   }
 
   // Applies change to the users as the file has them now, then writes them
-  private change<T>(change: (users: Map<string, StoredUser>) => T | Promise<T>, changed: string | null): Promise<T> {
-    const result = this.writing.then(async () => {
-      await this.reload(true);
-      const users = new Map(this.users);
-      const value = await change(users);
-      await this.write(users);
-      this.users = users;
-      if (changed) {
-        this.emit('changed', changed);
-      }
-      return value;
-    });
-    this.writing = result.then(
-      () => {},
-      () => {},
-    );
-    return result;
-  }
-
-  private async write(users: Map<string, StoredUser>): Promise<void> {
-    const text = `${JSON.stringify({ version: 1, users: [...users.values()] }, null, 2)}\n`;
-    const temporary = `${this.file}.${randomBytes(4).toString('hex')}.tmp`;
-    try {
-      await fs.writeFile(temporary, text, { mode: 0o600, flag: 'wx' });
-      await fs.rename(temporary, this.file);
-    } catch (e) {
-      await fs.rm(temporary, { force: true });
-      throw e;
-    }
-    const stat = await fs.stat(this.file);
-    this.loadedVersion = `${stat.size}-${stat.mtimeMs}-${stat.ino}`;
+  private change<T>(change: (users: Map<string, StoredUser>) => T | Promise<T>, options?: { silent?: boolean }): Promise<T> {
+    return this.store.change(change, options);
   }
 }
 

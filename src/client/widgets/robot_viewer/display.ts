@@ -6,7 +6,8 @@
 //
 // A display puts its three.js objects in its root, which the viewer places in
 // the fixed frame, with ROS's axes: x forward, y left, z up. It reaches the
-// robot through `connection` (topics, grids, points, plugins' streams) and
+// robot the viewer reaches through `connection` (topics, grids, points,
+// plugins' streams) and `api` (its files, e.g. its packages' meshes), and
 // places what it draws by TF: `pose`, `place` and `attach` give a frame's pose
 // in the fixed frame, as the viewer keeps it (about 15 times a second).
 //
@@ -37,7 +38,8 @@
 
 import { Group, type Object3D, type Quaternion, type Ray, type Vector3 } from 'three';
 
-import { connection, type Connection } from '../../connection.ts';
+import type { TargetApi } from '../../api.ts';
+import type { Connection } from '../../connection.ts';
 
 export type ViewMode = '3d' | '2d';
 
@@ -126,6 +128,9 @@ export interface MenuItem {
 
 // What the viewer gives each of its displays
 export interface DisplayContext {
+  // What the viewer reaches: its connection, and its server's REST API
+  readonly connection: Connection;
+  readonly api: TargetApi;
   // The frame the view is in, which everything is placed in by TF
   readonly fixedFrame: string;
   readonly view: ViewMode;
@@ -175,10 +180,14 @@ export abstract class Display<C = Record<string, unknown>> {
   // Its objects, in the fixed frame. Freed with it.
   readonly root = new Group();
   protected readonly context: DisplayContext;
-  protected readonly connection: Connection = connection;
+  // The viewer's: of the robot it reaches
+  protected readonly connection: Connection;
+  protected readonly api: TargetApi;
 
   constructor(context: DisplayContext) {
     this.context = context;
+    this.connection = context.connection;
+    this.api = context.api;
   }
 
   // Its properties' values: when it starts, then whenever they change, with

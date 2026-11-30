@@ -2,11 +2,10 @@
 // follower of NetworkManager (see src/server/networking.ts), without its
 // scans, which may slow the network down.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 
-import type { NetworkUpdate } from '../../../shared/protocol.ts';
-import { connection } from '../../connection.ts';
 import { WifiIcon, WifiOffIcon } from '../../icons.tsx';
+import { useNetwork } from '../../target.tsx';
 import { SignalIcon } from '../networking/parts.tsx';
 import { defineStatusWidget, type StatusWidgetProps } from '../types.ts';
 import { wifiReading } from './model.ts';
@@ -18,11 +17,6 @@ interface WifiStatusConfig {
   criticalBelow: number;
 }
 
-function useNetwork(): NetworkUpdate | null {
-  const [state, setState] = useState<NetworkUpdate | null>(null);
-  useEffect(() => connection.subscribeNetwork(setState, { scan: false }), []);
-  return state;
-}
 
 // The robot's Wi-Fi interfaces, for the property
 function useWifiDevices(): { value: string; label: string }[] {

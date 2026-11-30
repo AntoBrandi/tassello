@@ -3,9 +3,9 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 
-import { connection } from '../../connection.ts';
 import { Modal } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
+import { useConnection } from '../../target.tsx';
 import { baseName } from './RecordPlayback.tsx';
 import { parseDocument, type XmlDocument } from './xml_document.ts';
 
@@ -42,6 +42,7 @@ export function FileDialog({
   onSaved: (path: string, text: string, version: string) => void;
   onClose: () => void;
 }) {
+  const connection = useConnection();
   const id = useId();
   const [path, setPath] = useState(initial);
   const [format, setFormat] = useState<3 | 4>(4);

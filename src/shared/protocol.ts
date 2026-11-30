@@ -6,7 +6,7 @@
 // numbered by the client, in one sequence per connection, and ended with
 // `unsubscribe`.
 
-import type { AuthUser } from './auth.ts';
+import type { AuthUser, Role } from './auth.ts';
 import type { BtNodeModel } from './bt_nodes.ts';
 import type { FsDisk } from './file_manager.ts';
 import type {
@@ -21,6 +21,7 @@ import type {
 } from './monitor.ts';
 import type { NetworkRequest, NetworkState } from './networking.ts';
 import type { ParamInfo, ParamValue } from './parameters.ts';
+import type { RobotInfo, RobotStatus } from './robots.ts';
 import type { PointsLayout } from './points.ts';
 import type { BagCapabilities, BagInfo, BagsRequest, Playback, Recording, RecordOptions } from './rosbag.ts';
 import type { SystemInfo, SystemSample, TrendPoint } from './system.ts';
@@ -212,17 +213,22 @@ export interface PosePublish {
   yaw: number;
 }
 
-// Runs the command of a button widget, as the server has it saved in the panel
+// Runs the command of a button widget, as the server has it saved in the
+// panel, on the widget's robot: robot is the one the panel shows, when chosen
+// when viewing (the server checks it is one of the panel's)
 export interface CommandRun {
   type: 'command.run';
   panelId: string;
   widgetId: string;
+  robot?: string;
 }
 
+// robot: of the run (CommandState.robot)
 export interface CommandStop {
   type: 'command.stop';
   panelId: string;
   widgetId: string;
+  robot?: string;
 }
 
 // The arm of an arm teleop widget: the joints of its trajectory controllers
@@ -353,6 +359,13 @@ export interface BagsAction {
 // second, and the last minutes' when subscribing
 export interface SystemSubscribe {
   type: 'system.subscribe';
+  id: number;
+}
+
+// A hub's robots (tassello --hub): those the user's role reaches, and how the
+// hub reaches each, as robots updates, again whenever that changes
+export interface RobotsSubscribe {
+  type: 'robots.subscribe';
   id: number;
 }
 
@@ -718,9 +731,16 @@ export type ClientMessage =
   | BagsAction
   | SystemSubscribe
   | TwistMuxSubscribe
-  | TwistMuxControl;
+  | TwistMuxControl
+  | RobotsSubscribe;
 
 // ── Server → client ──────────────────────────────────────────────────────────
+
+// The version of this protocol, between the pages and the servers, and between
+// a hub and its robots (which relays the pages' messages as they are): raised
+// by hand when a change breaks what the other side understands. A hub reaches
+// only robots of the same.
+export const PROTOCOL_VERSION = 1;
 
 export interface Hello {
   type: 'hello';
@@ -738,12 +758,12 @@ export interface Hello {
   // reaches when it asks for none
   domainId: number;
   serverDomainId: number;
+  // PROTOCOL_VERSION
+  protocol: number;
 }
 
-// The last run of a button widget's command, running or finished
-export interface CommandState {
-  panelId: string;
-  widgetId: string;
+// The last run of a command, running or finished
+export interface RunState {
   running: boolean;
   // Milliseconds since the epoch
   startedAt: number;
@@ -754,6 +774,15 @@ export interface CommandState {
   error: string | null;
   // The tail of its standard output and error
   output: string;
+}
+
+// The last run of a button widget's command, running or finished
+export interface CommandState extends RunState {
+  panelId: string;
+  widgetId: string;
+  // The robot it ran on (src/shared/robots.ts), 'local' (this server) if
+  // missing
+  robot?: string;
 }
 
 // Every command state the server knows, sent on connection
@@ -1283,6 +1312,13 @@ export interface TwistMuxUpdate extends TwistMuxState {
 }
 
 // Of a system subscription: all of it at first, then what changed
+export interface RobotsUpdate {
+  type: 'robots';
+  id: number;
+  robots: RobotInfo[];
+  statuses: RobotStatus[];
+}
+
 export interface SystemUpdate {
   type: 'system';
   id: number;
@@ -1340,6 +1376,7 @@ export type ServerMessage =
   | ParamsUpdate
   | BagsUpdate
   | SystemUpdate
+  | RobotsUpdate
   | TwistMuxUpdate
   | PanelsChanged
   | ErrorMessage;
@@ -1423,6 +1460,51 @@ export const TERMINAL_SCROLLBACK = 2000;
 // Characters of a terminal's output sent to a page and not yet written by it
 export const TERMINAL_WINDOW = 256 * 1024;
 export const DASHBOARD_CLIENT_HEADER = 'X-Dashboard-Client';
+
+// ── A hub's link to a robot (/hub-link, src/server/hub_link.ts) ────────────
+// A hub (tassello --hub) keeps one WebSocket open to each of its robots, with
+// its access token: how it knows the robot is there, which Tassello it runs,
+// and where it runs the commands of its buttons. The commands of a hub's
+// buttons come from the hub's panels: the robot runs them for a hub whose
+// token is an administrator's, never for a page.
+
+// What the hub asks
+export type LinkRequest =
+  // Runs a command (once at a time per key), on that ROS domain (null: the
+  // robot's own), for that user of the hub
+  | { type: 'link.exec'; key: string; command: string; domainId: number | null; user: string; label: string }
+  | { type: 'link.kill'; key: string };
+
+// What the robot says
+export type LinkMessage =
+  | {
+      type: 'link.hello';
+      hostname: string;
+      version: string;
+      protocol: number;
+      // The robot's clock, against which the hub measures the times of runs
+      time: number;
+      domainId: number;
+      // The token's: the hub runs commands only with an administrator's
+      role: Role;
+      plugins: Record<string, string>;
+    }
+  // The runs of the hub's commands the robot knows: on connection
+  | { type: 'link.runs'; runs: { key: string; state: RunState }[] }
+  | { type: 'link.run'; key: string; state: RunState }
+  | { type: 'link.error'; key: string; error: string };
+
+// What /api/info answers: what a robot runs, for a hub
+export interface ServerInfo {
+  hostname: string;
+  version: string;
+  protocol: number;
+  hub: boolean;
+  // Sign-in is on
+  auth: boolean;
+  domainId: number;
+  plugins: Record<string, string>;
+}
 
 // A plugin, as GET /api/plugins lists them
 export interface PluginInfo {

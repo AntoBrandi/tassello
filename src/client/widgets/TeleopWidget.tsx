@@ -8,8 +8,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { connection, useConnectionStatus } from '../connection.ts';
+import type { Connection } from '../connection.ts';
 import { GamepadIcon, RailIcon } from '../icons.tsx';
+import { useConnection, useConnectionStatus } from '../target.tsx';
 import { Joystick } from './Joystick.tsx';
 import { defineWidget, type WidgetProps } from './types.ts';
 
@@ -37,7 +38,7 @@ function isStopped(axes: Axes): boolean {
   return axes.x === 0 && axes.y === 0 && axes.z === 0;
 }
 
-function send(config: TeleopConfig, axes: Axes): void {
+function send(connection: Connection, config: TeleopConfig, axes: Axes): void {
   connection.send({
     type: 'twist',
     topic: config.topic,
@@ -49,6 +50,7 @@ function send(config: TeleopConfig, axes: Axes): void {
 }
 
 function TeleopWidget({ config, editing }: WidgetProps<TeleopConfig>) {
+  const connection = useConnection();
   const online = useConnectionStatus() === 'open';
   const [axes, setAxes] = useState<Axes>(STOPPED);
   const axesRef = useRef<Axes>(STOPPED);
@@ -79,20 +81,20 @@ function TeleopWidget({ config, editing }: WidgetProps<TeleopConfig>) {
     // Starting and stopping go out at once, the rest at the rate
     if (!isStopped(next) && !moving.current) {
       moving.current = true;
-      send(configRef.current, next);
+      send(connection, configRef.current, next);
     } else if (isStopped(next) && moving.current) {
       moving.current = false;
-      send(configRef.current, STOPPED);
+      send(connection, configRef.current, STOPPED);
     }
-  }, []);
+  }, [connection]);
 
   useEffect(() => {
     const timer = setInterval(
-      () => moving.current && send(configRef.current, axesRef.current),
+      () => moving.current && send(connection, configRef.current, axesRef.current),
       1000 / Math.min(50, Math.max(1, config.rate)),
     );
     return () => clearInterval(timer);
-  }, [config.rate]);
+  }, [connection, config.rate]);
 
   // Stops the robot on the old topic when it changes while driving, or when
   // the widget goes away
@@ -101,10 +103,10 @@ function TeleopWidget({ config, editing }: WidgetProps<TeleopConfig>) {
     () => () => {
       if (moving.current) {
         moving.current = false;
-        send({ ...configRef.current, topic, stamped }, STOPPED);
+        send(connection, { ...configRef.current, topic, stamped }, STOPPED);
       }
     },
-    [topic, stamped],
+    [connection, topic, stamped],
   );
 
   const disabled = editing || !online;

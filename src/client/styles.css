@@ -525,6 +525,7 @@ textarea {
 }
 
 .widget-card {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -538,6 +539,9 @@ textarea {
 }
 
 .widget-title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   padding: 7px 10px 0;
   overflow: hidden;
   color: var(--text-muted);
@@ -12295,4 +12299,268 @@ textarea {
 
 .modal.wide:has(.users-dialog) {
   width: min(780px, 100%);
+}
+
+/* ── Robots: a hub's (tassello --hub) ─────────────────────────────────────── */
+
+/* A widget's robot and domain, when not its panel's */
+.widget-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.widget-badge-corner {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.widget-badge-corner:empty {
+  display: none;
+}
+
+.reach-badge {
+  flex: none;
+  max-width: 60%;
+  margin-left: auto;
+  padding: 1px 7px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  text-overflow: ellipsis;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+/* Over a widget whose robot is not reached: why */
+.reach-problem {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  color: var(--danger);
+  font-size: 13px;
+  text-align: center;
+  backdrop-filter: blur(1px);
+}
+
+.statusbar .reach-problem {
+  display: none;
+}
+
+.robot-picker {
+  max-width: 200px;
+  font-weight: 500;
+}
+
+.robot-badge {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.domain-badge.error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* A selection of robots: chips, and what can be added */
+.robots-input {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.robots-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.robot-chip {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 2px 4px 2px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.robot-chip button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.robot-chip button:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.picker-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 6px 28px;
+}
+
+.remap-field {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+}
+
+.robot-state {
+  font-weight: 600;
+}
+
+.robot-state.online {
+  color: var(--success);
+}
+
+.robot-state.offline,
+.robot-state.refused,
+.robot-state.incompatible {
+  color: var(--danger);
+}
+
+.robot-state.connecting {
+  color: var(--warning);
+}
+
+.users-sub {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.token-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+  margin-top: 12px;
+}
+
+.token-add .field {
+  flex: 1 1 160px;
+  margin: 0;
+}
+
+/* The Fleet widget: a robot a row */
+.fleet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+  font-size: 13px;
+}
+
+.fleet-row {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.fleet-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fleet-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.fleet-row.clickable {
+  cursor: pointer;
+}
+
+.fleet-row.clickable:hover {
+  background: var(--surface-2);
+}
+
+.fleet-row > .widget-message {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+
+.fleet-row .reach-problem {
+  display: none;
+}
+
+.fleet-name {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.fleet-name .connection-dot {
+  flex: none;
+}
+
+.fleet-state {
+  color: var(--text-muted);
+}
+
+.fleet-state.problem {
+  color: var(--danger);
+}
+
+.fleet-value {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A plugin's widget on a robot running another version of the plugin */
+.plugin-skew {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  left: 6px;
+  z-index: 2;
+  padding: 2px 8px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--warning) 18%, var(--surface));
+  color: var(--warning);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
 }

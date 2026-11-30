@@ -5,9 +5,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import type { FsConflict } from '../../../shared/file_manager.ts';
-import { ApiError, fsApi } from '../../api.ts';
+import { ApiError } from '../../api.ts';
 import { Modal } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
+import { useApi } from '../../target.tsx';
 import { baseName, formatSize, listNames, parentOf, usageTone } from './model.ts';
 
 export interface MenuItem {
@@ -159,6 +160,7 @@ export function SaveAsDialog({
   onSaved: (path: string, version: string, stamp: string) => void;
   onClose: () => void;
 }) {
+  const api = useApi();
   const id = useId();
   const [path, setPath] = useState(initial);
   const [browsing, setBrowsing] = useState(false);
@@ -171,7 +173,7 @@ export function SaveAsDialog({
     setSaving(true);
     setError(null);
     try {
-      const result = await fsApi.saveText(target, text, null, !replace);
+      const result = await api.fs.saveText(target, text, null, !replace);
       onSaved(target, result.version, result.stamp);
     } catch (e) {
       setError({ message: e instanceof Error ? e.message : String(e), exists: e instanceof ApiError && e.status === 409 });

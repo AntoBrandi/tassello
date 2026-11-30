@@ -3,8 +3,8 @@
 
 import { useEffect, useState } from 'react';
 
-import { fsApi } from '../../api.ts';
 import { CloseIcon, FolderIcon } from '../../icons.tsx';
+import { useApi } from '../../target.tsx';
 import { EntryIcon } from './FileList.tsx';
 import { baseName, displayPath } from './model.ts';
 import { isDirty, type Tab } from './session.ts';
@@ -74,6 +74,7 @@ export function TabStrip({
 
 // Fitted, or at its size; maps (PGM) with their cells square
 export function ImageView({ path, reads, onSize }: { path: string; reads: number; onSize: (size: string) => void }) {
+  const api = useApi();
   const [fit, setFit] = useState(true);
   const [error, setError] = useState(false);
   useEffect(() => setError(false), [path, reads]);
@@ -84,7 +85,7 @@ export function ImageView({ path, reads, onSize }: { path: string; reads: number
   return (
     <div className={`fm-image${fit ? ' fit' : ''}${map ? ' map' : ''}`} title={fit ? 'Click: at its size' : 'Click: to fit'} onClick={() => setFit((on) => !on)}>
       <img
-        src={fsApi.viewUrl(path, String(reads))}
+        src={api.fs.viewUrl(path, String(reads))}
         alt={baseName(path)}
         onLoad={(e) => onSize(`${e.currentTarget.naturalWidth} × ${e.currentTarget.naturalHeight}`)}
         onError={() => setError(true)}

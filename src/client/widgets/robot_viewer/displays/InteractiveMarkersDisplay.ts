@@ -10,6 +10,7 @@
 import { Group, Matrix4, MeshLambertMaterial, Quaternion, type Object3D, type Ray, Vector3 } from 'three';
 
 import { isNotAllowed } from '../../../../shared/auth.ts';
+import { errorText } from '../../../api.ts';
 import { Display, normalizeFrame, type DisplayContext, type MenuItem, type PickEvent, type PickHandlers } from '../display.ts';
 import {
   autoComplete,
@@ -124,10 +125,6 @@ function poseOf(view: MarkerView | null): PoseMsg {
   return { position: { x: p.x, y: p.y, z: p.z }, orientation: { x: q.x, y: q.y, z: q.z, w: q.w } };
 }
 
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 export class InteractiveMarkersDisplay extends Display<InteractiveMarkersDisplayConfig> {
   private config: InteractiveMarkersDisplayConfig | null = null;
   private topics: ServerTopics | null = null;
@@ -162,7 +159,7 @@ export class InteractiveMarkersDisplay extends Display<InteractiveMarkersDisplay
       let mesh = this.meshes.get(url);
       if (!mesh) {
         this.loadingMeshes.add(url);
-        mesh = loadMeshResource(url, this.placeholder);
+        mesh = loadMeshResource(url, this.placeholder, this.api);
         // Whether or not a marker still waits for it
         mesh.then(
           () => {

@@ -9,8 +9,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { StreamStatus } from '../../../shared/protocol.ts';
-import { connection } from '../../connection.ts';
 import { DownloadIcon, PauseIcon, PlayIcon, PlotIcon, PlusIcon, SlidersIcon } from '../../icons.tsx';
+import { downloadText, exportFileName } from '../../download.ts';
+import { useConnection } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { chartNow, PlotChart, type ChartSeries } from './PlotChart.tsx';
 import {
@@ -48,25 +49,8 @@ function spanText(ms: number): string {
   return ms >= 120_000 ? `${Math.round(ms / 60_000)} min` : `${Number((ms / 1000).toPrecision(3))} s`;
 }
 
-function download(name: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-// plot_myrobot_20261022_140327.csv
-function fileName(prefix: string): string {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, '0');
-  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
-  const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  return `${prefix}_${connection.hostname || 'robot'}_${date}_${time}.csv`;
-}
-
 function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) {
+  const connection = useConnection();
   const { series, invalid } = useMemo(() => parseSeries(config.series), [config.series]);
   const defaultSpan = Math.round(Math.min(BUFFER_MS / 1000, Math.max(1, config.window)) * 1000);
   const [view, setView] = useState<View>({ live: true, span: defaultSpan });
@@ -117,7 +101,7 @@ function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) 
             const targets = fields.map((field) => buffers.current.get(seriesPath(topic, field)));
             addSamples(targets, samples);
             // Paused, those shown are kept
-            const before = viewRef.current.live ? chartNow() - BUFFER_MS : -Infinity;
+            const before = viewRef.current.live ? chartNow(connection) - BUFFER_MS : -Infinity;
             targets.forEach((buffer) => buffer?.trim(before));
             refresh();
           },
@@ -130,11 +114,11 @@ function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) 
         clearTimeout(timer);
       }
     };
-  }, [fieldsKey]);
+  }, [connection, fieldsKey]);
 
   const changeSeries = (next: Series[]) => updateConfig({ series: seriesText(next) });
 
-  const { from, to } = viewSpan(view, chartNow());
+  const { from, to } = viewSpan(view, chartNow(connection));
   const plotted = series.map((s, index) => ({ s, color: COLORS[index], buffer: buffers.current.get(s.path)! }));
   const shown: ChartSeries[] = plotted
     .filter(({ s }) => !hidden.has(s.path))
@@ -170,9 +154,9 @@ function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) 
   const label = `Plot ${when}: ${plotted.map(({ s, buffer }) => `${seriesName(s)} ${valueText(buffer.valueAt(to))}`).join('; ')}`;
 
   const exportCsv = () => {
-    const span = viewSpan(viewRef.current, chartNow());
+    const span = viewSpan(viewRef.current, chartNow(connection));
     const columns = plotted.map(({ s, buffer }) => ({ name: seriesName(s), topic: s.topic, buffer }));
-    download(fileName('plot'), csvText(columns, span.from, span.to));
+    downloadText(exportFileName('plot', connection.hostname, 'csv'), csvText(columns, span.from, span.to), 'text/csv');
   };
 
   return (
@@ -224,7 +208,7 @@ function PlotWidget({ config, editing, updateConfig }: WidgetProps<PlotConfig>) 
                   aria-label="Pause"
                   title="Pause (Space)"
                   disabled={editing}
-                  onClick={() => setView({ live: false, ...viewSpan(viewRef.current, chartNow()) })}
+                  onClick={() => setView({ live: false, ...viewSpan(viewRef.current, chartNow(connection)) })}
                 >
                   <PauseIcon width={16} height={16} />
                 </button>

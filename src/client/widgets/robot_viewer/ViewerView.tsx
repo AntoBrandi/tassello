@@ -13,12 +13,13 @@
 //   ]} />
 //
 // Imported lazily, as above: tassello/viewer brings three.js, fetched only when
-// a viewer is shown.
+// a viewer is shown. It reaches what the widget it is in reaches.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { DisplayInstance } from '../../../shared/panel.ts';
 import { CubeIcon, FitIcon } from '../../icons.tsx';
+import { useApi, useConnection } from '../../target.tsx';
 import { displayDefinition, resolveConfig } from '../registry.ts';
 import type { DisplayNote, ViewMode } from './display.ts';
 import { clampPan, clampZoom, roundPan, roundZoom, wheelZoom, type ViewPan } from './model.ts';
@@ -77,6 +78,8 @@ export function ViewerView({
   emptyMessage = 'No displays',
   children,
 }: ViewerViewProps) {
+  const connection = useConnection();
+  const api = useApi();
   const containerRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const viewer = useRef<Viewer | null>(null);
@@ -104,14 +107,16 @@ export function ViewerView({
     [],
   );
 
+  // The connection and the API are the same while it is mounted: another
+  // target mounts it anew (TargetProvider)
   useEffect(() => {
-    const created = new Viewer(containerRef.current!, setState);
+    const created = new Viewer(containerRef.current!, connection, api, setState);
     viewer.current = created;
     return () => {
       created.dispose();
       viewer.current = null;
     };
-  }, []);
+  }, [connection, api]);
 
   useEffect(() => viewer.current?.setView(view), [view]);
   useEffect(() => viewer.current?.setFixedFrame(fixedFrame), [fixedFrame]);

@@ -11,7 +11,7 @@
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 
 import type { BehaviorTreeRecording, StreamStatus } from '../../../shared/protocol.ts';
-import { connection, type BehaviorTreeHandlers, type BehaviorTreePlaybackRequest } from '../../connection.ts';
+import type { BehaviorTreeHandlers, BehaviorTreePlaybackRequest } from '../../connection.ts';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import {
   CloseIcon,
@@ -24,6 +24,7 @@ import {
   TreeIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection, useServerNow } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { BehaviorTreeGraph } from './BehaviorTreeGraph.tsx';
 import { BehaviorTreeList } from './BehaviorTreeList.tsx';
@@ -61,15 +62,6 @@ const DETAILS_PX = 300 + 16;
 const BESIDE_DETAILS_PX = 240;
 // Shown in the details, of the node's
 const NODE_TRANSITIONS = 8;
-
-function useNow(periodMs: number): number {
-  const [now, setNow] = useState(() => connection.serverNow());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(connection.serverNow()), periodMs);
-    return () => clearInterval(timer);
-  }, [periodMs]);
-  return now;
-}
 
 // What the tree is doing, in a line
 function summary(model: Model, status: { state: StreamStatus['state']; message: string }, now: number) {
@@ -251,6 +243,7 @@ function TransitionLog({ model, onSelect }: { model: Model; onSelect: (node: num
 }
 
 function BehaviorTreeWidget({ config, editing }: WidgetProps<BehaviorTreeConfig>) {
+  const connection = useConnection();
   const [model, dispatch] = useReducer(reduce, EMPTY);
   const [status, setStatus] = useState<{ state: StreamStatus['state']; message: string }>({
     state: 'waiting',
@@ -276,7 +269,7 @@ function BehaviorTreeWidget({ config, editing }: WidgetProps<BehaviorTreeConfig>
   // Recorded or played last: where the bags are browsed from
   const lastBag = useRef<string | null>(null);
   // Played, the slider moves smoothly
-  const now = useNow(playback?.playing ? 250 : 1000);
+  const now = useServerNow(playback?.playing ? 250 : 1000);
 
   const topic = config.topic.trim();
   const tree = config.tree.trim();
@@ -303,7 +296,7 @@ function BehaviorTreeWidget({ config, editing }: WidgetProps<BehaviorTreeConfig>
       return unsubscribe;
     }
     return connection.subscribeBehaviorTree({ topic, tree }, handlers);
-  }, [topic, tree, bag]);
+  }, [connection, topic, tree, bag]);
 
   // Shown at once, as the server will have it
   const control = useCallback((request: BehaviorTreePlaybackRequest) => {
@@ -321,7 +314,7 @@ function BehaviorTreeWidget({ config, editing }: WidgetProps<BehaviorTreeConfig>
         },
     );
     connection.controlBehaviorTreePlayback(playbackId.current, request);
-  }, []);
+  }, [connection]);
 
   const stopRecording = async () => {
     try {

@@ -23,7 +23,11 @@ import {
 
 import type { Device, Panel, Rect, WidgetInstance } from '../../shared/panel.ts';
 import { EyeOffIcon, QuestionIcon, TrashIcon } from '../icons.tsx';
-import { resolveConfig, widgetDefinition } from '../widgets/registry.ts';
+import { robotName, useRobotList } from '../robots.ts';
+import { Reached, useReach, useRobotStatus, useTarget } from '../target.tsx';
+import { LOCAL_ROBOT } from '../../shared/robots.ts';
+import { plugins } from '../plugins.ts';
+import { resolveConfig, widgetDefinition, widgetPlugin } from '../widgets/registry.ts';
 import { CELL, extent, GAP, place } from './geometry.ts';
 import { DEVICES, fits, movedBy, type Layout } from './layouts.ts';
 
@@ -437,20 +441,33 @@ const WidgetView = memo(function WidgetView({
     (changes: Record<string, unknown>) => onConfigure(instance.id, changes),
     [onConfigure, instance.id],
   );
+  // What it reaches: its panel's robot and domain, or its own
+  const reach = useReach(instance);
+  const badge = <ReachBadge robot={instance.robot} domainId={instance.domainId} />;
   return (
     <div className="widget-card">
-      {instance.title && <div className="widget-title">{instance.title}</div>}
+      {instance.title ? (
+        <div className="widget-title">
+          <span className="widget-title-text">{instance.title}</span>
+          {badge}
+        </div>
+      ) : (
+        <div className="widget-badge-corner">{badge}</div>
+      )}
       <div className="widget-body">
         {definition ? (
-          <WidgetErrorBoundary resetKey={config}>
-            <definition.component
-              config={config}
-              instance={instance}
-              panelId={panelId}
-              editing={editing}
-              updateConfig={updateConfig}
-            />
-          </WidgetErrorBoundary>
+          <Reached reach={reach}>
+            <WidgetErrorBoundary resetKey={config}>
+              <definition.component
+                config={config}
+                instance={instance}
+                panelId={panelId}
+                editing={editing}
+                updateConfig={updateConfig}
+              />
+            </WidgetErrorBoundary>
+            <PluginSkew type={instance.type} />
+          </Reached>
         ) : (
           <div className="widget-message">
             Unknown widget type “{instance.type}”: is the plugin that adds it installed?
@@ -460,6 +477,46 @@ const WidgetView = memo(function WidgetView({
     </div>
   );
 });
+
+// A plugin's widget reaching a robot that runs another version of the plugin,
+// or none (its server side answers its requests): said, as it may misbehave
+function PluginSkew({ type }: { type: string }) {
+  const plugin = widgetPlugin(type);
+  const { robot } = useTarget();
+  const status = useRobotStatus();
+  if (!plugin || robot === LOCAL_ROBOT || status?.state !== 'online') {
+    return null;
+  }
+  const here = plugins().find((p) => p.name === plugin)?.version;
+  const there = status.plugins[plugin];
+  if (here === there) {
+    return null;
+  }
+  const text = there
+    ? `${plugin} ${there} on ${status.hostname}, ${here ?? '?'} on this hub`
+    : `${plugin} is not on ${status.hostname}`;
+  return (
+    <div className="plugin-skew" title={text}>
+      {text}
+    </div>
+  );
+}
+
+// What a widget reaches when not its panel's: its robot, its ROS domain
+export function ReachBadge({ robot, domainId }: { robot?: string; domainId?: number }) {
+  const { robots } = useRobotList();
+  if (robot === undefined && domainId === undefined) {
+    return null;
+  }
+  const name = robot === undefined ? null : robotName(robot, robots);
+  const domain = domainId === undefined ? null : `domain ${domainId}`;
+  const text = [name, domain].filter(Boolean).join(' · ');
+  return (
+    <span className="reach-badge" title={`Reaches ${text}, not its panel’s`}>
+      {text}
+    </span>
+  );
+}
 
 // One broken widget must not take the board (or the status bar) down.
 // Retried when its config changes.

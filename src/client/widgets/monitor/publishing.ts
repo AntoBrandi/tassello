@@ -3,7 +3,7 @@
 // until stopped or the widget goes.
 
 import type { PublishState } from '../../../shared/monitor.ts';
-import { connection, type TopicPublishOptions } from '../../connection.ts';
+import type { Connection, TopicPublishOptions } from '../../connection.ts';
 
 export interface Publishing {
   topic: string;
@@ -13,11 +13,17 @@ export interface Publishing {
 }
 
 export class Publishings {
+  // Of the widget's target
+  private readonly connection: Connection;
   private publishing = new Map<string, Publishing>();
   private readonly stops = new Map<string, () => void>();
   private readonly listeners = new Set<() => void>();
   // Of the latest, for useSyncExternalStore
   private snapshot: Publishing[] = [];
+
+  constructor(connection: Connection) {
+    this.connection = connection;
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -35,7 +41,7 @@ export class Publishings {
     const topic = options.topic;
     const continuous = options.rate > 0 && options.times === 0;
     this.set(topic, { topic, continuous, state: { count: 0, done: false, error: null } });
-    const unsubscribe = connection.publishTopic(options, (state) => {
+    const unsubscribe = this.connection.publishTopic(options, (state) => {
       this.set(topic, { topic, continuous, state });
       if (state.done) {
         this.stops.delete(topic);

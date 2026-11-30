@@ -24,7 +24,19 @@ import {
   type StatusWidgetInstance,
   type WidgetInstance,
 } from '../shared/panel.ts';
-import type { Logger } from './util.ts';
+import {
+  isRobotId,
+  LOCAL_ROBOT,
+  panelUses,
+  robotsFor,
+  sanitizeSelection,
+  usesTarget,
+  type PanelUse,
+  type RobotInfo,
+  type Target,
+  type TargetFields,
+} from '../shared/robots.ts';
+import { fileVersion, type Logger } from './util.ts';
 
 // An error the HTTP API reports to the client with its status
 export class HttpError extends Error {
@@ -73,16 +85,24 @@ export function sanitizePanel(value: unknown, id: string): Panel {
   if (value.minRole !== undefined && !isRole(value.minRole)) {
     throw new HttpError(400, 'minRole must be viewer, operator or admin');
   }
-  // null: the server's own, as missing
-  if (value.domainId !== undefined && value.domainId !== null && !isDomainId(value.domainId)) {
-    throw new HttpError(400, `domainId must be an integer between 0 and ${MAX_DOMAIN_ID}`);
-  }
   const ids = new Set<string>();
+  const { robot, domainId } = sanitizeTarget(value, 'The panel');
+  let robotPicker: string[] | undefined;
+  if (value.robotPicker !== undefined && value.robotPicker !== null) {
+    const selection = sanitizeSelection(value.robotPicker);
+    if (!selection) {
+      throw new HttpError(400, 'robotPicker must be a list of robots: "*", "#<tag>" or robots\' ids');
+    }
+    robotPicker = selection.length > 0 ? selection : undefined;
+  }
   const sanitized: Panel = {
     id,
     name,
     minRole: panelRole(value.minRole),
-    ...(isDomainId(value.domainId) && { domainId: value.domainId }),
+    ...(domainId !== undefined && { domainId }),
+    // 'local' is what no robot means, but for a picker's first choice
+    ...(robot !== undefined && (robot !== LOCAL_ROBOT || robotPicker) && { robot }),
+    ...(robotPicker && { robotPicker }),
     widgets: widgets.map((widget: unknown, index): WidgetInstance => {
       const where = `widgets[${index}]`;
       if (!isObject(widget)) {
@@ -110,6 +130,7 @@ export function sanitizePanel(value: unknown, id: string): Panel {
         w: gridNumber(widget.w, `${where}.w`, 1, MAX_SIZE),
         h: gridNumber(widget.h, `${where}.h`, 1, MAX_SIZE),
         config: (widget.config as Record<string, unknown> | undefined) ?? {},
+        ...sanitizeTarget(widget, where),
       };
     }),
   };
@@ -201,8 +222,28 @@ function sanitizeStatusBar(value: unknown): StatusWidgetInstance[] {
       x,
       w,
       config: (widget.config as Record<string, unknown> | undefined) ?? {},
+      ...sanitizeTarget(widget, where),
     };
   });
+}
+
+// The robot and the ROS domain a panel, a widget or a status widget names;
+// null as missing. A robot the hub does not have is kept: the page says so.
+function sanitizeTarget(value: Record<string, unknown>, where: string): TargetFields {
+  const fields: TargetFields = {};
+  if (value.domainId !== undefined && value.domainId !== null) {
+    if (!isDomainId(value.domainId)) {
+      throw new HttpError(400, `${where}: domainId must be an integer between 0 and ${MAX_DOMAIN_ID}`);
+    }
+    fields.domainId = value.domainId;
+  }
+  if (value.robot !== undefined && value.robot !== null) {
+    if (!isRobotId(value.robot)) {
+      throw new HttpError(400, `${where}: robot must be a robot's id (lowercase letters, digits, - and _)`);
+    }
+    fields.robot = value.robot;
+  }
+  return fields;
 }
 
 // Who saw the panel before the change, and who sees it after (its minRole:
@@ -221,6 +262,8 @@ export class PanelStore extends EventEmitter<PanelEvents> {
   readonly dir: string;
   private readonly examplesDirs: string[];
   private readonly logger: Logger;
+  // access()'s, by panel id: read again when its file changed
+  private readonly accessCache = new Map<string, { version: string; access: PanelAccess | null }>();
   // Numbers the temporary files, so that concurrent saves never share one
   private writes = 0;
 
@@ -266,12 +309,7 @@ export class PanelStore extends EventEmitter<PanelEvents> {
       try {
         const panel = await this.get(id);
         if (panel) {
-          panels.push({
-            id,
-            name: panel.name,
-            minRole: panel.minRole,
-            ...(panel.domainId !== undefined && { domainId: panel.domainId }),
-          });
+          panels.push(summaryOf(panel));
         }
       } catch (e) {
         this.logger.warn((e as Error).message);
@@ -359,6 +397,41 @@ export class PanelStore extends EventEmitter<PanelEvents> {
     return path.join(this.dir, `${id}.json`);
   }
 
+  // Who sees each panel and what its widgets reach: who may reach which
+  // robots and domains (mayUseTarget)
+  // Asked for every connection to a robot or a domain: only the panels whose
+  // file changed (here, or by hand) are read again
+  async access(): Promise<PanelAccess[]> {
+    const ids = (await fs.readdir(this.dir))
+      .filter((file) => file.endsWith('.json'))
+      .map((file) => file.slice(0, -'.json'.length))
+      .filter((id) => PANEL_ID_PATTERN.test(id))
+      .sort();
+    const found = await Promise.all(
+      ids.map(async (id) => {
+        const stat = await fs.stat(this.file(id)).catch(() => null);
+        if (!stat) {
+          return null;
+        }
+        const version = fileVersion(stat);
+        let cached = this.accessCache.get(id);
+        if (cached?.version !== version) {
+          const panel = await this.get(id).catch(() => null);
+          cached = { version, access: panel && { minRole: panel.minRole, uses: panelUses(panel) } };
+          this.accessCache.set(id, cached);
+        }
+        return cached.access;
+      }),
+    );
+    const present = new Set(ids);
+    for (const id of this.accessCache.keys()) {
+      if (!present.has(id)) {
+        this.accessCache.delete(id);
+      }
+    }
+    return found.filter((access) => access !== null);
+  }
+
   // Through a temporary file, so that a crash never leaves half a panel.
   // flag 'wx' fails if the panel exists.
   private async write(panel: Panel, flag: 'w' | 'wx'): Promise<void> {
@@ -410,18 +483,47 @@ export function seesPanel(role: Role, minRole: Role | null | undefined): boolean
   return roleAtLeast(role, minRole ?? 'admin');
 }
 
-// Whether a user may reach a ROS domain (a page connects on its panel's): the
-// server's own, any for administrators (who make the panels), else those of
-// the panels they see. A domain is a ROS node on it: not made for whoever asks.
-export function mayUseDomain(
+export function summaryOf(panel: Panel): PanelSummary {
+  return {
+    id: panel.id,
+    name: panel.name,
+    minRole: panel.minRole,
+    ...(panel.domainId !== undefined && { domainId: panel.domainId }),
+    ...(panel.robot !== undefined && { robot: panel.robot }),
+    ...(panel.robotPicker !== undefined && { robotPicker: panel.robotPicker }),
+  };
+}
+
+export interface PanelAccess {
+  minRole: Role;
+  uses: PanelUse[];
+}
+
+// Whether a user may reach a target: a robot ('local': this server) and a ROS
+// domain on it. Its own domain (null), on this server or on a robot their role
+// reaches; any for administrators (who make the panels); else those the panels
+// they see reach. A domain is a ROS node on it: not made for whoever asks.
+// serverDomainId: this server's, the same as none.
+export function mayUseTarget(
   role: Role,
-  domainId: number,
+  target: Target,
   serverDomainId: number,
-  panels: readonly PanelSummary[],
+  panels: readonly PanelAccess[],
+  robots: readonly RobotInfo[],
 ): boolean {
-  return (
-    domainId === serverDomainId ||
-    role === 'admin' ||
-    panels.some((panel) => panel.domainId === domainId && maySeePanel(role, panel))
+  if (role === 'admin') {
+    return true;
+  }
+  const reachable = robotsFor(role, robots);
+  if (target.robot !== LOCAL_ROBOT && !reachable.some((robot) => robot.id === target.robot)) {
+    return false;
+  }
+  const domainId = target.robot === LOCAL_ROBOT && target.domainId === serverDomainId ? null : target.domainId;
+  if (domainId === null) {
+    return true;
+  }
+  const wanted = { robot: target.robot, domainId };
+  return panels.some(
+    (panel) => maySeePanel(role, panel) && panel.uses.some((use) => usesTarget(use, wanted, reachable)),
   );
 }

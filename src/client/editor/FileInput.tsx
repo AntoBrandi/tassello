@@ -4,7 +4,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { api, imageUrl, type DirectoryListing, type FileKind } from '../api.ts';
+import type { DirectoryListing, FileKind } from '../api.ts';
+import { useApi } from '../target.tsx';
 import { Modal } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
 
@@ -35,10 +36,11 @@ export function FileInput({
   children,
   ...input
 }: InputProps & { kind: keyof typeof INPUTS; children: (props: InputProps) => ReactNode }) {
+  const api = useApi();
   const [browsing, setBrowsing] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const url = kind === 'image' ? imageUrl(input.value) : null;
+  const url = kind === 'image' ? api.imageUrl(input.value) : null;
 
   const upload = async (file: File | undefined) => {
     if (!file) {
@@ -114,6 +116,7 @@ export function FileBrowser({
   onChoose: (path: string) => void;
   onClose: () => void;
 }) {
+  const api = useApi();
   const [dir, setDir] = useState(() => {
     if (!start.startsWith('/') && !start.startsWith('~/')) {
       return '~';
@@ -193,7 +196,7 @@ export function FileBrowser({
           </ul>
           {preview && (
             <div className="file-browser-preview">
-              {selected ? <img src={imageUrl(selected) ?? ''} alt={selected} /> : <span>Select an image to preview it</span>}
+              {selected ? <img src={api.imageUrl(selected) ?? ''} alt={selected} /> : <span>Select an image to preview it</span>}
             </div>
           )}
         </div>

@@ -9,6 +9,10 @@
 // tassello/viewer (see viewer.ts), which brings three.js.
 
 // Widgets, status widgets, displays and plugins
+import type { Connection } from '../connection.ts';
+import { shownConnection } from '../connections.ts';
+import { chartNow as chartNowOf } from '../widgets/plot/PlotChart.tsx';
+
 export {
   defineWidget,
   defineStatusWidget,
@@ -29,14 +33,30 @@ export {
 export { StatusReadout, type StatusReadoutProps, type StatusTone } from '../widgets/status/StatusReadout.tsx';
 export { STATUS_COLUMNS } from '../../shared/panel.ts';
 
-// The robot: ROS topics, services and TF, the plugins' server sides, commands
+// What a widget reaches: its robot ('local': this server) and ROS domain, its
+// connection (ROS topics, services and TF, the plugins' server sides) and its
+// REST API (files, uploads), from the page: its panel's, or its own, or each
+// robot's in a multi-robot widget (RobotScope)
 export {
-  connection,
+  useConnection,
+  useApi,
+  useTarget,
+  useMay,
+  useRobot,
+  useRobots,
+  useRobotStatus,
+  RobotScope,
   useConnectionStatus,
   useTopic,
   useTf,
   useTfFrames,
   useCommandState,
+  type TopicState,
+} from '../target.tsx';
+// Of before: the shown panel's connection, for widgets that do not ask for
+// theirs (useConnection()), which then reach their panel's robot only
+export { connection } from '../connections.ts';
+export {
   type BehaviorTreeFileHandlers,
   type BehaviorTreeFileOptions,
   type BehaviorTreeHandlers,
@@ -45,7 +65,6 @@ export {
   type BehaviorTreePlaybackRequest,
   type Connection,
   type ConnectionStatus,
-  type TopicState,
   type TopicHandlers,
   type TopicOptions,
   type PluginStreamHandlers,
@@ -76,7 +95,17 @@ export {
   type ActionHandlers,
   type ActionOptions,
 } from '../connection.ts';
-export { imageUrl, fsApi, ApiError, type Upload } from '../api.ts';
+// Of before: the shown panel's (useApi() has the widget's)
+export { imageUrl, fsApi, ApiError, type Upload, type TargetApi, type FsApi } from '../api.ts';
+// A hub's robots (tassello --hub)
+export {
+  ALL_ROBOTS,
+  LOCAL_ROBOT,
+  type RobotInfo,
+  type RobotStatus,
+  type RobotState,
+  type Target,
+} from '../../shared/robots.ts';
 
 // Who signed in: currentUser() is null only while signing in; may('operator')
 // tells whether their role allows what an operator does
@@ -94,7 +123,12 @@ export { FileBrowser } from '../editor/FileInput.tsx';
 export type { FileKind } from '../api.ts';
 // The Plot widget's chart: series over time, zoomed and panned, live or not, on the server's
 // clock or another (now)
-export { PlotChart, chartNow, type ChartSeries } from '../widgets/plot/PlotChart.tsx';
+export { PlotChart, type ChartSeries } from '../widgets/plot/PlotChart.tsx';
+// Of the server the connection reaches; the shown panel's if not given, as
+// the plugins of before call it
+export function chartNow(connection: Connection = shownConnection()): number {
+  return chartNowOf(connection);
+}
 export { SeriesBuffer, type View as PlotView } from '../widgets/plot/model.ts';
 export * from '../icons.tsx';
 

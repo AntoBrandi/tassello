@@ -1,13 +1,12 @@
 // A disk's use, as the file manager's overview has it (see
 // src/server/disks.ts): of the one mounted where chosen, else of the fullest,
-// with a bar of it. The disks are read every 30 s while the page is shown, as
-// the file manager reads them, once for all the page's disk status widgets.
+// with a bar of it. The disks are read as the file manager reads them, once
+// for all the page's widgets showing a server's (../disks.ts).
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 
-import type { FsDisk } from '../../../shared/file_manager.ts';
-import { fsApi } from '../../api.ts';
 import { HardDriveIcon } from '../../icons.tsx';
+import { useDisks } from '../disks.ts';
 import { defineStatusWidget, type StatusWidgetProps } from '../types.ts';
 import { diskReading } from './model.ts';
 import { StatusReadout } from './StatusReadout.tsx';
@@ -18,75 +17,6 @@ interface DiskStatusConfig {
   warnAbove: number;
   criticalAbove: number;
   bar: boolean;
-}
-
-interface Disks {
-  // null until read
-  disks: FsDisk[] | null;
-  // Of the last reading; the disks read before are kept
-  error: string | null;
-}
-
-const DISKS_MS = 30_000;
-
-const listeners = new Set<(disks: Disks) => void>();
-let latest: Disks = { disks: null, error: null };
-let timer: ReturnType<typeof setInterval> | null = null;
-let reading = false;
-
-function publish(disks: Disks): void {
-  latest = disks;
-  for (const listener of listeners) {
-    listener(disks);
-  }
-}
-
-function read(): void {
-  if (reading || document.visibilityState !== 'visible') {
-    return;
-  }
-  reading = true;
-  fsApi
-    .disks()
-    .then(
-      (disks) => publish({ disks, error: null }),
-      (e: unknown) => publish({ disks: latest.disks, error: e instanceof Error ? e.message : String(e) }),
-    )
-    .finally(() => {
-      reading = false;
-    });
-}
-
-// Shown again: read now rather than at the next tick
-function onVisibility(): void {
-  if (document.visibilityState === 'visible') {
-    read();
-  }
-}
-
-// Returns the unwatch function
-function watchDisks(listener: (disks: Disks) => void): () => void {
-  listeners.add(listener);
-  listener(latest);
-  if (!timer) {
-    read();
-    timer = setInterval(read, DISKS_MS);
-    document.addEventListener('visibilitychange', onVisibility);
-  }
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && timer) {
-      clearInterval(timer);
-      timer = null;
-      document.removeEventListener('visibilitychange', onVisibility);
-    }
-  };
-}
-
-function useDisks(): Disks {
-  const [disks, setDisks] = useState(latest);
-  useEffect(() => watchDisks(setDisks), []);
-  return disks;
 }
 
 // The robot's disks, for the property

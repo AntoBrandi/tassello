@@ -19,7 +19,6 @@ import {
   type NetworkRequest,
   type WifiNetwork,
 } from '../../../shared/networking.ts';
-import { connection as robot } from '../../connection.ts';
 import { useDialogs } from '../../dialogs.tsx';
 import {
   BookmarkIcon,
@@ -31,6 +30,7 @@ import {
   WifiOffIcon,
 } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useConnection, useNetwork, useServerNow } from '../../target.tsx';
 import { ContextMenu, type MenuItem } from '../file_manager/parts.tsx';
 import { errorMessage } from '../file_manager/folders.ts';
 import { defineWidget, type WidgetProps } from '../types.ts';
@@ -69,18 +69,10 @@ const VIEWS: { view: View; label: string; title: string; Icon: typeof WifiIcon }
   { view: 'devices', label: 'Interfaces', title: 'The interfaces, their addresses', Icon: NetworkIcon },
 ];
 
-function useNow(periodMs: number): number {
-  const [now, setNow] = useState(() => robot.serverNow());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(robot.serverNow()), periodMs);
-    return () => clearInterval(timer);
-  }, [periodMs]);
-  return now;
-}
-
 function NetworkingWidget({ config }: WidgetProps<NetworkingConfig>) {
+  const robot = useConnection();
   const dialogs = useDialogs();
-  const [state, setState] = useState<PageState | null>(null);
+  const state: PageState | null = useNetwork();
   const [view, setView] = useState<View>(config.view);
   const [text, setText] = useState('');
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -88,10 +80,9 @@ function NetworkingWidget({ config }: WidgetProps<NetworkingConfig>) {
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const rootRef = useRef<HTMLDivElement>(null);
-  const now = useNow(5000);
+  const now = useServerNow(5000);
 
   useEffect(() => setView(config.view), [config.view]);
-  useEffect(() => robot.subscribeNetwork(setState), []);
 
   // Measured once shown: the first update makes it
   const ready = state !== null;
@@ -119,7 +110,7 @@ function NetworkingWidget({ config }: WidgetProps<NetworkingConfig>) {
 
   // Runs the request, says how it went; resolves with its error, if any
   const run = (request: Exclude<NetworkRequest, { action: 'secrets' }>, done: string | null): Promise<string | null> =>
-    act(request, done, state ? cutsOff(state, request) !== null : false).then(
+    act(robot, request, done, state ? cutsOff(state, request) !== null : false).then(
       () => null,
       (e: unknown) => errorMessage(e),
     );

@@ -1,7 +1,8 @@
 // A robot's description (URDF) as three.js objects: its meshes, from the
-// robot's ROS packages, its materials as ROS reads them, and the arrows that
-// show a joint's motion (an arc around a revolute joint's axis, a straight
-// arrow along a prismatic one's).
+// robot's ROS packages (through the REST API of the server it is reached on),
+// its materials as ROS reads them, and the arrows that show a joint's motion
+// (an arc around a revolute joint's axis, a straight arrow along a prismatic
+// one's).
 
 import {
   ConeGeometry,
@@ -19,25 +20,34 @@ import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import URDFLoader, { type URDFJoint, type URDFLink, type URDFRobot } from 'urdf-loader';
 
+import type { TargetApi } from '../../../api.ts';
+
+// Without one given, the API of the shown panel's target (shownApi): for the
+// plugins' displays of before, which do not give their viewer's (a display's
+// api)
+
 // package:// is resolved by URDFLoader.packages; a file:// path into a ROS
 // package's share directory (xacro's $(find ...)) is mapped to its package
-function meshUrl(url: string): string {
+function meshUrl(url: string, api: TargetApi): string {
   const shared = /^file:\/\/.*\/share\/([^/]+)\/(.+)$/.exec(url);
-  return shared ? `/api/packages/${shared[1]}/${shared[2]}` : url;
+  return shared ? api.packageUrl(shared[1], shared[2]) : url;
 }
 
 // A mesh resource's URL, as a marker gives it: package://, a file:// into a
-// package's share directory, or http(s)://
-export function resourceUrl(url: string): string {
+// package's share directory, or http(s)://. api: of the robot's server (a
+// display's api).
+export function resourceUrl(url: string, api: TargetApi): string {
   const packaged = /^package:\/\/([^/]+)\/(.+)$/.exec(url.trim());
-  return packaged ? `/api/packages/${encodeURIComponent(packaged[1])}/${packaged[2]}` : meshUrl(url.trim());
+  return packaged ? api.packageUrl(packaged[1], packaged[2]) : meshUrl(url.trim(), api);
 }
 
 // A mesh, from the robot's packages: STL and OBJ of the material given,
 // Collada with its own. Rejects if it cannot be loaded.
-export function loadMeshResource(url: string, material: Material): Promise<Object3D> {
+export function loadMeshResource(url: string, material: Material, api: TargetApi): Promise<Object3D> {
   return new Promise((resolve, reject) => {
-    loadMesh(resourceUrl(url), new LoadingManager(), material, (mesh, error) => (error ? reject(error) : resolve(mesh)));
+    loadMesh(resourceUrl(url, api), new LoadingManager(), material, (mesh, error) =>
+      error ? reject(error) : resolve(mesh),
+    );
   });
 }
 
@@ -104,20 +114,23 @@ export interface LoadedRobot {
 }
 
 // Throws if the description is not a robot's. onMesh: a mesh came, or failed.
+// api: of the robot's server (a display's api).
 export function loadRobot(
   urdf: string,
   onProgress: (loaded: number, total: number) => void,
   onMesh: () => void,
+  api: TargetApi,
 ): LoadedRobot {
   const manager = new LoadingManager();
   const loader = new URDFLoader(manager);
   loader.parseCollision = false;
-  loader.packages = (name: string) => `/api/packages/${encodeURIComponent(name)}`;
+  // A package's folder: its files' URLs without their path
+  loader.packages = (name: string) => api.packageUrl(name, '').replace(/\/$/, '');
   const failed: string[] = [];
   let meshes = 0;
   loader.loadMeshCb = (url, meshManager, material, done) => {
     meshes++;
-    loadMesh(meshUrl(url), meshManager, material, (mesh, error) => {
+    loadMesh(meshUrl(url, api), meshManager, material, (mesh, error) => {
       if (error) {
         failed.push(url);
       }

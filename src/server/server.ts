@@ -3,8 +3,9 @@
 // WebSocket (/ws, see ../shared/protocol.ts) through which the widgets reach
 // ROS and the shell. Started by the command line (cli.ts).
 //
-// The port and the panels directory are also ROS parameters, whose defaults
-// are the options given: --ros-args -p port:=8000 -p panels_dir:=<dir>
+// The port, the panels directory and the hub are also ROS parameters, whose
+// defaults are the options given: --ros-args -p port:=8000 -p panels_dir:=<dir>
+// -p hub:=true
 //
 // Who may do what is auth.ts's: a page's WebSocket opens only for a signed-in
 // user, from the dashboard's own pages, and each of its messages needs a role
@@ -21,25 +22,40 @@ import os from 'node:os';
 import path from 'node:path';
 
 import rclnodejs from 'rclnodejs';
-import { WebSocketServer } from 'ws';
+import { WebSocketServer, type WebSocket } from 'ws';
 
-import type { AuthUser, Role } from '../shared/auth.ts';
+import { roleAtLeast, type AuthUser, type Role } from '../shared/auth.ts';
 import { isDomainId, MAX_DOMAIN_ID } from '../shared/panel.ts';
-import { Auth, type Identity } from './auth.ts';
+import { PROTOCOL_VERSION, type ServerInfo } from '../shared/protocol.ts';
+import { LOCAL_ROBOT } from '../shared/robots.ts';
+import { ACTING_USER_HEADER, Auth, type Identity } from './auth.ts';
 import { BehaviorTreeFiles } from './behavior_tree_files.ts';
 import { CommandRunner } from './commands.ts';
 import { RosDomains, type RosDomain } from './domains.ts';
 import { createRequestHandler } from './http.ts';
+import { Hub, type Ending } from './hub.ts';
+import { HubLinkSession } from './hub_link.ts';
 import { makeMessageCode } from './message_code.ts';
 import { Networking } from './networking.ts';
-import { HttpError, mayUseDomain, PanelRoles, PanelStore, seesPanel } from './panels.ts';
+import { HttpError, mayUseTarget, PanelRoles, PanelStore, seesPanel } from './panels.ts';
 import { findPlugins, PluginHost, readPlugin, type Plugin } from './plugins.ts';
+import { ProcessRunner } from './processes.ts';
 import { Session } from './session.ts';
 import { SystemMonitor } from './system.ts';
 import { SystemdServices } from './systemd.ts';
 import { Terminals } from './terminals.ts';
+import { TokenStore } from './tokens.ts';
 import { UserStore } from './users.ts';
-import { defaultAuthDirectory, defaultPanelsDirectory, errorMessage, keepSecret, tasselloRoot } from './util.ts';
+import {
+  defaultAuthDirectory,
+  defaultPanelsDirectory,
+  errorMessage,
+  keepAlive,
+  keepSecret,
+  refuseUpgrade,
+  tasselloRoot,
+  tasselloVersion,
+} from './util.ts';
 
 export interface ServerOptions {
   port: number;
@@ -65,11 +81,9 @@ export interface ServerOptions {
   anonymousRole?: 'viewer' | null;
   // The sites that may frame the page (util.ts checkFrameAncestors)
   frameAncestors?: string;
+  // A hub: its pages may also reach other robots' Tassellos (hub.ts)
+  hub: boolean;
 }
-
-// Connections that miss a ping for this long are dropped: a page whose
-// network vanished never closes its socket by itself
-const HEARTBEAT_MS = 10_000;
 
 // Resolves once the server listens; the process exits when it stops
 export async function startServer(options: ServerOptions): Promise<void> {
@@ -88,6 +102,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
   const panelsDir =
     String(parameter('panels_dir', rclnodejs.ParameterType.PARAMETER_STRING, options.panelsDir ?? '')) ||
     defaultPanelsDirectory();
+  const isHub = Boolean(parameter('hub', rclnodejs.ParameterType.PARAMETER_BOOL, options.hub));
 
   const root = tasselloRoot();
   const wwwDir = existsSync(path.join(root, 'dist', 'www', 'index.html')) ? path.join(root, 'dist', 'www') : null;
@@ -132,7 +147,9 @@ export async function startServer(options: ServerOptions): Promise<void> {
   // panels
   const domains = new RosDomains(node, logger, uploadsDir);
   logger.info(`ROS domain ${domains.serverDomainId}`);
-  const commands = new CommandRunner(store, logger);
+  // The commands of the buttons, and those hubs run here
+  const processes = new ProcessRunner(logger);
+  const commands = new CommandRunner(store, logger, processes);
   const systemd = new SystemdServices(logger);
   const terminals = new Terminals(logger);
   const networking = new Networking(logger);
@@ -149,6 +166,8 @@ export async function startServer(options: ServerOptions): Promise<void> {
     anonymousRole: options.anonymousRole ?? null,
     hostname: os.hostname(),
     logger,
+    tokens: new TokenStore(path.join(authDir, 'tokens.json')),
+    hub: isHub,
   });
   await auth.init();
   // The password hashes: never in a page, whatever reads files for one
@@ -218,7 +237,13 @@ export async function startServer(options: ServerOptions): Promise<void> {
     const reachable =
       id === domains.serverDomainId ||
       user.role === 'admin' ||
-      mayUseDomain(user.role, id, domains.serverDomainId, await store.list());
+      mayUseTarget(
+        user.role,
+        { robot: LOCAL_ROBOT, domainId: id },
+        domains.serverDomainId,
+        await store.access(),
+        hub?.robotsFor(user.role) ?? [],
+      );
     if (!reachable) {
       throw new HttpError(403, `None of your panels is on ROS domain ${id}`);
     }
@@ -230,6 +255,39 @@ export async function startServer(options: ServerOptions): Promise<void> {
     }
   }
 
+  // What is connected, with who it is: ended when they sign out, or may no
+  // longer do what they did
+  const signedIn = new Map<Ending, Identity>();
+
+  // A hub: its robots, and what it relays to them
+  const hub = isHub
+    ? new Hub({
+        auth,
+        panels: store,
+        commands,
+        robotsFile: path.join(authDir, 'robots.json'),
+        hostname: os.hostname(),
+        serverDomainId: domains.serverDomainId,
+        logger,
+        register: (connection, identity) => {
+          signedIn.set(connection, identity);
+          return () => signedIn.delete(connection);
+        },
+        keepAlive: (ws, what) => keepAlive(ws, what, logger),
+      })
+    : null;
+  await hub?.start();
+
+  const pluginVersions = Object.fromEntries(plugins.map((plugin) => [plugin.name, plugin.version]));
+  const info = (): ServerInfo => ({
+    hostname: os.hostname(),
+    version: tasselloVersion(),
+    protocol: PROTOCOL_VERSION,
+    hub: isHub,
+    auth: auth.enabled,
+    domainId: domains.serverDomainId,
+    plugins: pluginVersions,
+  });
   const handler = createRequestHandler({
     store,
     wwwDir,
@@ -239,6 +297,8 @@ export async function startServer(options: ServerOptions): Promise<void> {
     tls: options.tls !== undefined,
     frameAncestors: options.frameAncestors,
     uploadsDir,
+    info,
+    hub: hub ?? undefined,
     topics: async (user, domain) =>
       (await domainFor(user, domain)).node
         .getTopicNamesAndTypes()
@@ -248,43 +308,55 @@ export async function startServer(options: ServerOptions): Promise<void> {
   const server = options.tls
     ? createTlsServer({ cert: readFileSync(options.tls.cert), key: readFileSync(options.tls.key) }, handler)
     : createServer(handler);
+  // Uploads and downloads of the File Manager take as long as they take
+  server.requestTimeout = 0;
 
-  // Who each connection is, and on which ROS domain, from its upgrade request
-  const identities = new WeakMap<IncomingMessage, { identity: Identity; domain: RosDomain }>();
-  // The pages' messages are small: velocities, subscriptions
-  const wss = new WebSocketServer({
-    server,
-    path: '/ws',
-    maxPayload: 1024 * 1024,
-    verifyClient: ({ req }, done) => {
+  // The WebSockets: the pages' (/ws), the hubs' links (/hub-link), and a
+  // hub's pages' to its robots (/robots/<id>/ws). The pages' messages are
+  // small: velocities, subscriptions.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+  const linkServer = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => socket.destroy());
+    const { pathname, searchParams } = new URL(req.url ?? '/', 'http://localhost');
+    const refuse = (status: number, reason: string) => refuseUpgrade(socket, status, reason);
+    if (pathname === '/ws') {
       auth.verifyUpgrade(req).then(
-        async (result) => {
-          if (!('user' in result)) {
-            done(false, result.status, result.reason);
-            return;
+        async (identity) => {
+          if (!('user' in identity)) {
+            return refuse(identity.status, identity.reason);
           }
           // Before the connection opens: its first messages need the domain
+          let domain: RosDomain;
           try {
-            const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
-            identities.set(req, { identity: result, domain: await domainFor(result.user, query.get('domain')) });
-            done(true);
+            domain = await domainFor(identity.user, searchParams.get('domain'));
           } catch (e) {
-            done(false, e instanceof HttpError ? e.status : 500, errorMessage(e));
+            return refuse(e instanceof HttpError ? e.status : 500, errorMessage(e));
           }
+          wss.handleUpgrade(req, socket, head, (ws) => onPage(ws, req, identity, domain));
         },
-        () => done(false, 500),
+        () => refuse(500, 'Internal error'),
       );
-    },
-  });
-  // Pages connected, with who they are
-  const signedIn = new Map<Session, Identity>();
-  wss.on('connection', (ws, req) => {
-    const upgrade = identities.get(req);
-    if (!upgrade) {
-      ws.close(4401, 'Sign in first');
-      return;
+    } else if (pathname === '/hub-link') {
+      auth.identify(req).then(
+        (identity) => {
+          // A hub, with its token, for itself: no page, no user of its own
+          if (!identity?.token || req.headers.origin !== undefined || req.headers[ACTING_USER_HEADER] !== undefined) {
+            return refuse(401, 'Only for a hub, with an access token of this server');
+          }
+          linkServer.handleUpgrade(req, socket, head, (ws) => onLink(ws, req, identity));
+        },
+        () => refuse(500, 'Internal error'),
+      );
+    } else if (pathname.startsWith('/robots/') && hub) {
+      hub.upgrade(req, socket, head);
+    } else {
+      refuse(404, 'No WebSocket here');
     }
-    const { identity, domain } = upgrade;
+  });
+
+  function onPage(ws: WebSocket, req: IncomingMessage, identity: Identity, domain: RosDomain): void {
     const session = new Session(
       ws,
       {
@@ -301,6 +373,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
         plugins: host,
         panelRoles,
         hostname: os.hostname(),
+        robots: hub,
       },
       identity.user,
       () => identity.session && auth.touch(identity.session),
@@ -308,49 +381,72 @@ export async function startServer(options: ServerOptions): Promise<void> {
     );
     sessions.add(session);
     signedIn.set(session, identity);
-    logger.debug(`Page connected from ${req.socket.remoteAddress}, on ROS domain ${domain.id}`);
-    let alive = true;
-    ws.on('pong', () => {
-      alive = true;
-    });
-    const heartbeat = setInterval(() => {
-      if (!alive) {
-        logger.warn(`Page at ${req.socket.remoteAddress} stopped answering: dropping it`);
-        ws.terminate();
-        return;
-      }
-      alive = false;
-      ws.ping();
-    }, HEARTBEAT_MS);
+    logger.debug(`Page connected from ${req.socket.remoteAddress} (${identity.user.username}), on ROS domain ${domain.id}`);
+    keepAlive(ws, `Page at ${req.socket.remoteAddress}`, logger);
     ws.on('close', () => {
-      clearInterval(heartbeat);
       signedIn.delete(session);
       if (sessions.delete(session)) {
         session.close();
       }
     });
     ws.on('error', (e) => logger.warn(`WebSocket error: ${errorMessage(e)}`));
-  });
+  }
+
+  function onLink(ws: WebSocket, req: IncomingMessage, identity: Identity): void {
+    const link = new HubLinkSession(ws, identity, {
+      processes,
+      hostname: os.hostname(),
+      version: tasselloVersion(),
+      serverDomainId: domains.serverDomainId,
+      plugins: pluginVersions,
+      logger,
+    });
+    signedIn.set(link, identity);
+    logger.info(`Hub linked: ${identity.user.username} (${identity.user.role}), from ${req.socket.remoteAddress}`);
+    keepAlive(ws, `Hub ${identity.user.username}`, logger);
+    ws.on('close', () => {
+      signedIn.delete(link);
+      link.close();
+      logger.info(`Hub unlinked: ${identity.user.username}`);
+    });
+    ws.on('error', (e) => logger.warn(`Hub link: ${errorMessage(e)}`));
+  }
 
   // Signed out, or no longer allowed what they were: their pages connect again
-  // (or go back to the sign-in), as who they are now
-  async function recheck(only: string | null): Promise<void> {
-    for (const [session, identity] of signedIn) {
-      if (!identity.session || (only !== null && identity.user.username !== only)) {
+  // (or go back to the sign-in), as who they are now; a hub's, as its token
+  // allows now
+  async function recheck(only: { username?: string; token?: string } | null): Promise<void> {
+    for (const [connection, identity] of signedIn) {
+      if (identity.token) {
+        if (only && only.token !== identity.token) {
+          continue;
+        }
+        const role = auth.tokenRole(identity.token);
+        if (role === null) {
+          connection.end(4401, 'Access token removed');
+        } else if (!roleAtLeast(role, identity.user.role)) {
+          connection.end(4403, 'Role changed');
+        }
+        continue;
+      }
+      if (!identity.session || (only && only.username !== identity.user.username)) {
         continue;
       }
       const user = await auth.lookup(identity.session);
       if (!user) {
-        session.end(4401, 'Signed out');
+        connection.end(4401, 'Signed out');
       } else if (user.role !== identity.user.role) {
-        session.end(4403, 'Role changed');
+        connection.end(4403, 'Role changed');
       }
     }
   }
-  auth.on('changed', (username) => void recheck(username));
+  auth.on('changed', (username) => void recheck({ username }));
+  auth.on('token', (token) => void recheck({ token }));
   // Sessions that expired meanwhile
   const sweep = setInterval(() => void recheck(null), 60_000);
   sweep.unref();
+  // The tokens the command line changed (tassello tokens): told as 'token'
+  const stopTokensWatch = auth.tokens.watch(2000, (e) => logger.warn(`Access tokens: ${errorMessage(e)}`));
 
   let stopping = false;
   function shutdown(code: number): void {
@@ -358,21 +454,24 @@ export async function startServer(options: ServerOptions): Promise<void> {
       return;
     }
     stopping = true;
+    hub?.stop();
     commands.stopAll();
     systemd.stopAll();
     terminals.stopAll();
     networking.stopAll();
     system.stop();
     clearInterval(sweep);
+    stopTokensWatch();
     // Stops the robot if a page was driving it, while the node still runs
     for (const session of sessions) {
       session.close();
     }
     sessions.clear();
-    for (const ws of wss.clients) {
+    for (const ws of [...wss.clients, ...linkServer.clients]) {
       ws.terminate();
     }
     wss.close();
+    linkServer.close();
     server.close();
     behaviorTreeFiles.stopAll();
     for (const domain of domains.all()) {
@@ -399,9 +498,6 @@ export async function startServer(options: ServerOptions): Promise<void> {
     logger.error(`HTTP server: ${errorMessage(e)}`);
     shutdown(1);
   });
-  // The WebSocket server repeats the HTTP server's errors, handled above: the
-  // process would die of an unhandled 'error' event first
-  wss.on('error', () => {});
   node.spin();
   await new Promise<void>((resolve) => server.listen(port, options.host, resolve));
   logger.info(`Dashboard at ${options.tls ? 'https' : 'http'}://${os.hostname()}:${port}`);

@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react';
 
 import type { SystemUpdate } from '../../../shared/protocol.ts';
 import type { SystemSample } from '../../../shared/system.ts';
-import { connection } from '../../connection.ts';
 import { ChipIcon } from '../../icons.tsx';
+import { useConnection } from '../../target.tsx';
 import { defineStatusWidget, type StatusWidgetProps } from '../types.ts';
 import { cpuShare, cpuTitle, loadTone, sparkline, type ChartPoint } from './model.ts';
 import { StatusReadout } from './StatusReadout.tsx';
@@ -52,8 +52,12 @@ function update(state: State, message: SystemUpdate): State {
 }
 
 function CpuStatus({ config }: StatusWidgetProps<CpuStatusConfig>) {
+  const connection = useConnection();
   const [state, setState] = useState<State>({ sample: null, cpu: null, points: [], error: null });
-  useEffect(() => connection.subscribeSystem((message) => setState((current) => update(current, message))), []);
+  useEffect(
+    () => connection.subscribeSystem((message) => setState((current) => update(current, message))),
+    [connection],
+  );
 
   const { sample, error } = state;
   if (!sample) {

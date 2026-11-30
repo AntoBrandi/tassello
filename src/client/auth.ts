@@ -2,7 +2,7 @@
 // src/shared/auth.ts). Read once when the page loads: signing in or out, or a
 // change of role, loads the page again.
 
-import type { AuthStatus, AuthUser, Role, UserInfo } from '../shared/auth.ts';
+import type { AuthStatus, AuthUser, NewToken, Role, TokenInfo, UserInfo } from '../shared/auth.ts';
 import { roleAtLeast } from '../shared/auth.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 
@@ -60,6 +60,16 @@ function restart(): void {
   }
 }
 
+// A hub (tassello --hub): its panels and widgets may reach other robots
+export function isHub(): boolean {
+  return status?.hub ?? false;
+}
+
+// This server's name
+export function serverHostname(): string {
+  return status?.hostname ?? '';
+}
+
 // Watching without signing in (--anonymous-role viewer)
 export function isGuest(): boolean {
   return status?.anonymous ?? false;
@@ -86,6 +96,10 @@ export const auth = {
     changes: { displayName?: string; role?: Role; password?: string; disabled?: boolean },
   ) => request<UserInfo>('PATCH', `/api/auth/users/${encodeURIComponent(username)}`, changes),
   removeUser: (username: string) => request<void>('DELETE', `/api/auth/users/${encodeURIComponent(username)}`),
+  // The access tokens this server gave hubs
+  listTokens: () => request<TokenInfo[]>('GET', '/api/auth/tokens'),
+  addToken: (name: string, role: Role) => request<NewToken>('POST', '/api/auth/tokens', { name, role }),
+  removeToken: (id: string) => request<void>('DELETE', `/api/auth/tokens/${encodeURIComponent(id)}`),
 };
 
 let checking = false;

@@ -7,10 +7,12 @@ import { randomUUID } from 'node:crypto';
 
 import { WebSocket } from 'ws';
 
-import { notAllowedMessage, requiredRole, roleAtLeast, type AuthUser } from '../shared/auth.ts';
+import { notAllowedMessage, requiredRole, roleAtLeast, type AuthUser, type Role } from '../shared/auth.ts';
+import type { RobotInfo, RobotStatus } from '../shared/robots.ts';
 import { MAX_TRUNCATE, MAX_WINDOW } from '../shared/monitor.ts';
 import { RELAY_ACTIONS, type MuxControl, type RelayAction } from '../shared/twist_mux.ts';
 import {
+  PROTOCOL_VERSION,
   FRAME_HEADER_BYTES,
   type ClientMessage,
   type GridStyle,
@@ -52,6 +54,16 @@ export interface SessionServices extends RosServices {
   // Who sees each panel: its commands are theirs only
   panelRoles: PanelRoles;
   hostname: string;
+  // A hub's robots (tassello --hub), null if not a hub
+  robots: RobotsWatch | null;
+}
+
+// A hub's robots, as each role sees them
+export interface RobotsWatch {
+  robotsFor(role: Role): RobotInfo[];
+  statusesFor(role: Role): RobotStatus[];
+  // Told when they change; returns what stops it
+  onChange(listener: () => void): () => void;
 }
 
 // The same error is reported to the page at most this often: a teleop widget
@@ -191,13 +203,21 @@ export class Session implements FrameSink, PluginSession {
       user,
       domainId: services.domainId,
       serverDomainId: services.serverDomainId,
+      protocol: PROTOCOL_VERSION,
     });
     this.send({
       type: 'commands',
-      states: services.commands
-        .snapshot()
-        .filter((state) => seesPanel(user.role, services.panelRoles.known(state.panelId))),
+      // A hub's users see its panels' commands, not this server's (on the
+      // hub's own connection)
+      states: this.viaHub
+        ? []
+        : services.commands.snapshot().filter((state) => seesPanel(user.role, services.panelRoles.known(state.panelId))),
     });
+  }
+
+  // Its page is a hub's, reaching this server for a user of the hub
+  get viaHub(): boolean {
+    return this.user.provider === 'hub';
   }
 
   send(message: ServerMessage): void {
@@ -844,6 +864,26 @@ export class Session implements FrameSink, PluginSession {
         );
         return;
 
+      case 'robots.subscribe': {
+        const id = subscriptionId(message.id);
+        this.unsubscribe(id);
+        const robots = services.robots;
+        if (!robots) {
+          this.sendStreamStatus(id, 'error', 'This server reaches no robots: it is not a hub (tassello --hub)');
+          return;
+        }
+        const send = () =>
+          this.send({
+            type: 'robots',
+            id,
+            robots: robots.robotsFor(this.user.role),
+            statuses: robots.statusesFor(this.user.role),
+          });
+        send();
+        this.subscriptions.set(id, robots.onChange(send));
+        return;
+      }
+
       case 'system.subscribe': {
         const id = subscriptionId(message.id);
         this.unsubscribe(id);
@@ -988,6 +1028,7 @@ export class Session implements FrameSink, PluginSession {
       case 'command.stop': {
         const panelId = string(message.panelId, 'panelId');
         const widgetId = string(message.widgetId, 'widgetId');
+        const robot = optionalString(message.robot) || null;
         const run = message.type === 'command.run';
         services.panelRoles
           .of(panelId)
@@ -997,9 +1038,9 @@ export class Session implements FrameSink, PluginSession {
               throw new Error(`Panel "${panelId}" has no widget "${widgetId}" running a command: is it saved?`);
             }
             if (run) {
-              await services.commands.run(panelId, widgetId);
+              await services.commands.run(panelId, widgetId, robot, this.user);
             } else {
-              services.commands.stop(panelId, widgetId);
+              services.commands.stop(panelId, widgetId, robot ?? undefined);
             }
           })
           .catch((e: unknown) => this.reportError(errorMessage(e)));

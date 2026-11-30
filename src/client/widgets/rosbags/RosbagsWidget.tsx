@@ -13,17 +13,16 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
 import type { BagsUpdate } from '../../../shared/protocol.ts';
-import { playbackPosition, type BagInfo, type Playback } from '../../../shared/rosbag.ts';
-import { fsApi } from '../../api.ts';
-import { connection } from '../../connection.ts';
+import { playbackPosition, type BagInfo, type BagsRequest, type Playback } from '../../../shared/rosbag.ts';
+import type { Connection } from '../../connection.ts';
 import { useDialogs } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import { CloseIcon, DownloadIcon, FilmIcon, FolderIcon, MoreIcon, PlayIcon, RecordIcon, SearchIcon, StopIcon, WrenchIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { useApi, useConnection, useServerNow } from '../../target.tsx';
 import { copyText, startDownload } from '../file_manager/folders.ts';
 import { formatDate, formatFullDate, formatSize } from '../file_manager/model.ts';
 import { ContextMenu, type MenuItem } from '../file_manager/parts.tsx';
-import { useNow } from '../monitor/parts.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { PlayDialog, RecordDialog } from './BagDialogs.tsx';
 import {
@@ -63,7 +62,8 @@ function playCommand(path: string): string {
   return `ros2 bag play ${/^[\w./~-]+$/.test(path) ? path : `'${path.replace(/'/g, "'\\''")}'`}`;
 }
 
-function act(request: Parameters<typeof connection.bagsAction>[0], failure: string): Promise<boolean> {
+// On the robot the connection reaches
+function act(connection: Connection, request: BagsRequest, failure: string): Promise<boolean> {
   return connection.bagsAction(request).then(
     () => true,
     (e: unknown) => {
@@ -148,6 +148,7 @@ function BagDetails({ bag }: { bag: BagInfo }) {
 }
 
 function PlaybackBar({ playback, now, editable }: { playback: Playback; now: number; editable: boolean }) {
+  const connection = useConnection();
   // What the page asked last, shown until the robot says
   const [asked, setAsked] = useState<Partial<Playback> | null>(null);
   useEffect(() => setAsked(null), [playback.state, playback.rate, playback.position, playback.at]);
@@ -157,7 +158,7 @@ function PlaybackBar({ playback, now, editable }: { playback: Playback; now: num
     setAsked({ ...asked, position: playbackPosition(shown, at), at, ...changes });
   };
   const name = baseName(playback.path);
-  const control = (request: Parameters<typeof connection.bagsAction>[0]) => void act(request, `Could not ${request.action} ${name}`);
+  const control = (request: BagsRequest) => void act(connection, request, `Could not ${request.action} ${name}`);
   const stop = (
     <button
       type="button"
@@ -239,6 +240,8 @@ function PlaybackBar({ playback, now, editable }: { playback: Playback; now: num
 }
 
 function RosbagsWidget({ config }: WidgetProps<RosbagsConfig>) {
+  const connection = useConnection();
+  const api = useApi();
   const dialogs = useDialogs();
   const [folder, setFolder] = useState(config.folder);
   useEffect(() => setFolder(config.folder), [config.folder]);
@@ -255,13 +258,13 @@ function RosbagsWidget({ config }: WidgetProps<RosbagsConfig>) {
   useEffect(() => {
     setUpdate(null);
     return connection.subscribeBags(folder.trim() || '~', setUpdate);
-  }, [folder]);
+  }, [connection, folder]);
 
   const playback = update?.playback ?? null;
   if (playback) {
     lastPlayback.current = playback;
   }
-  const now = useNow(playback?.state === 'playing' ? 250 : 1000);
+  const now = useServerNow(playback?.state === 'playing' ? 250 : 1000);
   const editable = !config.readOnly;
   const bags = useMemo(() => filterBags(update?.bags ?? [], filter), [update?.bags, filter]);
   const playing = playback !== null && playback.state !== 'ended';
@@ -286,7 +289,7 @@ function RosbagsWidget({ config }: WidgetProps<RosbagsConfig>) {
 
   const stopRecording = (path: string) =>
     withBusy(path, async () => {
-      if (await act({ action: 'stop', path }, `Could not stop recording into ${path}`)) {
+      if (await act(connection, { action: 'stop', path }, `Could not stop recording into ${path}`)) {
         notify(`Recorded into ${path}`);
       }
     });
@@ -295,6 +298,7 @@ function RosbagsWidget({ config }: WidgetProps<RosbagsConfig>) {
     withBusy(bag.path, async () => {
       if (
         await act(
+          connection,
           { action: 'play', path: bag.path, rate: 1, loop: false, topics: [], startOffset: 0, clock: false, startPaused: false },
           `Could not play ${bag.name}`,
         )
@@ -312,14 +316,14 @@ function RosbagsWidget({ config }: WidgetProps<RosbagsConfig>) {
     });
     if (confirmed) {
       await withBusy(bag.path, async () => {
-        if (await act({ action: 'delete', paths: [bag.path] }, `Could not delete ${bag.name}`)) {
+        if (await act(connection, { action: 'delete', paths: [bag.path] }, `Could not delete ${bag.name}`)) {
           notify(`Deleted ${bag.name}`);
         }
       });
     }
   };
 
-  const download = (bag: BagInfo) => startDownload(fsApi.downloadUrl([bag.path]));
+  const download = (bag: BagInfo) => startDownload(api.fs.downloadUrl([bag.path]));
 
   // Its metadata.yaml written from its files: the server's work, its progress
   // with the bags, every page seeing it
@@ -345,7 +349,7 @@ function RosbagsWidget({ config }: WidgetProps<RosbagsConfig>) {
     }
   };
 
-  const cancelRepair = () => void act({ action: 'cancel-repair' }, 'Could not cancel the repair');
+  const cancelRepair = () => void act(connection, { action: 'cancel-repair' }, 'Could not cancel the repair');
 
   // Under its button, or where the pointer is
   const bagMenu = (event: MouseEvent<HTMLElement>, bag: BagInfo, pointer = false) => {

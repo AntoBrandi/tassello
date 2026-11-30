@@ -5,6 +5,8 @@
 //   tassello [options] [--ros-args ...]
 //   tassello create-plugin <folder> [--name <package name>]
 //   tassello users <list|add|passwd|role|disable|enable|remove> ...
+//   tassello tokens <list|add|role|remove> ...
+//   tassello robots <list|add|remove> ...
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -12,12 +14,18 @@ import { parseArgs } from 'node:util';
 
 import { DEFAULT_IDLE_HOURS } from './auth.ts';
 import { createPlugin } from './create_plugin.ts';
+import { robotsCommand, ROBOTS_USAGE } from './robots_cli.ts';
+import { tokensCommand, TOKENS_USAGE } from './tokens_cli.ts';
 import { usersCommand, USERS_USAGE } from './users_cli.ts';
 import { checkFrameAncestors, DEFAULT_FRAME_ANCESTORS, errorMessage, tasselloRoot } from './util.ts';
 
 const USAGE = `Usage: tassello [options] [--ros-args ...]
        tassello create-plugin <folder> [--name <package name>]
        tassello users <command> ...   (tassello users --help)
+       tassello tokens <command> ...  (tassello tokens --help): the hubs
+                                      that reach this robot
+       tassello robots <command> ...  (tassello robots --help): the robots
+                                      this hub reaches (--hub)
 
 Serves the dashboard at http://<host>:<port>, as a ROS 2 node: source your
 ROS 2 setup (e.g. /opt/ros/jazzy/setup.bash) first.
@@ -49,11 +57,16 @@ Options:
                             the sites whose pages may show the dashboard in a
                             frame, e.g. 'self' https://ops.example.com (a Web
                             Page widget of another Tassello). ('none')
+      --hub                 a hub: its panels and widgets may also reach other
+                            robots' Tassellos, listed by its administrators
+                            (tassello robots --help). Without it, the dashboard
+                            reaches this robot only
   -v, --version
   -h, --help
 
-After --ros-args, ROS arguments, e.g. -p use_sim_time:=true. The port and
-the panels directory are also the node's parameters port and panels_dir.`;
+After --ros-args, ROS arguments, e.g. -p use_sim_time:=true. The port, the
+panels directory and --hub are also the node's parameters port, panels_dir and
+hub.`;
 
 function version(): string {
   const pkg = JSON.parse(readFileSync(path.join(tasselloRoot(), 'package.json'), 'utf8')) as { version: string };
@@ -64,13 +77,20 @@ async function main(argv: string[]): Promise<void> {
   const rosArgs = argv.indexOf('--ros-args');
   const args = rosArgs < 0 ? argv : argv.slice(0, rosArgs);
 
-  if (args[0] === 'users') {
+  const subcommands: Record<string, [usage: string, run: (args: string[]) => Promise<number>]> = {
+    users: [USERS_USAGE, usersCommand],
+    tokens: [TOKENS_USAGE, tokensCommand],
+    robots: [ROBOTS_USAGE, robotsCommand],
+  };
+  const subcommand = args[0] !== undefined && Object.hasOwn(subcommands, args[0]) ? subcommands[args[0]] : undefined;
+  if (subcommand) {
+    const [usage, run] = subcommand;
     if (args.includes('--help') || args.includes('-h') || args.length === 1) {
-      console.log(USERS_USAGE);
+      console.log(usage);
       process.exitCode = args.length === 1 ? 2 : 0;
       return;
     }
-    process.exitCode = await usersCommand(args.slice(1));
+    process.exitCode = await run(args.slice(1));
     return;
   }
 
@@ -105,6 +125,7 @@ async function main(argv: string[]): Promise<void> {
       'tls-key': { type: 'string' },
       'anonymous-role': { type: 'string', default: 'none' },
       'frame-ancestors': { type: 'string', default: DEFAULT_FRAME_ANCESTORS },
+      hub: { type: 'boolean', default: false },
       version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -164,6 +185,7 @@ async function main(argv: string[]): Promise<void> {
     sessionIdleHours: idle,
     anonymousRole: anonymous === 'viewer' ? 'viewer' : null,
     frameAncestors,
+    hub: values.hub,
     tls:
       values['tls-cert'] && values['tls-key']
         ? { cert: path.resolve(values['tls-cert']), key: path.resolve(values['tls-key']) }

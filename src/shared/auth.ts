@@ -10,6 +10,10 @@
 //   POST   /api/auth/users              {username, displayName, role, password}
 //   PATCH  /api/auth/users/<username>   {displayName?, role?, password?, disabled?}
 //   DELETE /api/auth/users/<username>
+//   GET    /api/auth/tokens             [TokenInfo], administrators only
+//   POST   /api/auth/tokens             {name, role} -> NewToken
+//   DELETE /api/auth/tokens/<id>
+//   DELETE /api/auth/tokens/self         the token of the request (a hub's)
 
 import type { ClientMessage } from './protocol.ts';
 
@@ -62,6 +66,31 @@ export interface UserInfo {
   mustChangePassword: boolean;
 }
 
+// An access token this server gave a hub (tassello --hub, src/server/hub.ts),
+// with which the hub's users reach it, each with their own role, at most the
+// token's (src/server/tokens.ts)
+export interface TokenInfo {
+  id: string;
+  name: string;
+  role: Role;
+  // ISO times
+  created: string;
+  lastUsed: string | null;
+}
+
+// A token just made: the only time it is shown
+export interface NewToken {
+  info: TokenInfo;
+  token: string;
+}
+
+// What tokens are named: the hub's users are <user>@<token name>
+export const TOKEN_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+export function minRole(a: Role, b: Role): Role {
+  return roleAtLeast(a, b) ? b : a;
+}
+
 export interface AuthStatus {
   // false: anyone who opens the page is an administrator (--no-auth)
   enabled: boolean;
@@ -74,6 +103,8 @@ export interface AuthStatus {
   mustChangePassword: boolean;
   hostname: string;
   minPasswordLength: number;
+  // A hub (tassello --hub): its panels and widgets may reach other robots
+  hub: boolean;
 }
 
 // What usernames may be: an email address too, for the identity providers
@@ -152,6 +183,8 @@ const MESSAGE_ROLES: Record<ClientMessage['type'], Role> = {
   'octomap.subscribe': 'viewer',
   'tf.frames': 'viewer',
   'twistmux.subscribe': 'viewer',
+  // A hub's robots, those the role reaches
+  'robots.subscribe': 'viewer',
   // The addresses, interfaces and networks in range
   'network.subscribe': 'operator',
   // A file of the robot, whole: the File Manager's is an operator's too

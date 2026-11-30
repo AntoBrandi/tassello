@@ -1,12 +1,15 @@
 // The top bar's account button: who is signed in and their role, their
-// password, the users (administrators), signing out.
+// password, the users, the hubs reaching this robot and a hub's robots
+// (administrators), signing out.
 
 import { useState, type FormEvent } from 'react';
 
 import { passwordProblem, ROLE_LABELS } from '../../shared/auth.ts';
-import { auth, currentUser, isGuest, may, signInUrl } from '../auth.ts';
+import { auth, currentUser, isGuest, isHub, may, signInUrl } from '../auth.ts';
 import { Modal } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
+import { RobotsDialog } from './RobotsDialog.tsx';
+import { TokensDialog } from './TokensDialog.tsx';
 import { UsersDialog } from './UsersDialog.tsx';
 
 function initials(name: string): string {
@@ -14,10 +17,12 @@ function initials(name: string): string {
   return (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
 }
 
+type Dialog = 'password' | 'users' | 'robots' | 'tokens';
+
 export function AccountMenu() {
   const user = currentUser();
   const [open, setOpen] = useState(false);
-  const [dialog, setDialog] = useState<'password' | 'users' | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
   if (!user) {
     return null;
   }
@@ -28,7 +33,7 @@ export function AccountMenu() {
       </a>
     );
   }
-  const choose = (next: 'password' | 'users') => {
+  const choose = (next: Dialog) => {
     setOpen(false);
     setDialog(next);
   };
@@ -59,9 +64,19 @@ export function AccountMenu() {
               Change password…
             </button>
             {may('admin') && (
-              <button type="button" role="menuitem" onClick={() => choose('users')}>
-                Users…
-              </button>
+              <>
+                <button type="button" role="menuitem" onClick={() => choose('users')}>
+                  Users…
+                </button>
+                {isHub() && (
+                  <button type="button" role="menuitem" onClick={() => choose('robots')}>
+                    Robots…
+                  </button>
+                )}
+                <button type="button" role="menuitem" onClick={() => choose('tokens')}>
+                  Hubs reaching this robot…
+                </button>
+              </>
             )}
             <button type="button" role="menuitem" onClick={() => void auth.logout()}>
               Sign out
@@ -71,6 +86,8 @@ export function AccountMenu() {
       )}
       {dialog === 'password' && <PasswordDialog onClose={() => setDialog(null)} />}
       {dialog === 'users' && <UsersDialog onClose={() => setDialog(null)} />}
+      {dialog === 'robots' && <RobotsDialog onClose={() => setDialog(null)} />}
+      {dialog === 'tokens' && <TokensDialog onClose={() => setDialog(null)} />}
     </div>
   );
 }

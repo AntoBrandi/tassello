@@ -6,10 +6,11 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { ServiceInfo, ServiceVerb, ServicesUpdate } from '../../shared/protocol.ts';
-import { connection } from '../connection.ts';
+import { LOCAL_ROBOT } from '../../shared/robots.ts';
 import { useDialogs } from '../dialogs.tsx';
 import { AppsIcon, PlayIcon, RefreshIcon, StopIcon, TerminalIcon } from '../icons.tsx';
 import { notify } from '../notifications.tsx';
+import { useConnection } from '../target.tsx';
 import { defineWidget, type WidgetProps } from './types.ts';
 
 interface ApplicationsConfig {
@@ -69,6 +70,7 @@ function shortName(unit: string, pattern: string): string {
 }
 
 function ServiceOutput({ service }: { service: ServiceInfo }) {
+  const connection = useConnection();
   const [text, setText] = useState('');
   const outputRef = useRef<HTMLPreElement>(null);
   const { unit, scope } = service;
@@ -77,7 +79,7 @@ function ServiceOutput({ service }: { service: ServiceInfo }) {
     return connection.subscribeLogs({ unit, scope }, ({ text: chunk, reset }) =>
       setText((shown) => (reset ? chunk : shown + chunk).slice(-OUTPUT_LIMIT)),
     );
-  }, [unit, scope]);
+  }, [connection, unit, scope]);
   useEffect(() => {
     const output = outputRef.current;
     if (output) {
@@ -92,6 +94,7 @@ function ServiceOutput({ service }: { service: ServiceInfo }) {
 }
 
 function ApplicationsWidget({ config }: WidgetProps<ApplicationsConfig>) {
+  const connection = useConnection();
   const dialogs = useDialogs();
   const [update, setUpdate] = useState<ServicesUpdate | null>(null);
   // Units whose output is shown
@@ -107,7 +110,7 @@ function ApplicationsWidget({ config }: WidgetProps<ApplicationsConfig>) {
       return;
     }
     return connection.subscribeServices({ pattern }, setUpdate);
-  }, [pattern]);
+  }, [connection, pattern]);
 
   // Ticks the durations
   useEffect(() => {
@@ -123,7 +126,9 @@ function ApplicationsWidget({ config }: WidgetProps<ApplicationsConfig>) {
       const confirmed = await dialogs.confirm({
         title: `${verb === 'stop' ? 'Stop' : 'Restart'} ${name}?`,
         message: service.self
-          ? 'This is the dashboard itself: the page loses its server until it is running again.'
+          ? connection.target.robot === LOCAL_ROBOT
+            ? 'This is the dashboard itself: the page loses its server until it is running again.'
+            : 'This is the robot’s Tassello: its widgets here lose it until it is running again.'
           : `${service.unit}: ${service.description}`,
         confirmLabel: verb === 'stop' ? 'Stop' : 'Restart',
         danger: true,

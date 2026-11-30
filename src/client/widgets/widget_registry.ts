@@ -5,6 +5,7 @@
 // the same kind.
 
 import type { DisplayInstance } from '../../shared/panel.ts';
+import { sanitizeSelection } from '../../shared/robots.ts';
 import type {
   Property,
   RegisteredDisplay,
@@ -33,6 +34,7 @@ export function fitsProperty(property: Property, value: unknown): boolean {
   return (
     typeof value === typeof property.default &&
     (property.kind !== 'displays' || Array.isArray(value)) &&
+    (property.kind !== 'robots' || sanitizeSelection(value) !== null) &&
     // Those with options known at run time take any value: see useOptions
     (property.kind !== 'select' || !!property.useOptions || property.options.some((o) => o.value === value)) &&
     (typeof value !== 'number' || Number.isFinite(value))
@@ -102,6 +104,18 @@ export class DefinitionRegistry<D extends Definition> {
 
   definition(type: string): D | undefined {
     return this.current.find((entry) => entry.definition.type === type)?.definition;
+  }
+
+  // The plugin a type is of, null if Tassello's own or not registered
+  pluginOf(type: string): string | null {
+    return this.current.find((e) => e.definition.type === type)?.plugin ?? null;
+  }
+
+  // Whether an instance of the type may reach a robot of its own: Tassello's
+  // own, and the plugins' that say so (robotAware)
+  robotAware(type: string): boolean {
+    const entry = this.current.find((e) => e.definition.type === type);
+    return !!entry && (entry.plugin === null || (entry.definition as { robotAware?: boolean }).robotAware === true);
   }
 
   // Whose it is, if registered: for the other registries' taken

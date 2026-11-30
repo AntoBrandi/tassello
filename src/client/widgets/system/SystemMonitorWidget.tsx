@@ -20,8 +20,8 @@ import {
   type SystemSample,
   type TrendPoint,
 } from '../../../shared/system.ts';
-import { connection } from '../../connection.ts';
 import { ChipIcon } from '../../icons.tsx';
+import { useConnection } from '../../target.tsx';
 import { formatSize } from '../file_manager/model.ts';
 import { UsageBar } from '../file_manager/parts.tsx';
 import { interfaceFilter } from '../networking/model.ts';
@@ -370,11 +370,12 @@ function RatesCard({
 }
 
 function SystemMonitorWidget({ config }: WidgetProps<SystemConfig>) {
+  const connection = useConnection();
   const [state, setState] = useState<State>(EMPTY);
   useEffect(() => {
     setState(EMPTY);
     return connection.subscribeSystem((message) => setState((current) => update(current, message)));
-  }, []);
+  }, [connection]);
   const filter = useMemo(() => (config.interfaces.trim() ? interfaceFilter(config.interfaces) : null), [config.interfaces]);
 
   const { info, space, history, sample, error } = state;
