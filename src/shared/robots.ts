@@ -174,6 +174,13 @@ export function scopedKey(base: string, target: Target, by: 'robot' | 'target'):
   return target.robot === LOCAL_ROBOT && !domain ? base : `${base}@${target.robot}${domain}`;
 }
 
+// A target on its robot's own ROS domain, named or not, is the same: said as
+// its own (null), so that both are one connection. ownDomainId: the robot's
+// now, null if not known.
+export function ownDomainTarget(target: Target, ownDomainId: number | null): Target {
+  return target.domainId !== null && target.domainId === ownDomainId ? { robot: target.robot, domainId: null } : target;
+}
+
 export function sameTarget(a: Target, b: Target): boolean {
   return a.robot === b.robot && a.domainId === b.domainId;
 }

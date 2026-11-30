@@ -5,6 +5,7 @@ import {
   panelUses,
   resolveSelection,
   resolveTarget,
+  ownDomainTarget,
   sanitizeSelection,
   scopedKey,
   selectionIncludes,
@@ -125,4 +126,11 @@ test('what a widget keeps is apart for each robot, or each robot and domain', ()
   assert.equal(scopedKey('p/w', { robot: 'tb1', domainId: null }, 'target'), 'p/w@tb1');
   assert.equal(scopedKey('p/w', { robot: 'tb1', domainId: 3 }, 'robot'), 'p/w@tb1');
   assert.equal(scopedKey('p/w', { robot: 'tb1', domainId: 3 }, 'target'), 'p/w@tb1:3');
+});
+
+test('a target on its robot’s own domain, named or not, is one', () => {
+  assert.deepEqual(ownDomainTarget({ robot: 'local', domainId: 5 }, 5), { robot: 'local', domainId: null });
+  assert.deepEqual(ownDomainTarget({ robot: 'tb1', domainId: 5 }, 3), { robot: 'tb1', domainId: 5 });
+  assert.deepEqual(ownDomainTarget({ robot: 'tb1', domainId: 5 }, null), { robot: 'tb1', domainId: 5 });
+  assert.deepEqual(ownDomainTarget({ robot: 'tb1', domainId: null }, 5), { robot: 'tb1', domainId: null });
 });

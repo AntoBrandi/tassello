@@ -24,6 +24,7 @@ import type { GraphSnapshot } from '../shared/monitor.ts';
 import type { CommandState, NetworkUpdate, StreamStatus, TfFramesUpdate, TfUpdate } from '../shared/protocol.ts';
 import {
   LOCAL_ROBOT,
+  ownDomainTarget,
   resolveSelection,
   resolveTarget,
   targetKey,
@@ -116,19 +117,36 @@ export function usePanelTarget(): PanelTargetValue {
 }
 
 // What an instance (a widget, a status widget; null: the panel itself) of
-// the panel reaches; pending while a hub has not said which robots it has
+// the panel reaches; pending while a hub has not said which robots it has, or
+// this server its own ROS domain
 export type Reach = TargetResolution | { kind: 'pending' };
 
 export function useReach(instance: TargetFields | null): Reach {
   const { panel, picked } = usePanelTarget();
   const { hub, loaded, robots } = useRobotList();
+  const resolution = useMemo(
+    () => resolveTarget(panel, picked, instance, robots),
+    [panel, picked, instance?.robot, instance?.domainId, robots],
+  );
+  // The own domain of its robot: a domain named that is its own, one
+  // connection. This server's is known once connected; a robot's once reached
+  // (until then, not reached anyway).
+  const robot = resolution.kind === 'target' ? resolution.target.robot : '';
+  const serverDomainId = useSyncExternalStore(home().onStatusChange, () => home().serverDomainId);
+  const robotDomainId = useRobotStatusOf(robot)?.domainId ?? null;
   return useMemo(() => {
-    const resolution = resolveTarget(panel, picked, instance, robots);
-    if (hub && !loaded && resolution.kind !== 'target') {
-      return { kind: 'pending' };
+    if (resolution.kind !== 'target') {
+      return hub && !loaded ? { kind: 'pending' } : resolution;
     }
-    return resolution;
-  }, [panel, picked, instance?.robot, instance?.domainId, hub, loaded, robots]);
+    const { target } = resolution;
+    if (target.robot === LOCAL_ROBOT) {
+      // Not opened on a domain that may turn out to be its own
+      return target.domainId !== null && serverDomainId === null
+        ? { kind: 'pending' }
+        : { kind: 'target', target: ownDomainTarget(target, serverDomainId) };
+    }
+    return { kind: 'target', target: ownDomainTarget(target, robotDomainId) };
+  }, [resolution, hub, loaded, serverDomainId, robotDomainId]);
 }
 
 export function reachKey(reach: Reach): string {
@@ -139,7 +157,7 @@ export function reachKey(reach: Reach): string {
 export function reachMessage(reach: Exclude<Reach, { kind: 'target' }>): string {
   switch (reach.kind) {
     case 'pending':
-      return 'Reaching the hub’s robots…';
+      return 'Connecting…';
     case 'unpicked':
       return 'Choose this panel’s robot, in the top bar';
     case 'unknown':
