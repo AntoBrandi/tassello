@@ -8,6 +8,8 @@ public, and everything listens on 127.0.0.1 only.
 ```bash
 dev/sso/setup.sh            # needs Docker (DOCKER="sudo docker" without the docker group)
 node dev/sso/try.mjs        # signs in as each test account, prints PASS/FAIL per check
+npm install --prefix dev/sso/run/browser playwright-core
+node dev/sso/browser.mjs    # Keycloak's sign-in and sign-out in headless Chromium, the page running
 ```
 
 Then open http://localhost:8080 and sign in with any account below.

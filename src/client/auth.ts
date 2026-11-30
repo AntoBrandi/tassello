@@ -60,7 +60,14 @@ export function may(role: Role): boolean {
 }
 
 // Loads the page again: the sign-in, or the dashboard as who they are now
+// Signing out: the page is leaving (perhaps for the identity provider's
+// logout), and must not load itself again meanwhile, which would cancel that
+let leaving = false;
+
 function restart(): void {
+  if (leaving) {
+    return;
+  }
   const url = new URL(location.href);
   if (url.searchParams.has('signin')) {
     url.searchParams.delete('signin');
@@ -97,11 +104,21 @@ export const auth = {
     request<AuthStatus>('POST', '/api/auth/login', { username, password, provider }).then(restart),
   // Signed in at an identity provider: signed out there too, which sends
   // the browser back to the dashboard
-  logout: () =>
-    request<{ redirect?: string } | undefined>('POST', '/api/auth/logout').then(
-      (answer) => (answer?.redirect ? location.assign(answer.redirect) : restart()),
-      restart,
-    ),
+  // The server closes this page's connection as it signs out, which would
+  // reload the page (checkSession) over the way to the provider's logout
+  logout: () => {
+    leaving = true;
+    return request<{ redirect?: string } | undefined>('POST', '/api/auth/logout').then(
+      (answer) => {
+        if (answer?.redirect) {
+          location.assign(answer.redirect);
+        } else {
+          location.reload();
+        }
+      },
+      () => location.reload(),
+    );
+  },
   changePassword: (current: string, password: string) =>
     request<void>('POST', '/api/auth/password', { current, password }),
   listUsers: () => request<UserInfo[]>('GET', '/api/auth/users'),
@@ -123,7 +140,7 @@ let checking = false;
 // The connection dropped or a request was refused: if the session ended (or
 // the role changed), the page starts again
 export async function checkSession(): Promise<void> {
-  if (!status?.enabled || checking) {
+  if (!status?.enabled || checking || leaving) {
     return;
   }
   checking = true;
