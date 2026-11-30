@@ -30,8 +30,8 @@ listed nor shown. A robot needs no option to be reached by a hub: only the acces
 
 ## Adding robots
 
-On the hub, an administrator adds robots in the account menu, **Robots…** (also in the panel
-menu, **⋯ → Robots of this hub…**, in edit mode):
+On the hub, an administrator adds robots in the account menu, **Robots…**: they are the hub's,
+for all its panels, which name them by id. A robot is added in one of two ways:
 
 - **Sign in on the robot, once**, as one of its administrators: the robot makes an access token
   for the hub (named `hub-<hub's hostname>`), and the hub keeps the token, not the password.

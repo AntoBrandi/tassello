@@ -25,7 +25,6 @@ import type { Role } from '../shared/auth.ts';
 import { NEW_PANEL_ROLE } from '../shared/panel.ts';
 import { LOCAL_ROBOT, resolveSelection, type TargetFields } from '../shared/robots.ts';
 import { AccountMenu } from './account/AccountMenu.tsx';
-import { RobotsDialog } from './account/RobotsDialog.tsx';
 import { ImportRobotPanelsDialog } from './ImportRobotPanelsDialog.tsx';
 import { PanelRobotDialog, targetLabel, withTarget } from './PanelRobotDialog.tsx';
 import { PanelVisibilityDialog, VISIBILITY_LABELS } from './PanelVisibilityDialog.tsx';
@@ -572,7 +571,6 @@ export function App() {
     const { robot: _robot, domainId: _domain, ...rest } = instance;
     return { ...rest, ...fields } as T;
   };
-  const [robotsOpen, setRobotsOpen] = useState(false);
   const [importRobotOpen, setImportRobotOpen] = useState(false);
 
   const renamePanel = async () => {
@@ -868,18 +866,6 @@ export function App() {
                       Import from a robot…
                     </button>
                   )}
-                  {hub && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setRobotsOpen(true);
-                      }}
-                    >
-                      Robots of this hub…
-                    </button>
-                  )}
                   {panel && (
                     <>
                       <button type="button" role="menuitem" onClick={renamePanel}>
@@ -943,7 +929,6 @@ export function App() {
           onClose={() => setTargetOpen(false)}
         />
       )}
-      {robotsOpen && mayEdit && <RobotsDialog onClose={() => setRobotsOpen(false)} />}
       {importRobotOpen && mayEdit && (
         <ImportRobotPanelsDialog
           robots={robotsState.robots}
