@@ -20,6 +20,21 @@ const STOP_ESCALATION_MS = 5000;
 // Finished runs kept, the latest, for the pages that connect later
 const MAX_STATES = 2000;
 
+// The state of key as the latest of states, the oldest dropped over
+// MAX_STATES but those kept (still running)
+export function setLatest<T>(states: Map<string, T>, key: string, state: T, kept: (key: string, state: T) => boolean): void {
+  states.delete(key);
+  states.set(key, state);
+  for (const [old, oldState] of states) {
+    if (states.size <= MAX_STATES) {
+      break;
+    }
+    if (!kept(old, oldState)) {
+      states.delete(old);
+    }
+  }
+}
+
 interface Run {
   child: ChildProcess;
   state: RunState;
@@ -142,16 +157,7 @@ export class ProcessRunner extends EventEmitter<{ state: [key: string, state: Ru
 
   private publish(key: string, state: RunState): void {
     const copy = { ...state };
-    this.states.delete(key);
-    this.states.set(key, copy);
-    for (const old of this.states.keys()) {
-      if (this.states.size <= MAX_STATES) {
-        break;
-      }
-      if (!this.runs.has(old)) {
-        this.states.delete(old);
-      }
-    }
+    setLatest(this.states, key, copy, (old) => this.runs.has(old));
     this.emit('state', key, copy);
   }
 }

@@ -15,7 +15,7 @@ import type { CommandState, RunState } from '../shared/protocol.ts';
 import { LOCAL_ROBOT, resolveTarget, type RobotInfo } from '../shared/robots.ts';
 import type { CommandWidget } from './api.ts';
 import type { PanelStore } from './panels.ts';
-import type { ProcessRunner } from './processes.ts';
+import { setLatest, type ProcessRunner } from './processes.ts';
 import type { Logger } from './util.ts';
 
 // Where the commands of the widgets reaching a robot run: its link
@@ -47,7 +47,8 @@ export class CommandRunner extends EventEmitter<CommandEvents> {
   private readonly store: PanelStore;
   private readonly logger: Logger;
   private readonly processes: ProcessRunner;
-  // The last state of every command run on a robot, by key
+  // The last state of the commands run on robots, by key: the latest
+  // MAX_STATES (processes.ts), and those running
   private readonly remoteStates = new Map<string, CommandState>();
   private remote: RemoteRuns | null = null;
   // The robots of the hub that a user's role reaches; none if not a hub
@@ -154,7 +155,7 @@ export class CommandRunner extends EventEmitter<CommandEvents> {
       return;
     }
     const copy = toCommandState(command, state);
-    this.remoteStates.set(key, copy);
+    setLatest(this.remoteStates, key, copy, (_, kept) => kept.running);
     this.emit('state', { ...copy });
   }
 
@@ -164,6 +165,15 @@ export class CommandRunner extends EventEmitter<CommandEvents> {
     for (const [key, state] of this.remoteStates) {
       if (state.running && parseKey(key)?.robot === robot && !known.has(key)) {
         this.remoteState(key, { ...state, running: false, finishedAt: Date.now(), error: `${robot} restarted` });
+      }
+    }
+  }
+
+  // A robot removed from the hub: its runs forgotten
+  forgetRobot(robot: string): void {
+    for (const key of this.remoteStates.keys()) {
+      if (parseKey(key)?.robot === robot) {
+        this.remoteStates.delete(key);
       }
     }
   }

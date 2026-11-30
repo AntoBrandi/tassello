@@ -186,6 +186,7 @@ export class Hub implements RemoteRuns, HubHttp {
     if (!robot) {
       link?.stop();
       this.links.delete(id);
+      this.options.commands.forgetRobot(id);
       return;
     }
     if (link) {
