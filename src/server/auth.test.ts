@@ -67,7 +67,8 @@ async function withAuth(
     server.close();
     await auth.stop();
     if (!options.dir) {
-      await rm(dir, { recursive: true });
+      // A save of the sessions may still be landing: retried
+      await rm(dir, { recursive: true, force: true, maxRetries: 5 });
     }
   }
 }
@@ -366,7 +367,8 @@ test('sessions outlive a restart of the server', async () => {
       { dir },
     );
   } finally {
-    await rm(dir, { recursive: true });
+    // A save of the sessions may still be landing: retried
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 

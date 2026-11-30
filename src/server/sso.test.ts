@@ -242,7 +242,8 @@ async function withSso(run: (setup: Setup) => Promise<void>, oidc: Partial<OidcC
   } finally {
     server.close();
     await auth.stop();
-    await rm(dir, { recursive: true });
+    // A save of the sessions may still be landing: retried
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
