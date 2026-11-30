@@ -34,15 +34,17 @@ noted here.
     (`/hub-link`), with an administrator's token only; a page never sends one.
   - `GET /api/info`: what a server runs (`ServerInfo`). `PROTOCOL_VERSION` (`hello.protocol`): a
     hub reaches robots of the same.
-- **Plugin API** (`tassello/sdk`): `useConnection()`, `useApi()` (`TargetApi`: topics, files
-  (`fs`), uploads, `imageUrl`, `packageUrl`), `useTarget()`, `useMay(role)`, and for several
-  robots the `robots` property kind, `useRobots(selection)`, `RobotScope`, `useRobot()`,
-  `useRobotStatus()`. `robotAware: true` in a widget's (or status widget's) definition lets it
-  reach a robot of its own. `connection`, `fsApi` and `imageUrl` are now the shown panel's
-  (`connection` sends `command.*` to the page's server); `chartNow(connection?)`;
-  `useCommandState(panelId, widgetId, robot?)`, and `command.run` / `command.stop` take the
-  widget's `robot`. `tassello/viewer`: a display's `this.connection` and `this.api` are its
-  viewer's; `loadRobot`, `loadMeshResource` and `resourceUrl` take a `TargetApi`.
+- **Plugin API** (`tassello/sdk`): `useConnection()`, `useApi()` (`TargetApi`: topics, files (`fs`),
+  uploads, `imageUrl`, `packageUrl`), `useTarget()`, `useMay(role)`, and for several robots the
+  `robots` property kind, `useRobots(selection)` (the robots of a selection, `'*'`, `'#tag'` or ids:
+  the page's own helpers for selections, such as `resolveSelection`, are not part of the API),
+  `RobotScope`, `useRobot()`, `useRobotStatus()`. `robotAware: true` in a widget's (or status
+  widget's) definition lets it reach a robot of its own. `connection`, `fsApi` and `imageUrl` are
+  now the shown panel's (`connection` sends `command.*` to the page's server);
+  `chartNow(connection?)`; `useCommandState(panelId, widgetId, robot?)`, and `command.run` /
+  `command.stop` take the widget's `robot`. `tassello/viewer`: a display's `this.connection` and
+  `this.api` are its viewer's; `loadRobot`, `loadMeshResource` and `resourceUrl` take a `TargetApi`
+  (the shown panel's if not given).
 - `tassello/server`: a hub's users' `session.user.provider` is `'hub'`.
 
 - **Rosbags: Repair.** A bag whose recording did not end (the recorder killed, the robot turned
