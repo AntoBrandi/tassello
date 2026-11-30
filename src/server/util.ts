@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
 
+import type { WebSocket } from 'ws';
+
 // What the server logs through: the ROS node's logger (rosout and stdout)
 export interface Logger {
   debug(message: string): unknown;
@@ -147,6 +149,20 @@ export function fileVersion(stat: { size: number; mtimeMs: number; ino: number }
   return `${stat.size}-${stat.mtimeMs}-${stat.ino}`;
 }
 
+// Writes a file only the server's user reads (0600), whole or not at all: a
+// temporary file renamed over it. Returns its version (fileVersion).
+export async function writePrivateFile(file: string, text: string): Promise<string> {
+  const temporary = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    await fs.writeFile(temporary, text, { mode: 0o600, flag: 'wx' });
+    await fs.rename(temporary, file);
+  } catch (e) {
+    await fs.rm(temporary, { force: true });
+    throw e;
+  }
+  return fileVersion(await fs.stat(file));
+}
+
 // Of a file's content
 export function contentVersion(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, 16);
@@ -197,6 +213,28 @@ export function frameHeaders(frameAncestors: string): Record<string, string> {
   return frameAncestors === DEFAULT_FRAME_ANCESTORS
     ? { 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Frame-Options': 'DENY' }
     : { 'Content-Security-Policy': `frame-ancestors ${frameAncestors}` };
+}
+
+// Connections that miss a ping for this long are dropped: a page whose
+// network vanished never closes its socket by itself
+const HEARTBEAT_MS = 10_000;
+
+// Drops a connection that stops answering pings
+export function keepAlive(ws: WebSocket, what: string, logger: Logger): void {
+  let alive = true;
+  ws.on('pong', () => {
+    alive = true;
+  });
+  const heartbeat = setInterval(() => {
+    if (!alive) {
+      logger.warn(`${what} stopped answering: dropping it`);
+      ws.terminate();
+      return;
+    }
+    alive = false;
+    ws.ping();
+  }, HEARTBEAT_MS);
+  ws.on('close', () => clearInterval(heartbeat));
 }
 
 // A WebSocket upgrade refused, with an HTTP answer

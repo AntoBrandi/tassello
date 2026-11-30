@@ -20,9 +20,7 @@
 //   DELETE /api/robots/<id>     the robot forgets the hub's token too
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import http from 'node:http';
-import https from 'node:https';
-import type { Duplex } from 'node:stream';
+import { pipeline, type Duplex } from 'node:stream';
 
 import { WebSocket, WebSocketServer, type RawData } from 'ws';
 
@@ -33,9 +31,10 @@ import { robotsFor, type RobotInfo, type RobotStatus } from '../shared/robots.ts
 import type { Auth, Identity } from './auth.ts';
 import type { CommandRunner, RemoteRuns } from './commands.ts';
 import type { HubHttp } from './http.ts';
+import { readJsonObject, sendJson } from './http_json.ts';
 import { forgetToken, pairRobot, UntrustedCertificate } from './pairing.ts';
 import { HttpError, mayUseTarget, type PanelStore } from './panels.ts';
-import { actingHeaders, RobotLink, wsUrl } from './robot_link.ts';
+import { actingHeaders, requestFor, RobotLink, wsUrl, type KeepAlive } from './robot_link.ts';
 import {
   checkMinRole,
   checkRobotId,
@@ -65,7 +64,7 @@ export interface HubOptions {
   // forgets it
   register(connection: Ending, identity: Identity): () => void;
   // Drops a WebSocket that stops answering pings
-  keepAlive(ws: WebSocket, what: string): void;
+  keepAlive: KeepAlive;
 }
 
 // The close codes of a relayed WebSocket (the page tells them)
@@ -79,6 +78,8 @@ const LOW_WATER = 1024 * 1024;
 // Of what a page sends before the robot answers
 const MAX_QUEUED = 1024 * 1024;
 const CONNECT_TIMEOUT_MS = 5000;
+// Of a request of /api/robots
+const MAX_BODY = 64 * 1024;
 // Changes of the robots, told together within this
 const CHANGE_MS = 100;
 // What the pages reach of a robot's REST API: what is about the robot
@@ -129,29 +130,6 @@ function parseDomain(value: string | null): number | null {
   return id;
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  const text = JSON.stringify(body);
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(text), 'Cache-Control': 'no-store' });
-  res.end(text);
-}
-
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > 64 * 1024) {
-      throw new HttpError(413, 'Request body too large');
-    }
-    chunks.push(chunk as Buffer);
-  }
-  const value = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new HttpError(400, 'Expected a JSON object');
-  }
-  return value as Record<string, unknown>;
-}
-
 export class Hub implements RemoteRuns, HubHttp {
   readonly store: RobotStore;
   private readonly options: HubOptions;
@@ -163,6 +141,7 @@ export class Hub implements RemoteRuns, HubHttp {
   // Changes told together: robots reached at once (the hub started, the
   // network back) are one update
   private changeTimer: NodeJS.Timeout | null = null;
+  private stopWatching = () => {};
   private readonly relays = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
   constructor(options: HubOptions) {
@@ -180,14 +159,14 @@ export class Hub implements RemoteRuns, HubHttp {
       this.changed();
     });
     // The command line's changes, while the server runs
-    const reload = setInterval(() => void this.store.reload().catch(() => {}), 2000);
-    reload.unref();
+    this.stopWatching = this.store.watch(2000, (e) => this.options.logger.warn(`Robots: ${errorMessage(e)}`));
     this.options.commands.useRobots(this, (user) => this.robotsFor(user.role));
     const count = this.store.list().length;
     this.options.logger.info(`A hub: ${count} robot${count === 1 ? '' : 's'} in ${this.store.file}`);
   }
 
   stop(): void {
+    this.stopWatching();
     if (this.changeTimer) {
       clearTimeout(this.changeTimer);
     }
@@ -213,7 +192,7 @@ export class Hub implements RemoteRuns, HubHttp {
       link.update(robot);
       return;
     }
-    const made = new RobotLink(robot, this.options.logger);
+    const made = new RobotLink(robot, this.options.logger, this.options.keepAlive);
     made.on('status', (status) => {
       if (status.state === 'online') {
         this.options.logger.info(`Robot ${id}: reached, ${status.hostname} (Tassello ${status.version})`);
@@ -308,7 +287,7 @@ export class Hub implements RemoteRuns, HubHttp {
       return this.add(req, res, user);
     }
     if (id !== undefined && method === 'PUT') {
-      const body = await readJson(req);
+      const body = await readJsonObject(req, MAX_BODY);
       const robot = await this.store.update(id, { name: body.name, tags: body.tags, minRole: body.minRole });
       this.options.logger.info(`Robot ${id} changed by ${user.username}`);
       return sendJson(res, 200, robotInfo(robot, true));
@@ -334,7 +313,7 @@ export class Hub implements RemoteRuns, HubHttp {
   }
 
   private async add(req: IncomingMessage, res: ServerResponse, user: AuthUser): Promise<void> {
-    const body = await readJson(req);
+    const body = await readJsonObject(req, MAX_BODY);
     const id = checkRobotId(body.id);
     if (this.store.get(id)) {
       throw new HttpError(409, `A robot of id ${id} exists already`);
@@ -434,7 +413,7 @@ export class Hub implements RemoteRuns, HubHttp {
       }
     }
     Object.assign(headers, actingHeaders(link.robot.token, user));
-    const send = url.protocol === 'https:' ? https.request : http.request;
+    const send = requestFor(url);
     return new Promise((resolve) => {
       let requestEnded = false;
       req.on('end', () => {
@@ -463,9 +442,8 @@ export class Hub implements RemoteRuns, HubHttp {
           }
         }
         res.writeHead(answer.statusCode ?? 502, out);
-        answer.pipe(res);
-        answer.on('error', () => res.destroy());
-        res.on('close', resolve);
+        // Either side failing or gone ends the other
+        pipeline(answer, res, () => resolve());
       });
       upstream.on('timeout', () => upstream.destroy(new Error(`${link.robot.name} did not answer`)));
       upstream.on('error', (e) => {

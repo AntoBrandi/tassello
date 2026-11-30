@@ -1,15 +1,17 @@
 // A list of records in a JSON file that only the server's user can read (0600,
-// in a 0700 folder), written whole by a rename, as the users are (users.ts):
-// the access tokens a robot gave hubs (tokens.ts), the robots a hub reaches
+// in a 0700 folder), written whole by a rename: the users (users.ts), the
+// access tokens a robot gave hubs (tokens.ts), the robots a hub reaches
 // (robots.ts). The command line changes the file while the server runs: the
-// server reads it again when it changed, at most once a second.
+// server reads it again when it changed, at most once a second, and every
+// so often while watched.
 //
 //   {"version": 1, "<field>": [...]}
 
-import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+
+import { fileVersion, writePrivateFile } from './util.ts';
 
 const RELOAD_MS = 1000;
 
@@ -45,17 +47,18 @@ export class JsonStore<T> extends EventEmitter<{ changed: [key: string] }> {
     await this.reload(true);
   }
 
-  // Reads the file again if it changed, at most once a second (force: now)
-  async reload(force = false): Promise<void> {
+  // Reads the file again if it changed, at most once a second (force: now);
+  // false if it was not looked at
+  async reload(force = false): Promise<boolean> {
     const now = Date.now();
     if (!force && now - this.checkedAt < RELOAD_MS) {
-      return;
+      return false;
     }
     this.checkedAt = now;
     const stat = await fs.stat(this.file).catch(() => null);
-    const version = stat ? `${stat.size}-${stat.mtimeMs}-${stat.ino}` : 'none';
+    const version = stat ? fileVersion(stat) : 'none';
     if (version === this.loadedVersion) {
-      return;
+      return true;
     }
     let records = new Map<string, T>();
     if (stat) {
@@ -68,14 +71,32 @@ export class JsonStore<T> extends EventEmitter<{ changed: [key: string] }> {
         }),
       );
     }
-    const before = this.records;
-    this.records = records;
     this.loadedVersion = version;
-    for (const key of new Set([...before.keys(), ...records.keys()])) {
-      if (JSON.stringify(before.get(key)) !== JSON.stringify(records.get(key))) {
-        this.emit('changed', key);
+    this.replace(records, true);
+    return true;
+  }
+
+  // Reads the file again when the command line changed it, every intervalMs
+  // (unref'd: it keeps no process alive); returns what stops it. A file that
+  // cannot be read is told once, until it can or fails otherwise.
+  watch(intervalMs: number, onError: (e: unknown) => void = () => {}): () => void {
+    let told: string | null = null;
+    const check = async () => {
+      try {
+        if (await this.reload()) {
+          told = null;
+        }
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        if (message !== told) {
+          told = message;
+          onError(e);
+        }
       }
-    }
+    };
+    const timer = setInterval(() => void check(), intervalMs);
+    timer.unref();
+    return () => clearInterval(timer);
   }
 
   get(key: string): T | undefined {
@@ -87,20 +108,17 @@ export class JsonStore<T> extends EventEmitter<{ changed: [key: string] }> {
   }
 
   // Applies change to the records as the file has them now, then writes them.
-  // Emits 'changed' for the records it changed.
-  change<R>(change: (records: Map<string, T>) => R | Promise<R>): Promise<R> {
+  // Emits 'changed' for the records it changed, unless silent (what is not
+  // news: a user's last sign-in).
+  change<R>(change: (records: Map<string, T>) => R | Promise<R>, options: { silent?: boolean } = {}): Promise<R> {
     const result = this.writing.then(async () => {
       await this.reload(true);
       const records = new Map(this.records);
       const value = await change(records);
-      await this.write(records);
-      const before = this.records;
-      this.records = records;
-      for (const key of new Set([...before.keys(), ...records.keys()])) {
-        if (JSON.stringify(before.get(key)) !== JSON.stringify(records.get(key))) {
-          this.emit('changed', key);
-        }
-      }
+      const text = `${JSON.stringify({ version: 1, [this.options.field]: [...records.values()] }, null, 2)}\n`;
+      await fs.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
+      this.loadedVersion = await writePrivateFile(this.file, text);
+      this.replace(records, !options.silent);
       return value;
     });
     this.writing = result.then(
@@ -110,18 +128,17 @@ export class JsonStore<T> extends EventEmitter<{ changed: [key: string] }> {
     return result;
   }
 
-  private async write(records: Map<string, T>): Promise<void> {
-    const text = `${JSON.stringify({ version: 1, [this.options.field]: [...records.values()] }, null, 2)}\n`;
-    const temporary = `${this.file}.${randomBytes(4).toString('hex')}.tmp`;
-    try {
-      await fs.mkdir(path.dirname(this.file), { recursive: true, mode: 0o700 });
-      await fs.writeFile(temporary, text, { mode: 0o600, flag: 'wx' });
-      await fs.rename(temporary, this.file);
-    } catch (e) {
-      await fs.rm(temporary, { force: true });
-      throw e;
+  // The records now: 'changed' for each that changed, if told
+  private replace(records: Map<string, T>, tell: boolean): void {
+    const before = this.records;
+    this.records = records;
+    if (!tell || this.listenerCount('changed') === 0) {
+      return;
     }
-    const stat = await fs.stat(this.file);
-    this.loadedVersion = `${stat.size}-${stat.mtimeMs}-${stat.ino}`;
+    for (const key of new Set([...before.keys(), ...records.keys()])) {
+      if (JSON.stringify(before.get(key)) !== JSON.stringify(records.get(key))) {
+        this.emit('changed', key);
+      }
+    }
   }
 }

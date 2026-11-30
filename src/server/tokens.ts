@@ -136,8 +136,14 @@ export class TokenStore extends EventEmitter<{ changed: [id: string] }> {
     }
   }
 
-  reload(): Promise<void> {
-    return this.store.reload();
+  async reload(): Promise<void> {
+    await this.store.reload();
+  }
+
+  // Reads the file again when the command line changed it; returns what
+  // stops it
+  watch(intervalMs: number, onError?: (e: unknown) => void): () => void {
+    return this.store.watch(intervalMs, onError);
   }
 
   list(): TokenInfo[] {
@@ -179,12 +185,16 @@ export class TokenStore extends EventEmitter<{ changed: [id: string] }> {
       this.noted.set(found.id, now);
       const lastUsed = new Date(now).toISOString();
       const write = this.store
-        .change((tokens) => {
-          const current = tokens.get(found.id);
-          if (current) {
-            tokens.set(found.id, { ...current, lastUsed });
-          }
-        })
+        .change(
+          (tokens) => {
+            const current = tokens.get(found.id);
+            if (current) {
+              tokens.set(found.id, { ...current, lastUsed });
+            }
+          },
+          // Not a change of what the token may do
+          { silent: true },
+        )
         .catch(() => {})
         .finally(() => this.pending.delete(write));
       this.pending.add(write);

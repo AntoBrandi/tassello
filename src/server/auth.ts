@@ -44,11 +44,12 @@ import {
   type Role,
 } from '../shared/auth.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
+import { readJsonObject, sendJson } from './http_json.ts';
 import { HttpError } from './panels.ts';
 import { hashPassword, needsRehash, verifyNothing, verifyPassword } from './passwords.ts';
 import type { TokenStore } from './tokens.ts';
 import { checkUsername, publicUser, type StoredUser, type UserStore } from './users.ts';
-import { errorMessage, ownPage, type Logger } from './util.ts';
+import { errorMessage, ownPage, writePrivateFile, type Logger } from './util.ts';
 
 export const DEFAULT_IDLE_HOURS = 12;
 const SESSION_MS = 7 * 24 * 3600_000;
@@ -432,7 +433,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       throw new HttpError(403, 'Only from the dashboard’s pages');
     }
     if (resource === 'session' && name === undefined && method === 'GET') {
-      return send(res, 200, await this.status(req));
+      return sendJson(res, 200, await this.status(req));
     }
     if (resource === 'tokens' && rest.length === 0) {
       return this.manageTokens(req, res, method, name);
@@ -500,13 +501,13 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     }
     await this.tokens.reload();
     if (id === undefined && method === 'GET') {
-      return send(res, 200, this.tokens.list());
+      return sendJson(res, 200, this.tokens.list());
     }
     if (id === undefined && method === 'POST') {
-      const body = await readJson(req);
+      const body = await readJsonObject(req, MAX_BODY_BYTES);
       const made: NewToken = await this.tokens.add(body.name, body.role);
       logger.info(`Access token made by ${identity.user.username}: ${made.info.name} (${made.info.role})`);
-      return send(res, 201, made);
+      return sendJson(res, 201, made);
     }
     if (id !== undefined && method === 'DELETE') {
       const info = this.tokens.find(id);
@@ -521,7 +522,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
   }
 
   private async login(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const body = await readJson(req);
+    const body = await readJsonObject(req, MAX_BODY_BYTES);
     const password = typeof body.password === 'string' ? body.password : '';
     let username: string;
     try {
@@ -549,7 +550,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     await this.users.recordLogin(user.username, needsRehash(user.password) ? await hashPassword(password) : null);
     this.options.logger.info(`Signed in: ${user.username} (${user.role}) from ${address}`);
     this.startSession(req, res, this.users.get(user.username) ?? user);
-    send(res, 200, this.statusFor(this.users.get(user.username) ?? user));
+    sendJson(res, 200, this.statusFor(this.users.get(user.username) ?? user));
   }
 
   private checkThrottle(username: string, address: string): void {
@@ -577,7 +578,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     if (!identity?.session) {
       throw new HttpError(401, 'Sign in first');
     }
-    const body = await readJson(req);
+    const body = await readJsonObject(req, MAX_BODY_BYTES);
     const address = clientAddress(req);
     const { username } = identity.user;
     this.checkThrottle(username, address);
@@ -617,10 +618,10 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     const { logger } = this.options;
     if (name === undefined && method === 'GET') {
       await this.users.reload();
-      return send(res, 200, this.users.list().map(publicUser));
+      return sendJson(res, 200, this.users.list().map(publicUser));
     }
     if (name === undefined && method === 'POST') {
-      const body = await readJson(req);
+      const body = await readJsonObject(req, MAX_BODY_BYTES);
       const user = await this.users.add({
         username: String(body.username ?? ''),
         displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
@@ -630,10 +631,10 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
         mustChangePassword: true,
       });
       logger.info(`User added by ${admin.username}: ${user.username} (${user.role})`);
-      return send(res, 201, publicUser(user));
+      return sendJson(res, 201, publicUser(user));
     }
     if (name !== undefined && method === 'PATCH') {
-      const body = await readJson(req);
+      const body = await readJsonObject(req, MAX_BODY_BYTES);
       const user = await this.users.update(name, {
         displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
         role: body.role === undefined ? undefined : isRole(body.role) ? body.role : ('' as Role),
@@ -647,7 +648,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       }
       const what = Object.keys(body).filter((key) => ['displayName', 'role', 'password', 'disabled'].includes(key));
       logger.info(`User changed by ${admin.username}: ${user.username} (${what.join(', ')})`);
-      return send(res, 200, publicUser(user));
+      return sendJson(res, 200, publicUser(user));
     }
     if (name !== undefined && method === 'DELETE') {
       await this.users.remove(name);
@@ -731,41 +732,11 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     this.dirty = false;
     const now = Date.now();
     const alive = Object.fromEntries([...this.sessions].filter(([, session]) => this.alive(session, now)));
-    const temporary = `${this.sessionsFile}.${randomBytes(4).toString('hex')}.tmp`;
     try {
-      await fs.writeFile(temporary, JSON.stringify(alive), { mode: 0o600, flag: 'wx' });
-      await fs.rename(temporary, this.sessionsFile);
+      await writePrivateFile(this.sessionsFile, JSON.stringify(alive));
     } catch (e) {
-      await fs.rm(temporary, { force: true });
       this.dirty = true;
       this.options.logger.error(`Cannot save the sessions: ${errorMessage(e)}`);
     }
   }
-}
-
-function send(res: ServerResponse, status: number, body: unknown): void {
-  const text = JSON.stringify(body);
-  res.writeHead(status, {
-    'Content-Type': 'application/json',
-    'Content-Length': Buffer.byteLength(text),
-    'Cache-Control': 'no-store',
-  });
-  res.end(text);
-}
-
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) {
-      throw new HttpError(413, 'Request body too large');
-    }
-    chunks.push(chunk as Buffer);
-  }
-  const value = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new HttpError(400, 'Expected a JSON object');
-  }
-  return value as Record<string, unknown>;
 }

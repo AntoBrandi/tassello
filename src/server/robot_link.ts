@@ -24,14 +24,21 @@ import {
 import type { RobotStatus } from '../shared/robots.ts';
 import { ACTING_NAME_HEADER, ACTING_ROLE_HEADER, ACTING_USER_HEADER } from './auth.ts';
 import type { StoredRobot } from './robots.ts';
-import { errorMessage, type Logger } from './util.ts';
+import { errorMessage, keepAlive, type Logger } from './util.ts';
+
+// Drops a WebSocket that stops answering pings (util.ts keepAlive)
+export type KeepAlive = (ws: WebSocket, what: string) => void;
+
+// http.request or https.request, as the URL is
+export function requestFor(url: URL): typeof http.request {
+  return url.protocol === 'https:' ? https.request : http.request;
+}
 
 const CONNECT_TIMEOUT_MS = 5000;
 const MIN_RETRY_MS = 1000;
 const MAX_RETRY_MS = 30_000;
 // Refused or of another protocol: not better a second later
 const SLOW_RETRY_MS = 60_000;
-const PING_MS = 10_000;
 
 // ── Certificates ──
 
@@ -136,7 +143,7 @@ export function robotRequest(
 ): Promise<RobotResponse> {
   const text = options.body === undefined ? undefined : JSON.stringify(options.body);
   const url = new URL(path, robot.url);
-  const send = url.protocol === 'https:' ? https.request : http.request;
+  const send = requestFor(url);
   return new Promise((resolve, reject) => {
     const req = send(
       url,
@@ -219,11 +226,13 @@ export class RobotLink extends EventEmitter<LinkEvents> {
   private retryMs = MIN_RETRY_MS;
   private stopped = false;
   private readonly logger: Logger;
+  private readonly keepAlive: KeepAlive;
 
-  constructor(robot: StoredRobot, logger: Logger) {
+  constructor(robot: StoredRobot, logger: Logger, keepAliveWs: KeepAlive = (ws, what) => keepAlive(ws, what, logger)) {
     super();
     this.robot = robot;
     this.logger = logger;
+    this.keepAlive = keepAliveWs;
     this.agent = agentFor(robot.url, robot.fingerprint);
     this.status = {
       id: robot.id,
@@ -318,18 +327,7 @@ export class RobotLink extends EventEmitter<LinkEvents> {
     });
     this.ws = ws;
     let retryMs: number | null = null;
-    let alive = true;
-    const ping = setInterval(() => {
-      if (!alive) {
-        ws.terminate();
-        return;
-      }
-      alive = false;
-      ws.ping();
-    }, PING_MS);
-    ws.on('pong', () => {
-      alive = true;
-    });
+    this.keepAlive(ws, `Robot ${this.robot.id}'s link`);
     ws.on('unexpected-response', (_req, res) => {
       const refused = res.statusCode === 401 || res.statusCode === 403;
       this.setStatus({
@@ -363,7 +361,6 @@ export class RobotLink extends EventEmitter<LinkEvents> {
       }
     });
     ws.on('close', () => {
-      clearInterval(ping);
       if (this.ws === ws) {
         this.ws = null;
       }

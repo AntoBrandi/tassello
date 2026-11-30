@@ -85,6 +85,7 @@ import {
   resolveImagePath,
   saveUpload,
 } from './files.ts';
+import { readBody, readJson, sendJson } from './http_json.ts';
 import { decodeNetpbm, NETPBM_EXTENSIONS } from './netpbm.ts';
 import { HttpError, type PanelStore } from './panels.ts';
 import type { PluginHost } from './plugins.ts';
@@ -274,7 +275,7 @@ async function api(
       return sendJson(res, 200, (await store.list()).filter((panel) => maySeePanel(user.role, panel)));
     }
     if (method === 'POST') {
-      return sendJson(res, 201, await store.create(await readJson(req), author));
+      return sendJson(res, 201, await store.create(await readJson(req, MAX_BODY_BYTES), author));
     }
   } else if (resource === 'panels' && id && rest.length === 0) {
     if (method === 'GET') {
@@ -286,7 +287,7 @@ async function api(
       return sendJson(res, 200, panel);
     }
     if (method === 'PUT') {
-      return sendJson(res, 200, await store.save(id, await readJson(req), author));
+      return sendJson(res, 200, await store.save(id, await readJson(req, MAX_BODY_BYTES), author));
     }
     if (method === 'DELETE') {
       if (!(await store.remove(id, author))) {
@@ -336,34 +337,6 @@ async function api(
     throw new HttpError(404, `No API at ${req.url}`);
   }
   throw new HttpError(405, `${method} not allowed on ${req.url}`);
-}
-
-function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
-  const text = JSON.stringify(body);
-  res.writeHead(status, {
-    ...headers,
-    'Content-Type': 'application/json',
-    'Content-Length': Buffer.byteLength(text),
-    'Cache-Control': 'no-store',
-  });
-  res.end(text);
-}
-
-async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size > limit) {
-      throw new HttpError(413, `Request body larger than ${limit / 1024 / 1024} MB`);
-    }
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks);
-}
-
-async function readJson(req: IncomingMessage, limit = MAX_BODY_BYTES): Promise<unknown> {
-  return JSON.parse((await readBody(req, limit)).toString('utf8'));
 }
 
 let analyses = 0;
@@ -424,7 +397,7 @@ async function fsApi(req: IncomingMessage, res: ServerResponse, route: string, l
       return sendJson(res, 200, saved);
     }
     case 'POST op': {
-      const result = await operate((await readJson(req)) as Record<string, unknown>, logger);
+      const result = await operate((await readJson(req, MAX_BODY_BYTES)) as Record<string, unknown>, logger);
       return sendJson(res, 200, result);
     }
     case 'POST upload': {

@@ -50,11 +50,11 @@ import {
   defaultAuthDirectory,
   defaultPanelsDirectory,
   errorMessage,
+  keepAlive,
   keepSecret,
   refuseUpgrade,
   tasselloRoot,
   tasselloVersion,
-  type Logger,
 } from './util.ts';
 
 export interface ServerOptions {
@@ -83,28 +83,6 @@ export interface ServerOptions {
   frameAncestors?: string;
   // A hub: its pages may also reach other robots' Tassellos (hub.ts)
   hub: boolean;
-}
-
-// Connections that miss a ping for this long are dropped: a page whose
-// network vanished never closes its socket by itself
-const HEARTBEAT_MS = 10_000;
-
-// Drops a connection that stops answering pings
-function keepAlive(ws: WebSocket, what: string, logger: Logger): void {
-  let alive = true;
-  ws.on('pong', () => {
-    alive = true;
-  });
-  const heartbeat = setInterval(() => {
-    if (!alive) {
-      logger.warn(`${what} stopped answering: dropping it`);
-      ws.terminate();
-      return;
-    }
-    alive = false;
-    ws.ping();
-  }, HEARTBEAT_MS);
-  ws.on('close', () => clearInterval(heartbeat));
 }
 
 // Resolves once the server listens; the process exits when it stops
@@ -468,8 +446,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
   const sweep = setInterval(() => void recheck(null), 60_000);
   sweep.unref();
   // The tokens the command line changed (tassello tokens): told as 'token'
-  const tokensReload = setInterval(() => void auth.tokens.reload().catch(() => {}), 2000);
-  tokensReload.unref();
+  const stopTokensWatch = auth.tokens.watch(2000, (e) => logger.warn(`Access tokens: ${errorMessage(e)}`));
 
   let stopping = false;
   function shutdown(code: number): void {
@@ -484,7 +461,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
     networking.stopAll();
     system.stop();
     clearInterval(sweep);
-    clearInterval(tokensReload);
+    stopTokensWatch();
     // Stops the robot if a page was driving it, while the node still runs
     for (const session of sessions) {
       session.close();

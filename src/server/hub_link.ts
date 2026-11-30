@@ -12,6 +12,7 @@
 import { WebSocket } from 'ws';
 
 import type { LinkMessage, LinkRequest, RunState } from '../shared/protocol.ts';
+import { isDomainId } from '../shared/panel.ts';
 import { PROTOCOL_VERSION } from '../shared/protocol.ts';
 import type { Identity } from './auth.ts';
 import type { ProcessRunner } from './processes.ts';
@@ -108,7 +109,7 @@ export class HubLinkSession {
       throw new Error('No command to run');
     }
     const domainId = request.domainId;
-    if (domainId !== null && !(Number.isInteger(domainId) && domainId >= 0 && domainId <= 232)) {
+    if (domainId !== null && !isDomainId(domainId)) {
       throw new Error('Invalid ROS domain');
     }
     const user = String(request.user ?? '').slice(0, 100);
