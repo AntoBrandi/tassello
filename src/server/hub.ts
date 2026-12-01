@@ -205,9 +205,16 @@ export class Hub implements RemoteRuns, HubHttp {
       return;
     }
     const made = new RobotLink(robot, this.options.logger, this.options.keepAlive);
+    // Said once each time it is reached: its other changes (its forwards)
+    // are not news
+    let state = made.status.state;
     made.on('status', (status) => {
+      const was = state;
+      state = status.state;
       if (status.state === 'online') {
-        this.options.logger.info(`Robot ${id}: reached, ${status.hostname} (Tassello ${status.version})`);
+        if (was !== 'online') {
+          this.options.logger.info(`Robot ${id}: reached, ${status.hostname} (Tassello ${status.version})`);
+        }
       } else if (status.error) {
         this.options.logger.debug(`Robot ${id}: ${status.state}: ${status.error}`);
       }
