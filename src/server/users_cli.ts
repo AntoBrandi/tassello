@@ -8,8 +8,10 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 
-import { isRole, ROLE_LABELS, type Role } from '../shared/auth.ts';
+import { isRole, LOCAL_PROVIDER, normalizeUsername, ROLE_LABELS, type Role } from '../shared/auth.ts';
 import { DEFAULT_ADMIN, INITIAL_PASSWORD_FILE } from './auth.ts';
+import { LdapProvider } from './ldap.ts';
+import { loadProviders, normalizeGroup, resolveRole } from './providers.ts';
 import { UserStore } from './users.ts';
 import { defaultAuthDirectory, errorMessage } from './util.ts';
 
@@ -24,6 +26,9 @@ export const USERS_USAGE = `Usage: tassello users <command> [--auth-dir <dir>]
   disable <username>            the user cannot sign in, until enabled
   enable <username>
   remove <username>
+  check <provider> <username>   signs in with a directory of providers.json
+                                (LDAP, Active Directory) and shows their groups
+                                and the role they give, without a session
 
 Passwords are asked for on the terminal, or read from the first line of the
 standard input when it is not one (echo "$PASSWORD" | tassello users add ada).
@@ -121,7 +126,7 @@ export async function usersCommand(args: string[]): Promise<number> {
           console.log(`No users in ${users.file}: add one with tassello users add <username> --role admin`);
         }
         for (const user of all) {
-          const state = user.disabled ? ', disabled' : '';
+          const state = `${user.disabled ? ', disabled' : ''}${user.provider === LOCAL_PROVIDER ? '' : `, from ${user.provider}`}`;
           console.log(`${user.username}\t${ROLE_LABELS[user.role]}${state}\t${user.displayName}\tlast sign-in: ${when(user.lastLogin)}`);
         }
         return 0;
@@ -155,6 +160,9 @@ export async function usersCommand(args: string[]): Promise<number> {
         await users.update(username, { disabled: command === 'disable' });
         console.log(`${username} ${command}d`);
         return 0;
+      case 'check':
+        requireName(extra);
+        return await check(dir, username, extra);
       case 'remove':
         requireName(username);
         await users.remove(username);
@@ -169,6 +177,26 @@ export async function usersCommand(args: string[]): Promise<number> {
     console.error(`tassello users: ${errorMessage(e)}`);
     return 1;
   }
+}
+
+// Signs in with a directory, as the server would, and says what it found
+async function check(dir: string, providerId: string, username: string): Promise<number> {
+  const config = (await loadProviders(dir)).find((provider) => provider.id === providerId);
+  if (!config) {
+    throw new Error(`No provider "${providerId}" in ${path.join(dir, 'providers.json')}`);
+  }
+  if (config.type !== 'ldap') {
+    throw new Error(`${providerId} is an identity provider (OIDC): sign in on the dashboard, its log says the groups' count`);
+  }
+  const profile = await new LdapProvider(config).authenticate(normalizeUsername(username), await readSecret('Password: '));
+  const role = resolveRole(config, profile.groups);
+  const listed = new Set(Object.values(config.roles).flat().map(normalizeGroup));
+  console.log(`${profile.username} (${profile.displayName}), in ${profile.groups.length} groups:`);
+  for (const group of profile.groups) {
+    console.log(`  ${listed.has(normalizeGroup(group)) ? '*' : ' '} ${group}`);
+  }
+  console.log(role ? `Role: ${ROLE_LABELS[role].toLowerCase()}` : 'Role: none, they cannot sign in (no group listed in "roles", no "defaultRole")');
+  return role ? 0 : 1;
 }
 
 // The default administrator's first password, once changed or gone

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 
 import { LoginPage } from './account/LoginPage.tsx';
 import { App } from './App.tsx';
-import { checkSession, loadAuth } from './auth.ts';
+import { checkSession, loadAuth, takeSignInError } from './auth.ts';
 import { home } from './connections.ts';
 import { DialogProvider } from './dialogs.tsx';
 import { notify } from './notifications.tsx';
@@ -18,6 +18,8 @@ function wantsSignIn(): boolean {
 
 const root = createRoot(document.getElementById('root')!);
 const status = await loadAuth().catch(() => null);
+// Once, before anything renders: back from an identity provider that refused
+const signInError = takeSignInError();
 
 if (!status) {
   root.render(
@@ -25,10 +27,13 @@ if (!status) {
       <div className="login-card">The robot cannot be reached: reload the page when it is.</div>
     </div>,
   );
-} else if (status.enabled && (!status.user || status.mustChangePassword || (status.anonymous && wantsSignIn()))) {
+} else if (
+  status.enabled &&
+  (!status.user || status.mustChangePassword || (status.anonymous && (wantsSignIn() || signInError !== null)))
+) {
   root.render(
     <StrictMode>
-      <LoginPage status={status} />
+      <LoginPage status={status} error={signInError} />
     </StrictMode>,
   );
 } else {

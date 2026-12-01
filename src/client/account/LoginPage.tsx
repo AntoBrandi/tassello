@@ -1,11 +1,12 @@
-// The page before the dashboard: the username and password, then, for one
+// The page before the dashboard: the identity providers' buttons, the
+// username and password of a local account or a directory's, then, for one
 // whose password was made for them (the default administrator's first one, or
 // one an administrator set), their own new password.
 
 import { useState, type FormEvent } from 'react';
 
-import type { AuthStatus, AuthUser } from '../../shared/auth.ts';
-import { passwordProblem } from '../../shared/auth.ts';
+import type { AuthStatus, AuthUser, ProviderInfo } from '../../shared/auth.ts';
+import { LOCAL_PROVIDER, passwordProblem } from '../../shared/auth.ts';
 import { auth } from '../auth.ts';
 import { TasselloIcon } from '../icons.tsx';
 
@@ -13,7 +14,8 @@ function errorText(e: unknown): string {
   return e instanceof TypeError ? 'The robot cannot be reached' : e instanceof Error ? e.message : String(e);
 }
 
-export function LoginPage({ status }: { status: AuthStatus }) {
+// error: why the identity provider's sign-in failed (takeSignInError)
+export function LoginPage({ status, error = null }: { status: AuthStatus; error?: string | null }) {
   return (
     <div className="login-page">
       <div className="login-card">
@@ -27,7 +29,7 @@ export function LoginPage({ status }: { status: AuthStatus }) {
         {status.user && status.mustChangePassword ? (
           <NewPasswordForm user={status.user} minLength={status.minPasswordLength} />
         ) : (
-          <SignInForm />
+          <SignInForm providers={status.providers} initialError={error} />
         )}
         {status.anonymous && (
           <a className="login-hint login-back" href={location.pathname}>
@@ -39,18 +41,48 @@ export function LoginPage({ status }: { status: AuthStatus }) {
   );
 }
 
-function SignInForm() {
+const PROVIDER_KEY = 'tassello.signInWith';
+
+
+function remembered(providers: ProviderInfo[]): string {
+  let last: string | null = null;
+  try {
+    last = localStorage.getItem(PROVIDER_KEY);
+  } catch {
+    // Storage blocked
+  }
+  // The one used last, else a directory's (most people's), else the robot's
+  const choices = providers.filter((p) => p.kind === 'password');
+  return (
+    choices.find((p) => p.id === last)?.id ?? choices.find((p) => p.id !== LOCAL_PROVIDER)?.id ?? LOCAL_PROVIDER
+  );
+}
+
+function SignInForm({ providers, initialError }: { providers: ProviderInfo[]; initialError: string | null }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [busy, setBusy] = useState(false);
+  const [provider, setProvider] = useState(() => remembered(providers));
+  const directories = providers.filter((p) => p.kind === 'password');
+  const redirects = providers.filter((p) => p.kind === 'redirect');
+  const chosen = directories.find((p) => p.id === provider);
+
+  const remember = (id: string) => {
+    try {
+      localStorage.setItem(PROVIDER_KEY, id);
+    } catch {
+      // Storage blocked: chosen again next time
+    }
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    remember(provider);
     try {
-      await auth.login(username, password);
+      await auth.login(username, password, provider);
     } catch (e) {
       setError(errorText(e));
       setPassword('');
@@ -61,6 +93,37 @@ function SignInForm() {
   return (
     <form className="login-form" onSubmit={submit}>
       <h1>Sign in</h1>
+      {redirects.length > 0 && (
+        <>
+          <div className="login-providers">
+            {redirects.map((p) => (
+              <a
+                key={p.id}
+                className="button login-provider"
+                href={`/api/auth/oidc/${encodeURIComponent(p.id)}/start`}
+                onClick={() => remember(p.id)}
+              >
+                Continue with {p.label}
+              </a>
+            ))}
+          </div>
+          <div className="login-divider">
+            <span>or</span>
+          </div>
+        </>
+      )}
+      {directories.length > 1 && (
+        <label className="field">
+          <span className="field-label">Account</span>
+          <select name="provider" value={provider} onChange={(e) => setProvider(e.target.value)}>
+            {directories.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className="field">
         <span className="field-label">Username</span>
         <input
@@ -93,7 +156,11 @@ function SignInForm() {
       <button type="submit" className="button primary login-submit" disabled={busy || !username || !password}>
         {busy ? 'Signing in…' : 'Sign in'}
       </button>
-      <p className="login-hint">Forgot it? An administrator sets a new one, or on the robot: tassello users passwd &lt;username&gt;</p>
+      <p className="login-hint">
+        {provider === LOCAL_PROVIDER || !chosen
+          ? 'Forgot it? An administrator sets a new one, or on the robot: tassello users passwd <username>'
+          : `Your ${chosen.label} username and password: changed, or forgotten, there.`}
+      </p>
     </form>
   );
 }

@@ -1,0 +1,14 @@
+# Tassello on ROS 2 Humble (Ubuntu 22.04), to run against the identity
+# providers of docker-compose.yml. The repository is mounted at /tassello.
+FROM ros:humble-ros-base
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential python3 \
+ && rm -rf /var/lib/apt/lists/*
+
+# Node 24 (the server runs its TypeScript directly)
+ARG NODE_VERSION=24.22.1
+RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+  | tar -xJ -C /usr/local --strip-components=1
+
+WORKDIR /tassello

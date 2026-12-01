@@ -3,7 +3,7 @@
 // change of role, loads the page again.
 
 import type { AuthStatus, AuthUser, NewToken, Role, TokenInfo, UserInfo } from '../shared/auth.ts';
-import { roleAtLeast } from '../shared/auth.ts';
+import { LOCAL_PROVIDER, roleAtLeast } from '../shared/auth.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 
 let status: AuthStatus | null = null;
@@ -39,6 +39,16 @@ export function currentUser(): AuthUser | null {
   return status?.user ?? null;
 }
 
+// Signed in with Tassello's own users: a password to change here
+export function hasLocalPassword(): boolean {
+  return currentUser()?.provider === LOCAL_PROVIDER;
+}
+
+// The label of the provider a user signs in with
+export function providerLabel(id: string): string {
+  return status?.providers.find((p) => p.id === id)?.label ?? id;
+}
+
 export function signInEnabled(): boolean {
   return status?.enabled ?? false;
 }
@@ -50,7 +60,14 @@ export function may(role: Role): boolean {
 }
 
 // Loads the page again: the sign-in, or the dashboard as who they are now
+// Signing out: the page is leaving (perhaps for the identity provider's
+// logout), and must not load itself again meanwhile, which would cancel that
+let leaving = false;
+
 function restart(): void {
+  if (leaving) {
+    return;
+  }
   const url = new URL(location.href);
   if (url.searchParams.has('signin')) {
     url.searchParams.delete('signin');
@@ -83,9 +100,25 @@ export function signInUrl(): string {
 }
 
 export const auth = {
-  login: (username: string, password: string) =>
-    request<AuthStatus>('POST', '/api/auth/login', { username, password }).then(restart),
-  logout: () => request<void>('POST', '/api/auth/logout').finally(restart),
+  login: (username: string, password: string, provider?: string) =>
+    request<AuthStatus>('POST', '/api/auth/login', { username, password, provider }).then(restart),
+  // Signed in at an identity provider: signed out there too, which sends
+  // the browser back to the dashboard
+  // The server closes this page's connection as it signs out, which would
+  // reload the page (checkSession) over the way to the provider's logout
+  logout: () => {
+    leaving = true;
+    return request<{ redirect?: string } | undefined>('POST', '/api/auth/logout').then(
+      (answer) => {
+        if (answer?.redirect) {
+          location.assign(answer.redirect);
+        } else {
+          location.reload();
+        }
+      },
+      () => location.reload(),
+    );
+  },
   changePassword: (current: string, password: string) =>
     request<void>('POST', '/api/auth/password', { current, password }),
   listUsers: () => request<UserInfo[]>('GET', '/api/auth/users'),
@@ -107,7 +140,7 @@ let checking = false;
 // The connection dropped or a request was refused: if the session ended (or
 // the role changed), the page starts again
 export async function checkSession(): Promise<void> {
-  if (!status?.enabled || checking) {
+  if (!status?.enabled || checking || leaving) {
     return;
   }
   checking = true;
@@ -129,4 +162,16 @@ export function makePassword(): string {
   const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_';
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return [...bytes].map((b) => alphabet[b % alphabet.length]).join('');
+}
+
+// Why the identity provider's sign-in failed: the server sends the page back
+// with ?signin-error=, taken off the address at once
+export function takeSignInError(): string | null {
+  const url = new URL(location.href);
+  const error = url.searchParams.get('signin-error');
+  if (error !== null) {
+    url.searchParams.delete('signin-error');
+    history.replaceState(null, '', url);
+  }
+  return error;
 }

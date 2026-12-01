@@ -1,0 +1,84 @@
+{
+  "realm": "robots",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "groups": [{ "name": "robot-admins" }, { "name": "robot-operators" }],
+  "clients": [
+    {
+      "clientId": "tassello",
+      "name": "Tassello (development)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "tassello-dev-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8080/api/auth/oidc/keycloak/callback"],
+      "webOrigins": ["http://localhost:8080"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8080/"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "full.path": "false",
+            "claim.name": "groups",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "1b0f5a2c-0000-4000-8000-000000000001",
+      "username": "kate",
+      "email": "kate@example.org",
+      "emailVerified": true,
+      "firstName": "Kate",
+      "lastName": "Admin",
+      "enabled": true,
+      "groups": ["robot-admins"],
+      "credentials": [{ "type": "password", "value": "kate-password-1", "temporary": false }]
+    },
+    {
+      "id": "1b0f5a2c-0000-4000-8000-000000000002",
+      "username": "otto",
+      "email": "otto@example.org",
+      "emailVerified": true,
+      "firstName": "Otto",
+      "lastName": "Operator",
+      "enabled": true,
+      "groups": ["robot-operators"],
+      "credentials": [{ "type": "password", "value": "otto-password-1", "temporary": false }]
+    },
+    {
+      "id": "1b0f5a2c-0000-4000-8000-000000000003",
+      "username": "nora",
+      "email": "nora@example.org",
+      "emailVerified": true,
+      "firstName": "Nora",
+      "lastName": "Nogroup",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "nora-password-1", "temporary": false }]
+    },
+    {
+      "id": "1b0f5a2c-0000-4000-8000-000000000004",
+      "username": "dina",
+      "email": "dina@example.org",
+      "emailVerified": true,
+      "firstName": "Dina",
+      "lastName": "Disabled",
+      "enabled": false,
+      "groups": ["robot-admins"],
+      "credentials": [{ "type": "password", "value": "dina-password-1", "temporary": false }]
+    }
+  ]
+}

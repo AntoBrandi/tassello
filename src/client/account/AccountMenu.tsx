@@ -5,7 +5,7 @@
 import { useState, type FormEvent } from 'react';
 
 import { passwordProblem, ROLE_LABELS } from '../../shared/auth.ts';
-import { auth, currentUser, isGuest, isHub, may, signInUrl } from '../auth.ts';
+import { auth, currentUser, hasLocalPassword, isGuest, isHub, may, providerLabel, signInUrl } from '../auth.ts';
 import { Modal } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
 import { RobotsDialog } from './RobotsDialog.tsx';
@@ -60,9 +60,13 @@ export function AccountMenu() {
                 {user.username} · {ROLE_LABELS[user.role]}
               </span>
             </div>
-            <button type="button" role="menuitem" onClick={() => choose('password')}>
-              Change password…
-            </button>
+            {hasLocalPassword() ? (
+              <button type="button" role="menuitem" onClick={() => choose('password')}>
+                Change password…
+              </button>
+            ) : (
+              <div className="account-provider">Signed in with {providerLabel(user.provider)}</div>
+            )}
             {may('admin') && (
               <>
                 <button type="button" role="menuitem" onClick={() => choose('users')}>

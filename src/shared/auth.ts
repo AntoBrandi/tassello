@@ -3,7 +3,10 @@
 // the REST API of the sign-in (src/server/auth.ts).
 //
 //   GET    /api/auth/session            AuthStatus, signed in or not
-//   POST   /api/auth/login              {username, password} -> AuthStatus
+//   POST   /api/auth/login              {username, password, provider?} -> AuthStatus
+//                                        (provider: 'local' or a directory's id)
+//   GET    /api/auth/oidc/<id>/start    to the identity provider's sign-in page
+//   GET    /api/auth/oidc/<id>/callback back from it: signed in, to the dashboard
 //   POST   /api/auth/logout
 //   POST   /api/auth/password           {current, password}: one's own
 //   GET    /api/auth/users              [UserInfo], administrators only
@@ -47,8 +50,21 @@ export interface AuthUser {
   displayName: string;
   role: Role;
   // Where the account comes from: 'local' (Tassello's own users), 'none'
-  // (sign-in turned off)
+  // (sign-in turned off), or the id of a directory or identity provider
+  // (providers.json)
   provider: string;
+}
+
+// The local users' provider
+export const LOCAL_PROVIDER = 'local';
+
+// A way to sign in, as the sign-in page shows it. 'password': a username and
+// a password the server checks (its own users, a directory: LDAP, Active
+// Directory); 'redirect': the identity provider's own page (OIDC)
+export interface ProviderInfo {
+  id: string;
+  kind: 'password' | 'redirect';
+  label: string;
 }
 
 // A user as the administrators list them
@@ -61,6 +77,8 @@ export interface UserInfo {
   created: string;
   passwordChanged: string;
   lastLogin: string | null;
+  // 'local', or the provider they sign in with: its groups give their role
+  provider: string;
   // Their password was made for them (the default administrator's, or set by
   // an administrator): they choose their own before anything else
   mustChangePassword: boolean;
@@ -105,10 +123,11 @@ export interface AuthStatus {
   minPasswordLength: number;
   // A hub (tassello --hub): its panels and widgets may reach other robots
   hub: boolean;
+  // The ways to sign in, Tassello's own users first
+  providers: ProviderInfo[];
 }
 
 // What usernames may be: an email address too, for the identity providers
-// to come
 export const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._@-]{0,63}$/;
 
 export function normalizeUsername(username: string): string {
