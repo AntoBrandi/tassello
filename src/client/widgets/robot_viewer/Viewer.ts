@@ -247,6 +247,10 @@ export class Viewer {
   private orbiting = false;
   private hoverQueued = 0;
   private menu: { element: HTMLElement; slot: Slot } | null = null;
+  // What a display has the view follow (DisplayContext.follow): where the
+  // view's target was put for it last (null: not yet), so that a pan, which
+  // moves the target, ends it
+  private followed: { object: Object3D; slot: Slot; at: Vector3 | null; onStop: (() => void) | null } | null = null;
 
   constructor(container: HTMLElement, connection: Connection, api: TargetApi, onState: (state: ViewerState) => void) {
     this.container = container;
@@ -369,6 +373,9 @@ export class Viewer {
     if (view === this.view) {
       return;
     }
+    if (this.followed) {
+      this.followed.at = null;
+    }
     const halfFov = ((this.perspective.fov / 2) * Math.PI) / 180;
     if (view === '2d') {
       const target = this.orbit.target.clone();
@@ -485,6 +492,39 @@ export class Viewer {
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
     this.labels.domElement.remove();
+  }
+
+  // The view's target kept on what is followed, as it moves, the camera
+  // keeping its distance and its angle; a pan (the target moved since) ends
+  // it, not a zoom or an orbit
+  private applyFollow(): void {
+    const followed = this.followed;
+    if (!followed) {
+      return;
+    }
+    if (followed.slot.gone || !followed.object.parent) {
+      this.stopFollow();
+      return;
+    }
+    const target = this.controls().target;
+    if (followed.at && target.distanceToSquared(followed.at) > 1e-10) {
+      this.stopFollow();
+      return;
+    }
+    if (followed.object.visible) {
+      const delta = followed.object.getWorldPosition(new Vector3()).sub(target);
+      if (delta.lengthSq() > 0) {
+        this.camera().position.add(delta);
+        target.add(delta);
+      }
+    }
+    followed.at = target.clone();
+  }
+
+  private stopFollow(): void {
+    const followed = this.followed;
+    this.followed = null;
+    followed?.onStop?.();
   }
 
   private controls(): OrbitControls {
@@ -648,6 +688,17 @@ export class Viewer {
         }
       },
       camera: () => this.viewCamera(),
+      follow: (object, onStop) => {
+        if (slot.gone) {
+          return;
+        }
+        const previous = this.followed;
+        this.followed = object ? { object, slot, at: null, onStop: onStop ?? null } : null;
+        if (previous && previous.object !== object) {
+          previous.onStop?.();
+        }
+        this.render();
+      },
       pickable: (object, handlers) => {
         if (slot.gone) {
           return () => {};
@@ -830,6 +881,9 @@ export class Viewer {
       this.fitDepth(distance);
       this.orbit.update();
     }
+    if (this.followed) {
+      this.followed.at = null;
+    }
     this.render();
   }
 
@@ -863,6 +917,7 @@ export class Viewer {
     }
     this.renderQueued ||= requestAnimationFrame(() => {
       this.renderQueued = 0;
+      this.applyFollow();
       const gliding = this.controls().update();
       const camera = this.camera();
       this.rendering = true;

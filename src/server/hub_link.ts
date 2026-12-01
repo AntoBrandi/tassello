@@ -8,6 +8,9 @@
 // (who could open a terminal here anyway), and never for a page, which a
 // page's own connection (/ws) refuses. They run with the hub's runs' keys,
 // apart from this server's buttons', whose states its pages never see.
+//
+// The hub's forwarded ports (forward.ts) are listened on here, on the
+// loopback only, for a hub whose token is an administrator's too.
 
 import { WebSocket } from 'ws';
 
@@ -15,6 +18,7 @@ import type { LinkMessage, LinkRequest, RunState } from '../shared/protocol.ts';
 import { isDomainId } from '../shared/panel.ts';
 import { PROTOCOL_VERSION } from '../shared/protocol.ts';
 import type { Identity } from './auth.ts';
+import { RobotForwards } from './forward.ts';
 import type { ProcessRunner } from './processes.ts';
 import { errorMessage, type Logger } from './util.ts';
 
@@ -37,6 +41,7 @@ export class HubLinkSession {
   // The ProcessRunner's keys of this hub's runs
   private readonly prefix: string;
   private readonly onState: (key: string, state: RunState) => void;
+  private readonly forwards: RobotForwards;
 
   constructor(ws: WebSocket, identity: Identity, services: HubLinkServices) {
     this.ws = ws;
@@ -49,8 +54,11 @@ export class HubLinkSession {
       }
     };
     services.processes.on('state', this.onState);
+    this.forwards = new RobotForwards(ws, (message) => this.send(message), services.logger, `Hub ${identity.user.username}`);
     ws.on('message', (data, isBinary) => {
-      if (!isBinary) {
+      if (isBinary) {
+        this.forwards.mux.onFrame(data as Buffer);
+      } else {
         this.onMessage(data.toString());
       }
     });
@@ -85,6 +93,16 @@ export class HubLinkSession {
     } catch {
       return;
     }
+    if (request.type === 'link.forward') {
+      this.forward(request.ports);
+      return;
+    }
+    if (request.type === 'link.end') {
+      if (Number.isInteger(request.stream)) {
+        this.forwards.mux.end(request.stream, typeof request.error === 'string' ? request.error : null);
+      }
+      return;
+    }
     const key = typeof request.key === 'string' && KEY_PATTERN.test(request.key) ? request.key : null;
     if (!key) {
       return;
@@ -98,6 +116,15 @@ export class HubLinkSession {
     } catch (e) {
       this.send({ type: 'link.error', key, error: errorMessage(e) });
     }
+  }
+
+  private forward(ports: unknown): void {
+    const list = Array.isArray(ports) ? ports.slice(0, 64).filter((p): p is number => Number.isInteger(p)) : [];
+    if (this.identity.user.role !== 'admin') {
+      this.forwards.refuse(list, `The hub’s access token (${this.identity.user.username}) is not an administrator’s: no port is forwarded here`);
+      return;
+    }
+    this.forwards.set(list);
   }
 
   private exec(key: string, request: Extract<LinkRequest, { type: 'link.exec' }>): void {
@@ -128,5 +155,6 @@ export class HubLinkSession {
 
   close(): void {
     this.services.processes.off('state', this.onState);
+    this.forwards.close();
   }
 }

@@ -14,6 +14,7 @@ import { parseArgs } from 'node:util';
 
 import { DEFAULT_IDLE_HOURS } from './auth.ts';
 import { createPlugin } from './create_plugin.ts';
+import { parseForward } from './forward.ts';
 import { robotsCommand, ROBOTS_USAGE } from './robots_cli.ts';
 import { tokensCommand, TOKENS_USAGE } from './tokens_cli.ts';
 import { usersCommand, USERS_USAGE } from './users_cli.ts';
@@ -61,6 +62,12 @@ Options:
                             robots' Tassellos, listed by its administrators
                             (tassello robots --help). Without it, the dashboard
                             reaches this robot only
+      --forward <[host:]port>
+                            a hub's: its robots reach this port (of host,
+                            127.0.0.1 if not given) at their own
+                            127.0.0.1:<port>, through the hub's link, for
+                            robots the network does not let reach the hub.
+                            Repeatable
   -v, --version
   -h, --help
 
@@ -126,6 +133,7 @@ async function main(argv: string[]): Promise<void> {
       'anonymous-role': { type: 'string', default: 'none' },
       'frame-ancestors': { type: 'string', default: DEFAULT_FRAME_ANCESTORS },
       hub: { type: 'boolean', default: false },
+      forward: { type: 'string', multiple: true, default: [] },
       version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -186,6 +194,7 @@ async function main(argv: string[]): Promise<void> {
     anonymousRole: anonymous === 'viewer' ? 'viewer' : null,
     frameAncestors,
     hub: values.hub,
+    forwards: values.forward.map(parseForward),
     tls:
       values['tls-cert'] && values['tls-key']
         ? { cert: path.resolve(values['tls-cert']), key: path.resolve(values['tls-key']) }

@@ -81,6 +81,17 @@ export interface PluginContext {
   handle(method: string, handler: RequestHandler, options?: HandlerOptions): void;
   stream(name: string, handler: StreamHandler, options?: HandlerOptions): void;
   commandWidget(type: string, command: CommandWidget): void;
+  // Whether this server is a hub (tassello --hub): it reaches other robots'
+  // Tassellos
+  readonly hub: boolean;
+  // A hub's: its robots reach this port of the hub's computer at their own
+  // 127.0.0.1:<port>, through the link the hub keeps to each (for robots the
+  // network does not let reach the hub, a VPN or a NAT between). The bytes go
+  // as they are, to host (127.0.0.1 if not given), a host of the hub's side.
+  // Returns what stops it. A robot listens only for a hub whose token is an
+  // administrator's; its status says whether it does (RobotStatus.forwards).
+  // A server that is not a hub keeps it, and forwards nothing.
+  forwardToRobots(port: number, options?: { host?: string }): () => void;
   // Called when the server stops, before the node is destroyed
   onShutdown(callback: () => void | Promise<void>): void;
 }

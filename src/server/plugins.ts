@@ -248,6 +248,8 @@ export interface PluginHostServices {
   rclnodejs: typeof rclnodejs;
   logger: Logger;
   commandWidget: (type: string, command: CommandWidget) => void;
+  hub: boolean;
+  forwardToRobots: (port: number, host?: string) => () => void;
 }
 
 function prefixed(logger: Logger, name: string): Logger {
@@ -304,6 +306,14 @@ export class PluginHost {
         stream: (name, handler, options) =>
           this.streams.set(key(plugin.name, name), { handler, role: handlerRole(options, 'viewer') }),
         commandWidget: (type, command) => services.commandWidget(type, command),
+        hub: services.hub,
+        forwardToRobots: (port, options) => {
+          const stop = services.forwardToRobots(port, options?.host);
+          if (services.hub) {
+            logger.info(`The hub's robots reach ${options?.host ?? '127.0.0.1'}:${port} at their own 127.0.0.1:${port}`);
+          }
+          return stop;
+        },
         onShutdown: (callback) => this.shutdownCallbacks.push(callback),
       };
       try {

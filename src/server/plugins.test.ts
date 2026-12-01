@@ -133,6 +133,8 @@ test('the host activates the server sides and dispatches to them', async () => {
       rclnodejs: {} as typeof rclnodejs,
       logger: silent,
       commandWidget: (type) => commands.push(type),
+      hub: false,
+      forwardToRobots: () => () => {},
     });
     assert.deepEqual(commands, ['good.runner']);
     assert.equal(host.info()[0].error, null);

@@ -11,6 +11,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { DASHBOARD_CLIENT_HEADER, PROTOCOL_VERSION, type CommandState } from '../shared/protocol.ts';
 import { Auth, type Identity } from './auth.ts';
 import { CommandRunner } from './commands.ts';
+import { ForwardRegistry, frame, parseForward, unframe } from './forward.ts';
 import { createRequestHandler } from './http.ts';
 import { CLOSE_INCOMPATIBLE, CLOSE_REFUSED, Hub, type Ending } from './hub.ts';
 import { HubLinkSession } from './hub_link.ts';
@@ -66,7 +67,9 @@ async function makeAuth(dir: string, hub: boolean): Promise<{ auth: Auth; users:
 
 // A robot's Tassello, without ROS: its API and sign-in, a page's WebSocket
 // that says hello and echoes, and the hubs' link
-async function makeRobot(options: { protocol?: number } = {}): Promise<Node & { processes: ProcessRunner; pages: WebSocket[] }> {
+async function makeRobot(
+  options: { protocol?: number } = {},
+): Promise<Node & { processes: ProcessRunner; pages: WebSocket[]; links: WebSocketServer }> {
   const dir = await mkdtemp(path.join(tmpdir(), 'tassello-robot-'));
   const { auth } = await makeAuth(dir, false);
   const store = new PanelStore(path.join(dir, 'panels'), [], silent);
@@ -131,16 +134,19 @@ async function makeRobot(options: { protocol?: number } = {}): Promise<Node & { 
       refuseUpgrade(socket, 404, 'No');
     }
   });
-  return { url: await listen(server), auth, store, server, dir, processes, pages };
+  return { url: await listen(server), auth, store, server, dir, processes, pages, links };
 }
 
-async function makeHub(): Promise<Node & { hub: Hub; commands: CommandRunner; signedIn: Map<Ending, Identity> }> {
+async function makeHub(): Promise<
+  Node & { hub: Hub; commands: CommandRunner; signedIn: Map<Ending, Identity>; forwards: ForwardRegistry }
+> {
   const dir = await mkdtemp(path.join(tmpdir(), 'tassello-hub-'));
   const { auth } = await makeAuth(dir, true);
   const store = new PanelStore(path.join(dir, 'panels'), [], silent);
   await store.init();
   const commands = new CommandRunner(store, silent, new ProcessRunner(silent));
   const signedIn = new Map<Ending, Identity>();
+  const forwards = new ForwardRegistry();
   const hub = new Hub({
     auth,
     panels: store,
@@ -154,13 +160,14 @@ async function makeHub(): Promise<Node & { hub: Hub; commands: CommandRunner; si
       return () => signedIn.delete(connection);
     },
     keepAlive: () => {},
+    forwards,
   });
   await hub.start();
   const server = createServer(
     createRequestHandler({ store, wwwDir: null, topics: async () => [], uploadsDir: path.join(dir, 'images'), plugins, auth, tls: false, logger: silent, hub }),
   );
   server.on('upgrade', (req, socket, head) => hub.upgrade(req, socket, head));
-  return { url: await listen(server), auth, store, server, dir, hub, commands, signedIn };
+  return { url: await listen(server), auth, store, server, dir, hub, commands, signedIn, forwards };
 }
 
 class Browser {
@@ -587,4 +594,111 @@ test('the robots are made once per role and change, the pages told once for chan
     // Added, then reached (connecting, online): told together
     assert.ok(told <= 2, `told ${told} times`);
   });
+});
+
+// A server of the hub's side, on 127.0.0.2: the robot, on this same computer,
+// listens on 127.0.0.1 for the same port
+async function hubSideServer(): Promise<{ server: Server; port: number; hits: string[] }> {
+  const hits: string[] = [];
+  const server = createServer((req, res) => {
+    hits.push(`${req.method} ${req.url}`);
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks);
+      if (req.url === '/wait') {
+        // A long wait, as eulero's
+        setTimeout(() => res.end('waited'), 300);
+      } else if (req.url === '/big') {
+        res.end(Buffer.alloc(3 * 1024 * 1024, 7));
+      } else {
+        res.end(`${body.length}:${body.subarray(0, 5).toString()}`);
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.2', resolve));
+  return { server, port: (server.address() as AddressInfo).port, hits };
+}
+
+test('frames and --forward', () => {
+  assert.deepEqual(unframe(frame(70000, Buffer.from('abc'))), { stream: 70000, data: Buffer.from('abc') });
+  assert.equal(unframe(Buffer.from([1, 2])), null);
+  assert.deepEqual(parseForward('8471'), { port: 8471, host: '127.0.0.1' });
+  assert.deepEqual(parseForward('10.0.0.2:8471'), { port: 8471, host: '10.0.0.2' });
+  assert.deepEqual(parseForward('[::1]:8471'), { port: 8471, host: '::1' });
+  assert.throws(() => parseForward('22'), /1024 to 65535/);
+  assert.throws(() => parseForward('x:y'), /\[host:\]port/);
+  const registry = new ForwardRegistry();
+  let changes = 0;
+  registry.on('changed', () => changes++);
+  const a = registry.add(8471);
+  const b = registry.add(8471);
+  assert.throws(() => registry.add(8471, '10.0.0.2'), /forwarded to 127.0.0.1 already/);
+  a();
+  a();
+  assert.deepEqual([...registry.map], [[8471, '127.0.0.1']]);
+  b();
+  assert.deepEqual([...registry.map], []);
+  assert.equal(changes, 2);
+});
+
+test('a robot reaches a port of the hub at its own 127.0.0.1, through the hub’s link', async () => {
+  const side = await hubSideServer();
+  try {
+    await withFleet(async ({ hub, robot }) => {
+      await pair(hub, robot);
+      const status = () => hub.hub.statusesFor('admin')[0];
+      assert.deepEqual(status().forwards, []);
+      // Asked once the robot is linked: told it now
+      const stop = hub.forwards.add(side.port, '127.0.0.2');
+      await until(() => status().forwards[0]?.error === null, 'the robot listening');
+      assert.deepEqual(status().forwards, [{ port: side.port, error: null }]);
+      const at = `http://127.0.0.1:${side.port}`;
+      // Requests both ways, an upload, a long wait, a download larger than
+      // the link's buffer, at once
+      const upload = Buffer.alloc(2 * 1024 * 1024 + 3, 0x61);
+      const [posted, waited, big] = await Promise.all([
+        fetch(`${at}/echo`, { method: 'POST', body: upload }).then((r) => r.text()),
+        fetch(`${at}/wait`).then((r) => r.text()),
+        fetch(`${at}/big`).then((r) => r.arrayBuffer()),
+      ]);
+      assert.equal(posted, `${upload.length}:aaaaa`);
+      assert.equal(waited, 'waited');
+      assert.equal(big.byteLength, 3 * 1024 * 1024);
+      assert.ok(new Uint8Array(big).every((byte) => byte === 7));
+      assert.deepEqual(side.hits.sort(), ['GET /big', 'GET /wait', 'POST /echo']);
+      // No longer forwarded: the robot stops listening
+      stop();
+      await until(() => status().forwards.length === 0, 'the robot no longer listening');
+      await assert.rejects(fetch(`${at}/echo`));
+      // A robot reached again listens again
+      hub.forwards.add(side.port, '127.0.0.2');
+      await until(() => status().forwards[0]?.error === null, 'the robot listening again');
+      for (const ws of robot.links.clients) {
+        ws.terminate();
+      }
+      await until(() => status().state !== 'online', 'the link down');
+      await until(() => status().state === 'online' && status().forwards[0]?.error === null, 'the link back');
+      assert.equal(await fetch(`${at}/wait`).then((r) => r.text()), 'waited');
+    });
+  } finally {
+    side.server.close();
+  }
+});
+
+test('a robot listens for no port of a hub whose token is not an administrator’s', async () => {
+  const side = await hubSideServer();
+  try {
+    await withFleet(async ({ hub, robot }) => {
+      hub.forwards.add(side.port, '127.0.0.2');
+      const made = await robot.auth.tokens.add('fleet', 'operator');
+      const admin = await new Browser(hub.url).login('ada');
+      assert.equal((await admin.call('POST', '/api/robots', { id: 'tb1', url: robot.url, token: made.token })).status, 201);
+      await until(() => hub.hub.statusesFor('admin')[0]?.forwards.length === 1, 'the robot refusing');
+      assert.match(hub.hub.statusesFor('admin')[0].forwards[0].error ?? '', /not an administrator’s/);
+      await assert.rejects(fetch(`http://127.0.0.1:${side.port}/echo`));
+    });
+  } finally {
+    side.server.close();
+  }
 });

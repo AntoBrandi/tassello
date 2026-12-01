@@ -145,6 +145,25 @@ as the Plot's series:
 added to the hub later appear in *All robots* and in their tags'. At most 50 robots a widget:
 each is a WebSocket of the page's.
 
+## Robots that cannot reach the hub
+
+A VPN or a NAT may let the hub reach its robots and not them reach it. What a robot reaches of the
+hub's computer by itself (a fleet's server there: a map store, a sync hub), it reaches through the
+hub's link instead: the hub **forwards** that port, and the robot's Tassello listens for it on its
+own `127.0.0.1`, each connection made there carried by the link to the hub's port, its bytes as
+they are (HTTP, its long waits and its uploads, any TCP).
+
+```
+tassello --hub --forward 8471            # the robots reach the hub's 127.0.0.1:8471 at their own 127.0.0.1:8471
+tassello --hub --forward 10.0.0.2:9000   # a host of the hub's side
+```
+
+Plugins forward theirs with `ctx.forwardToRobots(port)` ([plugins.md](plugins.md#the-servers-side)).
+A robot listens only for a hub whose token is an administrator's, on its loopback only, each port
+from 1024; the hub's **Robots…** status of each robot (`RobotStatus.forwards`) says whether it does,
+or why not (the port taken there). The robot's program then reaches `http://127.0.0.1:8471` while
+the hub's link is up, and tries again as it would a server down while it is not.
+
 ## Plugins
 
 The hub loads its own plugins' page code, never a robot's: install on the hub the plugins whose

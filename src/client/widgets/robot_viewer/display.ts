@@ -162,6 +162,11 @@ export interface DisplayContext {
   suggestFixedFrame(frame: string | null): void;
   // Where the view is seen from now
   camera(): ViewCamera;
+  // The view kept centred on object as it moves (call render() after moving
+  // it), seen from the distance and the angle it is: zooming and orbiting
+  // keep following, panning ends it (onStop is told), as does follow(null),
+  // another object followed, or the object leaving the scene
+  follow(object: Object3D | null, onStop?: () => void): void;
   // The viewer tells handlers what the pointer does on the object (or what
   // is in it), until the returned function is called or the display goes
   pickable(object: Object3D, handlers: PickHandlers): () => void;

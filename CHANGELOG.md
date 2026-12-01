@@ -6,6 +6,17 @@ noted here.
 
 ## Unreleased
 
+- **Viewers in plugins' widgets** (`tassello/viewer`): `ViewerView`'s `tools` and `viewTools`, a
+  widget's buttons in the view's toolbar (before Reset, and after it); a display's
+  `context.follow(object, onStop?)`, the view kept on a moving object until panned;
+  `viewerFeatures` says a Tassello has them.
+
+- **Robots that cannot reach the hub** reach its ports through its link: `tassello --hub --forward
+  [host:]port` (repeatable), or a plugin's `ctx.forwardToRobots(port, { host? })` (`tassello/server`,
+  with `ctx.hub`); each robot listens on its own `127.0.0.1:<port>`, for a hub whose token is an
+  administrator's, and its status says so (`RobotStatus.forwards`). For a VPN or a NAT that lets
+  the hub reach its robots, not them reach it. See [docs/fleet.md](docs/fleet.md#robots-that-cannot-reach-the-hub).
+
 - **Fleets: robots on one dashboard.** A Tassello started with `--hub` (the ROS parameter `hub`)
   reaches other robots' Tassellos, listed by its administrators (account menu, **Robots…**, or
   `tassello robots add`), each added by signing in on it once as one of its administrators, or

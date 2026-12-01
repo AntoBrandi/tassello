@@ -319,7 +319,7 @@ What it is given, as protected members:
 | `this.pickable(object, handlers)` | The viewer tells the handlers what the pointer does on the object or what is in it (see below), until the returned function is called or the display goes |
 | `this.showMenu(x, y, items)` | A menu at `x`, `y` (CSS pixels from the view's top left, as a `PickEvent` gives them): `{ label, disabled, children, select }` items, a submenu opening in its place; closed by a selection, Escape or a press elsewhere |
 | `this.render()` | Draws the view again, after changing objects: it is drawn on demand |
-| `this.context` | The rest: `frames` (every TF frame: `name`, `parent`, `pose`, `ageMs`), `view`, `scale` (the robot's radius, which helpers are sized after), `pixelRatio`, `camera()` (where the view is seen from, in the fixed frame: `position`, `direction`, `up`, `orthographic`), `track(cleanup)` (called when the display goes), `fit()`, `suggestFixedFrame(frame)` (what Auto stands for: the robot model's root link) |
+| `this.context` | The rest: `frames` (every TF frame: `name`, `parent`, `pose`, `ageMs`), `view`, `scale` (the robot's radius, which helpers are sized after), `pixelRatio`, `camera()` (where the view is seen from, in the fixed frame: `position`, `direction`, `up`, `orthographic`), `track(cleanup)` (called when the display goes), `fit()`, `suggestFixedFrame(frame)` (what Auto stands for: the robot model's root link), `follow(object, onStop?)` (the view kept centred on the object as it moves, at its distance and angle: zooming and orbiting keep following, panning ends it and tells `onStop`; `follow(null)` ends it) |
 
 A display that throws shows its error in the viewer; the others carry on.
 
@@ -402,6 +402,8 @@ function MapWidget() {
 | `disabled` | The switch and menu greyed out |
 | `emptyMessage` | Said in the middle while there are no displays |
 | `children` | Drawn over the view, e.g. the widget's own controls |
+| `tools` | The widget's own tools in the view's toolbar, before Reset (a separator between): `overlay-button` buttons (`aria-pressed` when on), as the Navigation widget's Pose estimate and Goal |
+| `viewTools` | In the toolbar right after Reset: tools of the view, e.g. Follow the robot (a display's `context.follow`) |
 
 `three` and `tassello/viewer` are not bundled into the plugin: the page provides them, as it does
 `tassello/sdk`, so that the viewer's renderer draws the plugin's objects. Add `three` and
@@ -673,6 +675,8 @@ the plugin's widgets still load, and its requests report why it did not start.
 | `handle(method, (params, session) => result, { role? })` | Answers `connection.request(plugin, method, params)`. The result (or its promise) goes to the page as JSON; what it throws is the page's error. `role`: who may call it, `'operator'` if not given |
 | `stream(name, (params, emit, session) => close, { role? })` | Opens a stream for `connection.subscribePlugin`; `emit(data)` sends it data. Returns what closes it, called when the page unsubscribes or goes away. `role`: who may open it, `'viewer'` if not given |
 | `commandWidget(type, { property, fallback })` | Widgets of this type run a bash command of their config, like the button (see below) |
+| `hub` | Whether this server is a hub (`--hub`) |
+| `forwardToRobots(port, { host? })` | A hub's: its robots reach this port of the hub's computer (of `host`, `127.0.0.1` if not given) at their own `127.0.0.1:<port>`, through the hub's link, for robots the network does not let reach the hub ([fleet.md](fleet.md#robots-that-cannot-reach-the-hub)). Returns what stops it. Nothing on a server that is not a hub |
 | `onShutdown(callback)` | Called when the server stops, before the node is destroyed |
 
 `session.id` tells the pages apart: one per open page. `session.user` is who signed in on it

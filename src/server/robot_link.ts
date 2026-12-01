@@ -2,12 +2,13 @@
 // robot's token, its certificate pinned if it has one no authority vouches
 // for, and the link the hub keeps open to it (/hub-link, hub_link.ts on the
 // robot): whether it is there, what it runs, the commands of the hub's
-// buttons run there.
+// buttons run there, and the hub's ports it reaches through the link
+// (forward.ts).
 
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import https from 'node:https';
-import { isIP } from 'node:net';
+import net, { isIP } from 'node:net';
 import type { Duplex } from 'node:stream';
 import tls from 'node:tls';
 
@@ -23,6 +24,7 @@ import {
 } from '../shared/protocol.ts';
 import type { RobotStatus } from '../shared/robots.ts';
 import { ACTING_NAME_HEADER, ACTING_ROLE_HEADER, ACTING_USER_HEADER } from './auth.ts';
+import { StreamMux } from './forward.ts';
 import type { StoredRobot } from './robots.ts';
 import { errorMessage, keepAlive, type Logger } from './util.ts';
 
@@ -227,6 +229,10 @@ export class RobotLink extends EventEmitter<LinkEvents> {
   private stopped = false;
   private readonly logger: Logger;
   private readonly keepAlive: KeepAlive;
+  // The hub's ports the robot reaches (port: the host they go to), and the
+  // link's connections to them
+  private forwards: ReadonlyMap<number, string> = new Map();
+  private mux: StreamMux | null = null;
 
   constructor(robot: StoredRobot, logger: Logger, keepAliveWs: KeepAlive = (ws, what) => keepAlive(ws, what, logger)) {
     super();
@@ -243,6 +249,7 @@ export class RobotLink extends EventEmitter<LinkEvents> {
       domainId: null,
       commands: false,
       plugins: {},
+      forwards: [],
       error: null,
       since: Date.now(),
     };
@@ -296,6 +303,37 @@ export class RobotLink extends EventEmitter<LinkEvents> {
     this.send({ type: 'link.kill', key });
   }
 
+  // The hub's ports the robot reaches: told now if it is reached, else once it is
+  setForwards(forwards: ReadonlyMap<number, string>): void {
+    const same =
+      forwards.size === this.forwards.size && [...forwards].every(([port, host]) => this.forwards.get(port) === host);
+    this.forwards = new Map(forwards);
+    if (!same && this.status.state === 'online') {
+      this.sendForwards();
+    }
+  }
+
+  private sendForwards(): void {
+    if (this.forwards.size > 0 || this.status.forwards.length > 0) {
+      this.send({ type: 'link.forward', ports: [...this.forwards.keys()] });
+    }
+  }
+
+  // A connection the robot made to a forwarded port: to the hub's
+  private open(stream: number, port: number): void {
+    const host = this.forwards.get(port);
+    if (!this.mux || !Number.isInteger(stream)) {
+      return;
+    }
+    if (!host) {
+      this.send({ type: 'link.end', stream, error: `Port ${port} is not forwarded` });
+      return;
+    }
+    const socket = net.connect(port, host);
+    socket.on('error', (e) => this.logger.debug(`Robot ${this.robot.id}: forwarded ${host}:${port}: ${errorMessage(e)}`));
+    this.mux.add(stream, socket);
+  }
+
   private send(request: LinkRequest): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(request));
@@ -326,6 +364,12 @@ export class RobotLink extends EventEmitter<LinkEvents> {
       perMessageDeflate: false,
     });
     this.ws = ws;
+    const mux = new StreamMux(ws, (stream, error) => {
+      if (this.ws === ws) {
+        this.send({ type: 'link.end', stream, error });
+      }
+    });
+    this.mux = mux;
     let retryMs: number | null = null;
     this.keepAlive(ws, `Robot ${this.robot.id}'s link`);
     ws.on('unexpected-response', (_req, res) => {
@@ -343,7 +387,9 @@ export class RobotLink extends EventEmitter<LinkEvents> {
       ws.terminate();
     });
     ws.on('message', (data, isBinary) => {
-      if (!isBinary) {
+      if (isBinary) {
+        mux.onFrame(data as Buffer);
+      } else {
         try {
           this.onMessage(JSON.parse(data.toString()) as LinkMessage);
         } catch (e) {
@@ -361,11 +407,15 @@ export class RobotLink extends EventEmitter<LinkEvents> {
       }
     });
     ws.on('close', () => {
+      mux.closeAll();
       if (this.ws === ws) {
         this.ws = null;
+        this.mux = null;
       }
       if (this.status.state === 'online' || this.status.state === 'connecting') {
-        this.setStatus({ state: 'offline', error: 'Disconnected' });
+        this.setStatus({ state: 'offline', error: 'Disconnected', forwards: [] });
+      } else if (this.status.forwards.length > 0) {
+        this.setStatus({ forwards: [] });
       }
       if (this.stopped) {
         return;
@@ -397,9 +447,27 @@ export class RobotLink extends EventEmitter<LinkEvents> {
           return;
         }
         this.retryMs = MIN_RETRY_MS;
-        this.setStatus({ ...base, state: 'online', commands: message.role === 'admin', error: null });
+        this.setStatus({ ...base, state: 'online', commands: message.role === 'admin', forwards: [], error: null });
+        if (this.forwards.size > 0) {
+          this.send({ type: 'link.forward', ports: [...this.forwards.keys()] });
+        }
         return;
       }
+      case 'link.forwarding':
+        this.setStatus({
+          forwards: (Array.isArray(message.forwards) ? message.forwards : [])
+            .filter((f) => Number.isInteger(f?.port))
+            .map((f) => ({ port: f.port, error: typeof f.error === 'string' ? f.error : null })),
+        });
+        return;
+      case 'link.open':
+        this.open(message.stream, message.port);
+        return;
+      case 'link.end':
+        if (Number.isInteger(message.stream)) {
+          this.mux?.end(message.stream, typeof message.error === 'string' ? message.error : null);
+        }
+        return;
       case 'link.runs':
         for (const { key, state } of message.runs) {
           this.emit('run', key, this.rebased(state));

@@ -34,6 +34,7 @@ import { CommandRunner } from './commands.ts';
 import { RosDomains, type RosDomain } from './domains.ts';
 import { createRequestHandler } from './http.ts';
 import { Hub, type Ending } from './hub.ts';
+import { ForwardRegistry } from './forward.ts';
 import { HubLinkSession } from './hub_link.ts';
 import { makeMessageCode } from './message_code.ts';
 import { Networking } from './networking.ts';
@@ -83,6 +84,9 @@ export interface ServerOptions {
   frameAncestors?: string;
   // A hub: its pages may also reach other robots' Tassellos (hub.ts)
   hub: boolean;
+  // A hub's ports its robots reach at their own 127.0.0.1, through its links
+  // (forward.ts): port, and the host of the hub's side it goes to
+  forwards?: { port: number; host: string }[];
 }
 
 // Resolves once the server listens; the process exits when it stops
@@ -183,6 +187,18 @@ export async function startServer(options: ServerOptions): Promise<void> {
   if (!options.tls && auth.enabled) {
     logger.warn('Served over HTTP: passwords and sessions cross the network readable, use HTTPS (--tls-cert, --tls-key) or a proxy');
   }
+  // The ports a hub's robots reach through its links: of its command line
+  // and its plugins. Kept by a server that is not a hub, never used
+  const forwards = new ForwardRegistry();
+  if (options.forwards?.length && !isHub) {
+    logger.warn('--forward is a hub’s (--hub): no robot reaches the ports given');
+  }
+  for (const { port: forwarded, host } of options.forwards ?? []) {
+    forwards.add(forwarded, host);
+    if (isHub) {
+      logger.info(`The robots reach ${host}:${forwarded} at their own 127.0.0.1:${forwarded}`);
+    }
+  }
   const host = new PluginHost(plugins);
   await host.activate({
     node,
@@ -190,6 +206,8 @@ export async function startServer(options: ServerOptions): Promise<void> {
     rclnodejs,
     logger,
     commandWidget: (type, command) => commands.registerWidget(type, command),
+    hub: isHub,
+    forwardToRobots: (forwarded, host) => forwards.add(forwarded, host),
   });
   const sessions = new Set<Session>();
 
@@ -274,6 +292,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
           return () => signedIn.delete(connection);
         },
         keepAlive: (ws, what) => keepAlive(ws, what, logger),
+        forwards,
       })
     : null;
   await hub?.start();
