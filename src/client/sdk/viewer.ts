@@ -113,3 +113,8 @@ export function loadMeshResource(url: string, material: Material, api: TargetApi
 export function resourceUrl(url: string, api: TargetApi = shownApi()): string {
   return resourceUrlOf(url, api);
 }
+
+// What this Tassello's viewer has, for a plugin built for several: tools,
+// its toolbar's slots (ViewerView's tools and viewTools); follow, a display's
+// context.follow
+export const viewerFeatures = { tools: true, follow: true } as const;

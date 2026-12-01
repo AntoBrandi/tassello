@@ -6,6 +6,11 @@ noted here.
 
 ## Unreleased
 
+- **Viewers in plugins' widgets** (`tassello/viewer`): `ViewerView`'s `tools` and `viewTools`, a
+  widget's buttons in the view's toolbar (before Reset, and after it); a display's
+  `context.follow(object, onStop?)`, the view kept on a moving object until panned;
+  `viewerFeatures` says a Tassello has them.
+
 - **Robots that cannot reach the hub** reach its ports through its link: `tassello --hub --forward
   [host:]port` (repeatable), or a plugin's `ctx.forwardToRobots(port, { host? })` (`tassello/server`,
   with `ctx.hub`); each robot listens on its own `127.0.0.1:<port>`, for a hub whose token is an

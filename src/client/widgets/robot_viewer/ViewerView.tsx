@@ -62,6 +62,12 @@ export interface ViewerViewProps {
   emptyMessage?: string;
   // Drawn over the view, e.g. the widget's own controls
   children?: ReactNode;
+  // The widget's own tools, in the toolbar before Reset (a separator
+  // between): overlay-button buttons, as the Navigation widget's Pose
+  // estimate and Goal
+  tools?: ReactNode;
+  // In the toolbar right after Reset: of the view, as Follow the robot
+  viewTools?: ReactNode;
 }
 
 export function ViewerView({
@@ -77,6 +83,8 @@ export function ViewerView({
   disabled = false,
   emptyMessage = 'No displays',
   children,
+  tools,
+  viewTools,
 }: ViewerViewProps) {
   const connection = useConnection();
   const api = useApi();
@@ -309,6 +317,12 @@ export function ViewerView({
         </div>
       )}
       <div className="overlay-toolbar robot-toolbar">
+        {tools && (
+          <>
+            {tools}
+            <span className="overlay-separator" />
+          </>
+        )}
         <button
           type="button"
           className="overlay-button"
@@ -318,6 +332,7 @@ export function ViewerView({
         >
           <FitIcon width={17} height={17} />
         </button>
+        {viewTools}
         {onViewChange && (
           <>
             <span className="overlay-separator" />
