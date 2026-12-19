@@ -4585,8 +4585,9 @@ textarea {
   min-height: 0;
 }
 
-/* Its width is BehaviorTreeEditorWidget.tsx's: 240 px */
+/* Its width is BehaviorTreeEditorWidget.tsx's (240 px, or as resized) */
 .bte-palette {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -4603,9 +4604,46 @@ textarea {
   bottom: 0;
   left: 0;
   z-index: 3;
-  width: min(260px, 100%);
+  max-width: 100%;
   box-shadow: var(--shadow);
   animation: pop-in 0.12s ease-out;
+}
+
+/* Its right edge, dragged to resize it */
+.bte-palette-resize {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 4;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.bte-palette-resize::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  content: '';
+  transition: background 0.12s;
+}
+
+.bte-palette-resize:hover::after,
+.bte-palette-resize:focus-visible::after,
+.bte-palette.resizing .bte-palette-resize::after {
+  background: var(--accent);
+}
+
+.bte-palette-resize:focus-visible {
+  outline: none;
+}
+
+.bte-palette.resizing {
+  user-select: none;
 }
 
 .bte-palette-header {
@@ -4805,7 +4843,8 @@ textarea {
   pointer-events: none;
 }
 
-.bte-ghost.nowhere {
+.bte-ghost.nowhere,
+.bte-palette-ghost.nowhere {
   opacity: 0.45;
 }
 

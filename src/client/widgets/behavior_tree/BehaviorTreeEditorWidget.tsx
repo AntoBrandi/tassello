@@ -87,12 +87,19 @@ interface BehaviorTreeEditorConfig {
 
 // Narrower than this, the palette covers the graph, and starts closed
 const NARROW_PX = 620;
+// The palette's width (.bte-palette), and how far it is resized: the graph
+// beside it keeps some
+const PALETTE_PX = 240;
+const PALETTE_MIN_PX = 180;
+const GRAPH_MIN_PX = 240;
 // The properties' (.bt-details), with their margins; on narrower graphs they
 // cover it, which has no room to be beside them
 const PANEL_PX = 300 + 16;
 const BESIDE_PANEL_PX = 240;
 // Libraries loaded in a page, by widget and robot: kept by the browser
 const LIBRARIES_KEY = 'tassello.behaviorTreeEditor.libraries';
+// The palette's width as resized, kept by the browser for all the editors
+const PALETTE_WIDTH_KEY = 'tassello.behaviorTreeEditor.paletteWidth';
 
 // Copied or cut: pasted into any editor of the page
 let clipboard: XmlNode | null = null;
@@ -123,6 +130,27 @@ function storedLibraries(key: string): string[] {
     return Array.isArray(stored[key]) ? stored[key] : [];
   } catch {
     return [];
+  }
+}
+
+function storedPaletteWidth(): number | null {
+  try {
+    const width = Number(localStorage.getItem(PALETTE_WIDTH_KEY));
+    return width > 0 ? width : null;
+  } catch {
+    return null;
+  }
+}
+
+function storePaletteWidth(width: number | null): void {
+  try {
+    if (width === null) {
+      localStorage.removeItem(PALETTE_WIDTH_KEY);
+    } else {
+      localStorage.setItem(PALETTE_WIDTH_KEY, String(width));
+    }
+  } catch {
+    // No storage: for this page only
   }
 }
 
@@ -166,14 +194,17 @@ function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<Beh
   const [xmlView, setXmlView] = useState(false);
   const [width, setWidth] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState<boolean | null>(null);
+  // As resized (null: its default)
+  const [paletteWidth, setPaletteWidth] = useState(storedPaletteWidth);
   const [menuOpen, setMenuOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dialog, setDialog] = useState<'open' | 'new' | 'save-as' | 'library' | null>(null);
   const [picker, setPicker] = useState<'wrap' | 'replace' | null>(null);
   // Trees opened from their subtrees, to go back to
   const [trail, setTrail] = useState<number[]>([]);
-  // A node of the palette dragged: what, and where on the page
-  const [dragged, setDragged] = useState<{ item: PaletteItem; at: Point } | null>(null);
+  // A node of the palette dragged: what, where on the page, and whether it
+  // would go somewhere there
+  const [dragged, setDragged] = useState<{ item: PaletteItem; at: Point; goes: boolean } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<EditorGraphHandle>(null);
   const startedFrom = useRef(session.config);
@@ -230,7 +261,11 @@ function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<Beh
   const dirty = isDirty(state);
   const narrow = width > 0 && width < NARROW_PX;
   const showPalette = !xmlView && doc !== null && (paletteOpen ?? !narrow);
-  const canvasWidth = width - (showPalette && !narrow ? 240 : 0);
+  // Over the graph when narrow: as wide as it at most
+  const paletteMax = width <= 0 ? Infinity : narrow ? width : Math.max(PALETTE_MIN_PX, width - GRAPH_MIN_PX);
+  const clampPalette = (wanted: number) => Math.round(Math.min(Math.max(wanted, PALETTE_MIN_PX), paletteMax));
+  const paletteShown = clampPalette(paletteWidth ?? PALETTE_PX);
+  const canvasWidth = width - (showPalette && !narrow ? paletteShown : 0);
   const panelShown = !xmlView && graph !== null && selectedIndex !== null;
   const covered = panelShown && canvasWidth - PANEL_PX >= BESIDE_PANEL_PX ? PANEL_PX : 0;
 
@@ -330,7 +365,7 @@ function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<Beh
     }
     const point = at ?? insertionPoint(graph, selectedIndex);
     if (!point) {
-      notify('Select where it goes: a control node, or a node in one', 'error');
+      notify('No node of this tree takes another child: wrap one in a control node first', 'error');
       return;
     }
     const node = newNode(item.model, format);
@@ -375,7 +410,7 @@ function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<Beh
     }
     const point = insertionPoint(graph, selectedIndex);
     if (!point) {
-      notify('Select where it goes: a control node, or a node in one', 'error');
+      notify('No node of this tree takes another child: wrap one in a control node first', 'error');
       return;
     }
     const pasted = cloneNode(clipboard);
@@ -835,10 +870,13 @@ function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<Beh
             items={items}
             libraries={libraries.map((path) => ({ path, removable: extraLibraries.includes(path) && !lines(config.libraries).includes(path) }))}
             warnings={models?.warnings ?? []}
+            width={paletteShown}
+            minWidth={PALETTE_MIN_PX}
+            maxWidth={Number.isFinite(paletteMax) ? paletteMax : paletteShown}
             onAdd={(item) => add(item)}
-            onDrag={(item, at) => {
-              setDragged({ item, at });
-              graphRef.current?.dragNew(at);
+            onDrag={(item, at, overPalette) => {
+              const target = graphRef.current?.dragNew(overPalette ? null : at) ?? null;
+              setDragged({ item, at, goes: target !== null });
             }}
             onDrop={(item, at) => {
               const target = at ? (graphRef.current?.dragNew(at) ?? null) : null;
@@ -846,6 +884,13 @@ function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<Beh
               setDragged(null);
               if (target) {
                 add(item, target);
+              }
+            }}
+            onResize={(wanted, done) => {
+              const next = wanted === null ? null : clampPalette(wanted);
+              setPaletteWidth(next);
+              if (done) {
+                storePaletteWidth(next);
               }
             }}
             onLoadLibrary={() => setDialog('library')}
@@ -872,7 +917,7 @@ function BehaviorTreeEditorWidget({ config, instance, panelId }: WidgetProps<Beh
         )}
       </div>
       {dragged && (
-        <div className="bt-node bte-palette-ghost" style={{ left: dragged.at.x + 12, top: dragged.at.y + 8 }}>
+        <div className={`bt-node bte-palette-ghost${dragged.goes ? '' : ' nowhere'}`} style={{ left: dragged.at.x + 12, top: dragged.at.y + 8 }}>
           <div className="bt-node-head">
             <KindIcon node={{ kind: dragged.item.model.kind, type: dragged.item.model.id }} />
             <span className="bt-node-type">{dragged.item.model.id}</span>

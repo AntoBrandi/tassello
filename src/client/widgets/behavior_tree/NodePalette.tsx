@@ -1,9 +1,11 @@
 // The behavior tree editor's nodes to add, by kind: BT.CPP's, Nav2's, the
 // libraries', the file's own models and subtrees, and the nodes the file
 // uses that none of them knows. A click adds one with the selection (into it,
-// or after it); with a mouse, a node is also dragged where it goes.
+// or after it; with none, in the tree); with a mouse, a node is also dragged
+// where it goes, and dropped on the palette, or with Escape, it is not added.
+// Its right edge resizes it.
 
-import { useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import type { BtNodeModel } from '../../../shared/bt_nodes.ts';
 import type { BtNodeKind } from '../../../shared/protocol.ts';
@@ -26,6 +28,8 @@ const GROUPS: { kind: BtNodeKind; title: string }[] = [
 ];
 // A press moved this far drags
 const DRAG_PX = 5;
+// Its width's step with the arrow keys
+const RESIZE_STEP_PX = 16;
 
 function describe(item: PaletteItem): string {
   const { model } = item;
@@ -37,9 +41,13 @@ export function NodePalette({
   items,
   libraries,
   warnings,
+  width,
+  minWidth,
+  maxWidth,
   onAdd,
   onDrag,
   onDrop,
+  onResize,
   onLoadLibrary,
   onRemoveLibrary,
   onClose,
@@ -48,19 +56,33 @@ export function NodePalette({
   // The widget's, and those loaded in this page: removable
   libraries: { path: string; removable: boolean }[];
   warnings: string[];
+  width: number;
+  minWidth: number;
+  maxWidth: number;
   onAdd: (item: PaletteItem) => void;
-  // Dragged at a point of the page; dropped there (null: cancelled)
-  onDrag: (item: PaletteItem, client: Point) => void;
+  // Dragged at a point of the page (over the palette: not to drop there);
+  // dropped there (null: not added)
+  onDrag: (item: PaletteItem, client: Point, overPalette: boolean) => void;
   onDrop: (item: PaletteItem, client: Point | null) => void;
+  // Resized (null: to its default width); done when the resize ends
+  onResize: (width: number | null, done: boolean) => void;
   onLoadLibrary: () => void;
   onRemoveLibrary: (library: string) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [closed, setClosed] = useState<ReadonlySet<BtNodeKind>>(new Set());
+  const [resizing, setResizing] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
   const press = useRef<{ item: PaletteItem; start: Point; dragging: boolean } | null>(null);
   // A click after a drag is not one
   const dragged = useRef(false);
+  const resize = useRef<{ start: number; width: number } | null>(null);
+
+  const overPalette = (client: Point) => {
+    const rect = asideRef.current?.getBoundingClientRect();
+    return !!rect && client.x >= rect.left && client.x <= rect.right && client.y >= rect.top && client.y <= rect.bottom;
+  };
 
   const groups = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -85,6 +107,7 @@ export function NodePalette({
     }
     event.currentTarget.setPointerCapture(event.pointerId);
     press.current = { item, start: { x: event.clientX, y: event.clientY }, dragging: false };
+    dragged.current = false;
   };
   const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     const current = press.current;
@@ -94,7 +117,7 @@ export function NodePalette({
     const client = { x: event.clientX, y: event.clientY };
     current.dragging ||= Math.hypot(client.x - current.start.x, client.y - current.start.y) > DRAG_PX;
     if (current.dragging) {
-      onDrag(current.item, client);
+      onDrag(current.item, client, overPalette(client));
     }
   };
   const onPointerEnd = (event: PointerEvent<HTMLButtonElement>) => {
@@ -102,12 +125,57 @@ export function NodePalette({
     press.current = null;
     if (current?.dragging) {
       dragged.current = true;
-      onDrop(current.item, event.type === 'pointerup' ? { x: event.clientX, y: event.clientY } : null);
+      const client = { x: event.clientX, y: event.clientY };
+      onDrop(current.item, event.type === 'pointerup' && !overPalette(client) ? client : null);
+    }
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const current = press.current;
+    if (event.key === 'Escape' && current?.dragging) {
+      event.preventDefault();
+      press.current = null;
+      dragged.current = true;
+      onDrop(current.item, null);
+    }
+  };
+
+  const onResizeDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) {
+      return;
+    }
+    // Not a selection of text
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resize.current = { start: event.clientX, width };
+    setResizing(true);
+  };
+  const onResizeMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (resize.current) {
+      onResize(resize.current.width + event.clientX - resize.current.start, false);
+    }
+  };
+  const onResizeEnd = () => {
+    if (resize.current) {
+      resize.current = null;
+      setResizing(false);
+      onResize(width, true);
+    }
+  };
+  const onResizeKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const next = {
+      ArrowLeft: width - RESIZE_STEP_PX,
+      ArrowRight: width + RESIZE_STEP_PX,
+      Home: minWidth,
+      End: maxWidth,
+    }[event.key];
+    if (next !== undefined) {
+      event.preventDefault();
+      onResize(next, true);
     }
   };
 
   return (
-    <aside className="bte-palette" aria-label="Nodes to add">
+    <aside ref={asideRef} className={`bte-palette${resizing ? ' resizing' : ''}`} style={{ width }} aria-label="Nodes to add">
       <header className="bte-palette-header">
         <input type="search" placeholder="Search the nodes" aria-label="Search the nodes" value={query} onChange={(e) => setQuery(e.target.value)} />
         <button type="button" className="icon-button" aria-label="Close the nodes" title="Close" onClick={onClose}>
@@ -149,6 +217,7 @@ export function NodePalette({
                         onPointerMove={onPointerMove}
                         onPointerUp={onPointerEnd}
                         onPointerCancel={onPointerEnd}
+                        onKeyDown={onKeyDown}
                         onClick={() => {
                           if (dragged.current) {
                             dragged.current = false;
@@ -190,6 +259,23 @@ export function NodePalette({
           <PlusIcon width={16} height={16} /> Load a library…
         </button>
       </footer>
+      <div
+        className="bte-palette-resize"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the nodes"
+        aria-valuenow={width}
+        aria-valuemin={minWidth}
+        aria-valuemax={maxWidth}
+        tabIndex={0}
+        title="Drag to resize; double-click for the default width"
+        onPointerDown={onResizeDown}
+        onPointerMove={onResizeMove}
+        onPointerUp={onResizeEnd}
+        onPointerCancel={onResizeEnd}
+        onDoubleClick={() => onResize(null, true)}
+        onKeyDown={onResizeKey}
+      />
     </aside>
   );
 }

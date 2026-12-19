@@ -6,6 +6,14 @@ noted here.
 
 ## Unreleased
 
+- **Behavior Tree Editor's palette**: a node dropped off the nodes goes by the nearest one that
+  takes it, as shown while dragging (it was not added); dropped back on the palette, or with
+  Escape, it is not added. Clicked with no selection, or with one that takes no other child, it
+  goes after the nearest ancestor whose parent takes it, else into the control node nearest the
+  root (it was refused); a click right after a cancelled drag is no longer ignored. The palette is
+  resized by its right edge (with the arrows, Home and End when focused; double click: its width
+  again), kept by the browser.
+
 - **Viewers in plugins' widgets** (`tassello/viewer`): `ViewerView`'s `tools` and `viewTools`, a
   widget's buttons in the view's toolbar (before Reset, and after it); a display's
   `context.follow(object, onStop?)`, the view kept on a moving object until panned;
