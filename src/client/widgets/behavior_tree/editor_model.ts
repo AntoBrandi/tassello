@@ -308,16 +308,59 @@ export function dropTarget(
   return { parent, index, mode, node };
 }
 
-// Where a node added with the selection goes: into it if it takes another
-// child, else after it; into the tree if empty
-export function insertionPoint(graph: EditorGraph, selected: number | null): { parent: number; index: number } | null {
-  const target = selected ?? 0;
-  if (room(graph, target, null)) {
-    return { parent: target, index: graph.children[target].length };
+// Where a new node dropped at the point goes: on a node, as dropTarget says;
+// elsewhere, by the nearest node that takes it (into it, or at its nearer
+// side), so that a drop off the nodes still adds it
+export function newNodeTarget(
+  graph: EditorGraph,
+  boxes: Map<number, Box>,
+  point: { x: number; y: number },
+  vertical: boolean,
+): DropTarget | null {
+  const on = dropTarget(graph, boxes, point, null, vertical);
+  if (on) {
+    return on;
   }
-  const parent = graph.nodes[target].parent;
-  if (parent >= 0 && room(graph, parent, null)) {
-    return { parent, index: graph.children[parent].indexOf(target) + 1 };
+  const distance = (box: Box) =>
+    Math.hypot(Math.max(box.x - point.x, 0, point.x - box.x - box.width), Math.max(box.y - point.y, 0, point.y - box.y - box.height));
+  const nearest = [...boxes].map(([node, box]) => ({ node, box, distance: distance(box) })).sort((a, b) => a.distance - b.distance);
+  for (const { node, box } of nearest) {
+    // The point brought onto the box
+    const onBox = {
+      x: Math.min(Math.max(point.x, box.x), box.x + box.width),
+      y: Math.min(Math.max(point.y, box.y), box.y + box.height),
+    };
+    const target = dropTarget(graph, new Map([[node, box]]), onBox, null, vertical, 0);
+    if (target) {
+      return target;
+    }
+  }
+  return null;
+}
+
+// Where a node added with the selection goes: into it if it takes another
+// child, else after it, or after the nearest of its ancestors whose parent
+// takes another child. With no selection, or none of these: at the end of
+// the node nearest the root that takes another child (into the tree if empty)
+export function insertionPoint(graph: EditorGraph, selected: number | null): { parent: number; index: number } | null {
+  if (selected !== null) {
+    if (room(graph, selected, null)) {
+      return { parent: selected, index: graph.children[selected].length };
+    }
+    for (let node = selected; graph.nodes[node].parent >= 0; node = graph.nodes[node].parent) {
+      const parent = graph.nodes[node].parent;
+      if (room(graph, parent, null)) {
+        return { parent, index: graph.children[parent].indexOf(node) + 1 };
+      }
+    }
+  }
+  const queue = [0];
+  for (let next = 0; next < queue.length; next++) {
+    const node = queue[next];
+    if (room(graph, node, null)) {
+      return { parent: node, index: graph.children[node].length };
+    }
+    queue.push(...graph.children[node]);
   }
   return null;
 }

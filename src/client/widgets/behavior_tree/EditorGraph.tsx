@@ -2,13 +2,14 @@
 // itself, what is wrong with them marked. Click a node to edit it, double
 // click a subtree to open its tree, drag a node to move it (with its
 // children): into a node, or beside one. The palette's nodes are dragged in
-// the same way (dragNew). Pan, zoom and pinch as in the inspector.
+// the same way (dragNew), and dropped off the nodes go by the nearest one
+// that takes them. Pan, zoom and pinch as in the inspector.
 
 import { memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 
 import { TreeIcon } from '../../icons.tsx';
 import { GAPS, Links, measure } from './BehaviorTreeGraph.tsx';
-import { dropTarget, type DropTarget, type EditorGraph as Graph, type GraphNode } from './editor_model.ts';
+import { dropTarget, newNodeTarget, type DropTarget, type EditorGraph as Graph, type GraphNode } from './editor_model.ts';
 import { layoutTree, type Box, type Direction } from './layout.ts';
 import { usePanZoom, type Point } from './pan_zoom.ts';
 import { KindIcon, kindLabel } from './parts.tsx';
@@ -172,13 +173,14 @@ export function EditorGraph({
   const lastTap = useRef<{ node: number; time: number } | null>(null);
   const selectedIndex = selected === null ? null : (indices.get(selected) ?? null);
 
-  // Where a node dragged at the point would go
+  // Where a node dragged at the point would go: a node moved, only on a node;
+  // a new one (moved null), also by the nearest node off them
   const targetAt = (point: Point, moved: number | null): DropTarget | null => {
     const slot = layout.boxes.get(SLOT);
-    if (slot && point.x >= slot.x && point.x <= slot.x + slot.width && point.y >= slot.y && point.y <= slot.y + slot.height) {
+    if (slot && (moved === null || (point.x >= slot.x && point.x <= slot.x + slot.width && point.y >= slot.y && point.y <= slot.y + slot.height))) {
       return { parent: 0, index: 0, mode: 'into', node: 0 };
     }
-    return dropTarget(graph, boxes, point, moved, vertical);
+    return moved === null ? newNodeTarget(graph, boxes, point, vertical) : dropTarget(graph, boxes, point, moved, vertical);
   };
 
   const keepRef = useRef<(node: number) => void>(() => {});

@@ -351,9 +351,11 @@ Notes on some of them:
   SQLite bags need Node.js 22.13, zstd compressed ones 22.15.
 - **Behavior Tree Editor** edits one BehaviorTree of the file at a time (its toolbar switches
   between them, adds new ones, and double clicking a subtree opens its tree, even in an included
-  file). Add a node from the palette by dragging it where it goes (into a node, or beside one), or
-  click it to add it into the selected node, or after it. Drag nodes to move them with their
-  children. The side panel edits the selected node's name and ports, with their types, defaults
+  file). Add a node from the palette by dragging it where it goes (into a node, or beside one;
+  dropped off the nodes, by the nearest one that takes it; back on the palette, or with Escape,
+  nowhere), or click it to add it into the selected node or after it, or with no selection into
+  the control node nearest the root. Drag the palette's right edge to widen it, for long names
+  (double click: its width again). Drag nodes to move them with their children. The side panel edits the selected node's name and ports, with their types, defaults
   and descriptions from its model, and its other attributes (BT.CPP 4's `_skipIf`, `_while`…);
   it moves, duplicates, wraps, unwraps and replaces it. What BT.CPP would refuse, such as a
   decorator without its child, is marked. Keys: Delete, Ctrl+Z, Ctrl+Shift+Z, Ctrl+C, Ctrl+X,

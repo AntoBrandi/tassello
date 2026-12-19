@@ -11,6 +11,7 @@ import {
   insertionPoint,
   mainTree,
   newNode,
+  newNodeTarget,
   removeTree,
   renameTree,
   treeFormat,
@@ -114,14 +115,62 @@ test('where nodes may go', () => {
   // Nowhere near a node
   assert.equal(dropTarget(graph, boxes, { x: -500, y: -500 }, null, true), null);
 
-  // Added with the selection: into it, else after it
+  // A new node: on a node, as there; off the nodes, by the nearest that takes
+  // it, at its nearer side, or into it
+  assert.deepEqual(newNodeTarget(graph, boxes, at(1, 0.5), true), { parent: 1, index: 4, mode: 'into', node: 1 });
+  const plan = boxes.get(2)!;
+  assert.deepEqual(newNodeTarget(graph, boxes, { x: plan.x + plan.width * 0.6, y: plan.y + plan.height + 30 }, true), {
+    parent: 1,
+    index: 1,
+    mode: 'after',
+    node: 2,
+  });
+  assert.deepEqual(newNodeTarget(graph, boxes, { x: plan.x - 300, y: plan.y + plan.height / 2 }, true), {
+    parent: 1,
+    index: 0,
+    mode: 'before',
+    node: 2,
+  });
+  // Beside the tree, which has its node: into the node under it
+  const root = boxes.get(0)!;
+  assert.deepEqual(newNodeTarget(graph, boxes, { x: root.x - 10, y: root.y + root.height / 2 }, true), {
+    parent: 1,
+    index: 4,
+    mode: 'into',
+    node: 1,
+  });
+  assert.equal(newNodeTarget(graph, new Map(), { x: 0, y: 0 }, true), null);
+
+  // Added with the selection: into it, else after it, else after the
+  // ancestor its parent takes; with none, into the node nearest the root that
+  // takes it
   assert.deepEqual(insertionPoint(graph, 1), { parent: 1, index: 4 });
   assert.deepEqual(insertionPoint(graph, 3), { parent: 1, index: 2 });
-  assert.deepEqual(insertionPoint(graph, null), null);
+  assert.deepEqual(insertionPoint(graph, 6), { parent: 1, index: 4 });
+  assert.deepEqual(insertionPoint(graph, 0), { parent: 1, index: 4 });
+  assert.deepEqual(insertionPoint(graph, null), { parent: 1, index: 4 });
   // Its children where it is: not four at the tree's root, not none
   assert.equal(canUnwrap(graph, 5), true);
   assert.equal(canUnwrap(graph, 1), false);
   assert.equal(canUnwrap(graph, 3), false);
+});
+
+test('where a node added goes in a tree with no control node', () => {
+  const graphOf = (xml: string) => {
+    const document = parseDocument(xml);
+    return treeGraph(behaviorTrees(document)[0].node, buildCatalog(document, [NAV2], []));
+  };
+  // Empty: into the tree
+  const empty = graphOf('<root BTCPP_format="4"><BehaviorTree ID="T"/></root>');
+  assert.deepEqual(insertionPoint(empty, null), { parent: 0, index: 0 });
+  // Into the decorator under the tree, the selection's or not
+  const decorated = graphOf('<root BTCPP_format="4"><BehaviorTree ID="T"><Inverter/></BehaviorTree></root>');
+  assert.deepEqual(insertionPoint(decorated, 0), { parent: 1, index: 0 });
+  assert.deepEqual(insertionPoint(decorated, null), { parent: 1, index: 0 });
+  // One action: nowhere
+  const action = graphOf('<root BTCPP_format="4"><BehaviorTree ID="T"><AlwaysSuccess/></BehaviorTree></root>');
+  assert.equal(insertionPoint(action, 1), null);
+  assert.equal(insertionPoint(action, null), null);
 });
 
 test('trees added, renamed with their subtrees, removed', () => {
