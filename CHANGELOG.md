@@ -6,6 +6,17 @@ noted here.
 
 ## Unreleased
 
+- **ROS 2 Lyrical**: checked on it, with CycloneDDS and Fast DDS, as on Humble and Jazzy; the
+  tests now run on Humble, Jazzy, Kilted and Lyrical.
+
+- **Another ROS 2 distribution than the one Tassello was installed with** no longer crashes it at
+  start: rclnodejs's code of the ROS interfaces, which is of one distribution, is made again when
+  it changes (and once after an install), in a few seconds. If its folder cannot be written,
+  Tassello says what to run instead of starting.
+
+- **Rosbags**: recording all topics but some (**Exclude**) works on Jazzy and later, whose
+  `ros2 bag record` refused the option.
+
 - **Behavior Tree Editor's palette**: a node dropped off the nodes goes by the nearest one that
   takes it, as shown while dragging (it was not added); dropped back on the palette, or with
   Escape, it is not added. Clicked with no selection, or with one that takes no other child, it

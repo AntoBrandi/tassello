@@ -66,6 +66,11 @@ second; rclnodejs keeps it in its `generated` folder, which the server's user mu
 write (else, run `npx generate-ros-messages` in Tassello's folder, with them sourced, as a user who
 can).
 
+That code is of one ROS 2 distribution: Tassello makes all of it again, in a few seconds, on its
+first start and when another distribution is sourced (a robot upgraded from Humble to Lyrical).
+Running it on two at once, e.g. on a computer and in a container sharing its home folder, takes an
+installation for each.
+
 ```text
 tassello [options] [--ros-args ...]
 
