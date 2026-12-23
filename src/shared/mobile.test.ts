@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { qrCode } from '../client/widgets/networking/qr.ts';
-import { MAX_LINK_BYTES, parseRobotLink, robotLink, type RobotLink } from './mobile.ts';
+import { MAX_LINK_BYTES, MODULE_MARK, moduleProblem, parseRobotLink, robotLink, type RobotLink } from './mobile.ts';
 
 const ROBOT: RobotLink = {
   contract: 1,
@@ -44,4 +44,11 @@ test('anything else is not a robot’s', () => {
   ]) {
     assert.equal(parseRobotLink(text), null, text);
   }
+});
+
+test('a module for phones says it was built for them', () => {
+  assert.equal(moduleProblem(`${MODULE_MARK}\nexports.default = 1;`), null);
+  assert.match(moduleProblem('exports.default = 1;') ?? '', /not built with tasselloMobile/);
+  assert.match(moduleProblem(`exports.default = 1; ${MODULE_MARK}`) ?? '', /not built with tasselloMobile/);
+  assert.match(moduleProblem('/* tassello-mobile 2 */') ?? '', /newer version of the app/);
 });

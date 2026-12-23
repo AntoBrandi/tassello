@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-import { MOBILE_CONTRACT, type MobileCode, type MobileModule } from '../shared/mobile.ts';
+import { MOBILE_CONTRACT, MODULE_MARK, moduleProblem, type MobileCode, type MobileModule } from '../shared/mobile.ts';
 import type { Plugin } from './plugins.ts';
 import { errorMessage, fileVersion, type Logger } from './util.ts';
 
@@ -75,16 +75,22 @@ export class MobileModules {
       const data = await fs.readFile(file);
       const hashed = { version, hash: createHash('sha256').update(data).digest('hex'), size: data.length };
       this.hashed.set(file, hashed);
-      this.complaints.delete(file);
+      // Phones say so too, and do not run it
+      this.complain(file, plugin, moduleProblem(data.toString('latin1', 0, 2 * MODULE_MARK.length)));
       return hashed;
     } catch (e) {
-      const complaint = errorMessage(e);
-      // Tassello's own may not be built; a plugin named its
-      if (plugin !== null && this.complaints.get(file) !== complaint) {
-        this.complaints.set(file, complaint);
-        this.logger.warn(`Plugin ${plugin}: its widgets are not on phones: ${file}: ${complaint}`);
-      }
+      this.complain(file, plugin, errorMessage(e));
       return null;
+    }
+  }
+
+  private complain(file: string, plugin: string | null, complaint: string | null): void {
+    // Tassello's own may not be built; a plugin named its
+    if (complaint === null || plugin === null) {
+      this.complaints.delete(file);
+    } else if (this.complaints.get(file) !== complaint) {
+      this.complaints.set(file, complaint);
+      this.logger.warn(`Plugin ${plugin}: its widgets are not on phones: ${file}: ${complaint}`);
     }
   }
 }

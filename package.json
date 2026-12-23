@@ -37,10 +37,14 @@
   },
   "exports": {
     "./sdk": {
-      "types": "./dist/types/client/sdk/index.d.ts"
+      "phones": "./dist/types/mobile/src/native.d.ts",
+      "types": "./dist/types/src/client/sdk/index.d.ts"
     },
     "./viewer": {
-      "types": "./dist/types/client/sdk/viewer.d.ts"
+      "types": "./dist/types/src/client/sdk/viewer.d.ts"
+    },
+    "./native": {
+      "types": "./dist/types/mobile/src/native.d.ts"
     },
     "./server": {
       "types": "./dist/server/api.d.ts",
@@ -80,9 +84,17 @@
     "ws": "^8.22.0"
   },
   "peerDependencies": {
+    "@babel/core": "^7.28.0",
+    "@babel/plugin-transform-block-scoping": "^7.28.0",
     "vite": ">=8"
   },
   "peerDependenciesMeta": {
+    "@babel/core": {
+      "optional": true
+    },
+    "@babel/plugin-transform-block-scoping": {
+      "optional": true
+    },
     "vite": {
       "optional": true
     }

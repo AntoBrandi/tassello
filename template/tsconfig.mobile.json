@@ -1,0 +1,10 @@
+{
+  // The phones' side, type checked only: Vite builds it
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    // tassello/sdk is tassello/native there
+    "customConditions": ["phones"]
+  },
+  "include": ["src/mobile"]
+}

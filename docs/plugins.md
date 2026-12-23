@@ -2,7 +2,8 @@
 
 A plugin extends any Tassello with:
 
-- **widgets**: React components with properties the editor shows, added to the palette;
+- **widgets**: React components with properties the editor shows, added to the palette, and drawn
+  natively on phones, in the Tassello app;
 - **status widgets**: readings at a glance in the panels' status bars, e.g. a battery's charge;
 - **displays** of the Robot Viewer, as RViz's display plugins: a kind of thing drawn in 3D, e.g.
   a robot's own messages, with properties people edit in the viewer's list of displays;
@@ -34,8 +35,11 @@ The plugin is an npm package:
 my-robot/
 ├── package.json         its manifest, the "tassello" field
 ├── vite.config.ts       builds the page's side with tassello/vite
+├── vite.mobile.config.ts builds the phones' side
+├── src/shared/hello.ts  what the page's widgets and the phones' share
 ├── src/client/index.tsx the page's side: definePlugin({ widgets })
 ├── src/client/style.css its styles
+├── src/mobile/index.tsx the phones' side: the same widgets, drawn natively
 └── src/server/index.ts  the server's side: { activate(ctx) }
 ```
 
@@ -46,14 +50,16 @@ my-robot/
   "tassello": {
     "client": "dist/client/index.js",
     "styles": ["dist/client/index.css"],
+    "mobile": "dist/mobile/index.js",
     "server": "dist/server/index.js",
     "panels": "panels"
   }
 }
 ```
 
-All four fields are optional. `client` is an ES module, and its whole folder is served (for its
-chunks and assets); `styles` must be in that folder. `server` is an ES module Node.js imports:
+All fields are optional. `client` is an ES module, and its whole folder is served (for its
+chunks and assets); `styles` must be in that folder. `mobile` is what phones run, [built for
+them](#on-phones). `server` is an ES module Node.js imports:
 JavaScript when the plugin is installed in `node_modules`, where Node.js does not run TypeScript;
 TypeScript elsewhere is fine with Node.js ≥ 22.18. `panels` is a folder of example panels: panel
 files as **Export panel** saves them, their status bar included (`statusBar`: each status
@@ -636,6 +642,82 @@ are `fixedFrame`, `view` (`'3d'` or `'2d'`) and `displays`: a robot's plugin can
 its own list, e.g. with its cameras' point clouds.
 
 A default of the wrong type, or for a property the widget does not have, is reported in the page.
+
+## On phones
+
+The Tassello app shows a robot's panels on Android phones, each widget drawn natively. The robot
+gives it the widgets' code, the plugins' too: a change of a widget needs no new app. A widget
+without its phones' side shows a card there that opens the page.
+
+A plugin's `src/mobile/index.tsx` defines the same widgets, by their `type`, with other
+components: made of [React Native's](https://reactnative.dev/docs/components-and-apis), not of
+HTML and CSS.
+
+```tsx
+import { Text, View } from 'react-native';
+import { definePlugin, defineWidget, useTheme, type WidgetProps } from 'tassello/native';
+
+import { battery, useBattery, type BatteryConfig } from '../shared/battery.ts';
+
+function Battery({ config }: WidgetProps<BatteryConfig>) {
+  const { percent, low } = useBattery(config);
+  const theme = useTheme();
+  return (
+    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: low ? theme.danger : theme.text, fontSize: 28 }}>{percent} %</Text>
+    </View>
+  );
+}
+
+export default definePlugin({ widgets: [defineWidget<BatteryConfig>({ ...battery, component: Battery })] });
+```
+
+**What both share** is best in files of its own, without markup, which import `tassello/sdk`: the
+widget's definition but its component (`WidgetBase<Config>`), and a hook with what it does. In the
+build for phones `tassello/sdk` is `tassello/native`, and `tsc -p tsconfig.mobile.json` says what
+phones do not have. The logic is then written, and mended, once: see the template.
+
+**The build**, `vite build --config vite.mobile.config.ts`, is `tasselloMobile()` of
+`tassello/vite` (`entry` and `outDir` are its options). It makes one CommonJS file and takes a step
+the app's JavaScript engine needs, without which loops go wrong silently: the app does not run a
+module built otherwise, and says so. It needs `@babel/core`, `@babel/plugin-transform-block-scoping`
+and, for the types, `react-native` as development dependencies.
+
+A module for phones may import:
+
+| | |
+|---|---|
+| `react` | |
+| `react-native` | What draws and is touched: `View`, `Text`, `TextInput`, `Pressable`, `ScrollView`, `FlatList`, `SectionList`, `Switch`, `Modal`, `ActivityIndicator`, `Animated`, `Easing`, `StyleSheet`, `PixelRatio`, `Platform`, `Keyboard`, `KeyboardAvoidingView`, `PanResponder`, `AccessibilityInfo`, `useWindowDimensions`, `useColorScheme`. Not `Image`, `Linking`, nor what reaches the phone |
+| `react-native-svg` | Its shapes, not its images |
+| `react-native-gesture-handler` | `GestureDetector`, with `usePointers()` below |
+| `@shopify/react-native-skia` | For what `SurfaceView` below does not do |
+| `tassello/native` | Below |
+
+Libraries that only compute are bundled in, as in any Vite build.
+
+`tassello/native` has what `tassello/sdk` has under the same names, but for the page's own
+(`connection`, `Modal`, `PlotChart`, `PlaybackControls`, `FileBrowser`, `imageUrl`, `fsApi`, the
+displays), and:
+
+| | |
+|---|---|
+| `useTheme()` | The page's colours, light or dark as the phone is: `accent`, `text`, `textMuted`, `surface`, `border`, `danger`… `MONO` and `RADIUS` are its fixed-width font and corners |
+| `Button` | `label`, `onPress`, `kind` (`'plain'`, `'primary'`, `'danger'`), `icon`, `disabled` |
+| `Icon` | One of Tassello's icons, or an SVG component like them: `<Icon of={PowerIcon} size={18} color={theme.text} />` |
+| `StatusReadout` | As the page's: what fits the status widget's width |
+| `Message` | A centred message, `error` in red |
+| `Joystick`, `OverlayButton` | The teleop's pad, and the round buttons over a camera or a map |
+| `useSurface()`, `SurfaceView` | A canvas: `surface.draw((context, width, height, ratio) => …)`, with the calls of a page's 2D context the Camera and the Navigation use |
+| `usePointers({ down, move, up })` | The fingers on a view, each by its id, for a `GestureDetector`'s `gesture` |
+
+A phone runs a robot's modules apart from those of other robots, and they reach nothing but their
+robot: no other address, file or sensor of the phone. `editing` is always `false` there, and
+`updateConfig` does nothing: panels are arranged on the page.
+
+**Defaults** given on the page (above) are not phones': give them in both modules, from a shared
+file. Otherwise the phone's Teleop drives by `/cmd_vel` where the page's drives by the robot's own
+topic.
 
 ## The server's side
 

@@ -102,6 +102,20 @@ export interface MobileModule {
   size: number;
 }
 
+// What a module starts with, so that the app knows it was built for phones:
+// tasselloMobile() of tassello/vite puts it. Of others the app's JavaScript
+// engine would run some code wrongly, without an error (docs/mobile.md).
+export const MODULE_MARK = `/* tassello-mobile ${MOBILE_CONTRACT} */`;
+
+// Why the app does not run a module, null if it does
+export function moduleProblem(code: string): string | null {
+  const contract = Number(/^\/\* tassello-mobile (\d{1,6}) \*\//.exec(code)?.[1] ?? 0);
+  if (contract === 0) {
+    return 'its module for phones was not built with tasselloMobile() of tassello/vite';
+  }
+  return contract > MOBILE_CONTRACT ? 'its module for phones is for a newer version of the app' : null;
+}
+
 // ── What runs the widgets' code ──
 //
 // The app runs the modules in a JavaScript engine of that robot's alone, each

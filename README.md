@@ -273,11 +273,11 @@ Notes on some of them:
 
   The laser scan (`sensor_msgs/LaserScan`, `/scan`) is the quickest check of the localization:
   its points fall on the map's walls when the robot is where the map frame says. Each scan is put
-  in the map frame by TF as it arrives, on the server, in 3D (a lidar mounted upside down or
-  tilted lands where it looks), its points without a return left out, at most 5 a second; a scan
+  in the map frame by TF as it was when the scan was taken, on the server, in 3D (a lidar mounted
+  upside down or tilted lands where it looks), its points without a return left out, at most 5 a second; a scan
   no longer coming turns gray after 1.5 s. The robot is drawn with the footprint Nav2's costmaps
   use (`geometry_msgs/PolygonStamped`, `/local_costmap/published_footprint`), put in the robot's
-  frame as it arrives and drawn where the robot is now, so that it moves with it; a circle
+  frame as it was then and drawn where the robot is now, so that it moves with it; a circle
   without it, or zoomed out too far to see it. What cannot be shown, e.g. a scan whose frame TF
   does not connect to the map, is said above the robot's pose.
 - **Robot Viewer** loads the meshes of the description from the robot's ROS packages
@@ -717,9 +717,9 @@ Plugins are found:
   Tassello (e.g. both with `npm install -g`) or in the working directory's `node_modules`.
 
 A plugin can also add status widgets to the status bar (a battery's charge, a robot's mode),
-displays to the Robot Viewer (a robot's own messages in 3D, as RViz's display plugins), give
-Tassello's widgets and displays new defaults (a robot's topic names and speed limits) and ship
-example panels.
+displays to the Robot Viewer (a robot's own messages in 3D, as RViz's display plugins), draw its
+widgets natively on phones, give Tassello's widgets and displays new defaults (a robot's topic
+names and speed limits) and ship example panels.
 See **[docs/plugins.md](docs/plugins.md)**.
 
 ## Security

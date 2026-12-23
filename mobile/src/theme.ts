@@ -16,6 +16,8 @@ const dark = {
   accentSoft: 'rgba(79, 140, 255, 0.16)',
   success: '#2fbf71',
   danger: '#f05252',
+  // Behind white text
+  dangerStrong: '#c93434',
   dangerSoft: 'rgba(240, 82, 82, 0.14)',
   warning: '#f0a020',
   mapUnknown: '#586172',

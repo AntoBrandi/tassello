@@ -135,19 +135,16 @@ What is drawn on a canvas is shared too: a widget draws on a `Surface`
 (`mobile/src/context2d.ts`).
 
 **A plugin's** exports a plugin as its client module does, its widgets made with `tassello/native`
-and React Native's components. Their types are those of the page's widgets, which they draw on
-phones:
-
-```js
-const { definePlugin, defineWidget, useTopic } = require('tassello/native');
-exports.default = definePlugin({ widgets: [defineWidget({ type: 'wheels.gauge', /* ... */ })] });
-```
+(`mobile/src/native.ts`) and React Native's components: see
+[On phones](plugins.md#on-phones) in the plugins' guide.
 
 Modules are CommonJS, and get from the app `react`, `react/jsx-runtime`, `react-native` (what draws
 and is touched), `react-native-svg`, `@shopify/react-native-skia`, `react-native-gesture-handler` and
-`tassello/native`. The phone's engine takes `let` and `const` for `var`, silently: a build must leave
-none, as Babel's `transform-block-scoping` does. The build of plugins for phones, and `tassello/native`
-itself, are not settled yet.
+`tassello/native`; Tassello's own, `tassello/host` instead of the last. The phone's engine takes
+`let` and `const` for `var`, silently: what a loop's functions remember of its variables is the last
+turn's. So the build of all modules (`forPhones()` in `src/vite/index.ts`) leaves none, with Babel's
+`transform-block-scoping`, and says so in the module's first characters (`MODULE_MARK`): the app
+runs no other, and the server warns about them.
 
 While the panels are not on the screen, the phone's connections to the robot are closed: a robot is
 not driven from a pocket. A pad held when they leave it is let go first, which stops the robot.

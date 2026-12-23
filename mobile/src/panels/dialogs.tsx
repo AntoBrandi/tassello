@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Button } from '../parts.tsx';
 import { MONO, RADIUS, useTheme } from '../theme.ts';
 
 export interface ConfirmOptions {
@@ -71,11 +72,11 @@ export function DialogsProvider({ children }: { children: ReactNode }) {
                 </ScrollView>
               )}
               <View style={styles.buttons}>
-                <DialogButton label="Cancel" color={theme.text} background={theme.surface3} onPress={() => answer(false)} />
-                <DialogButton
+                <Button label="Cancel" style={styles.button} onPress={() => answer(false)} />
+                <Button
                   label={asked.confirmLabel ?? 'OK'}
-                  color="#fff"
-                  background={asked.danger ? '#c93434' : theme.accentStrong}
+                  kind={asked.danger ? 'danger' : 'primary'}
+                  style={styles.button}
                   onPress={() => answer(true)}
                 />
               </View>
@@ -87,24 +88,11 @@ export function DialogsProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function DialogButton(props: { label: string; color: string; background: string; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      style={({ pressed }) => [styles.button, { backgroundColor: props.background, opacity: pressed ? 0.7 : 1 }]}
-      onPress={props.onPress}
-    >
-      <Text style={[styles.buttonText, { color: props.color }]}>{props.label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   backdrop: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: 'rgba(0, 0, 0, 0.55)' },
   dialog: { width: '100%', maxWidth: 420, gap: 12, padding: 20, borderRadius: RADIUS + 4 },
   title: { fontSize: 17, fontWeight: '600' },
   code: { maxHeight: 200, padding: 10, borderRadius: 6 },
   buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 4 },
-  button: { minWidth: 84, minHeight: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, borderRadius: 8 },
-  buttonText: { fontSize: 15, fontWeight: '600' },
+  button: { minWidth: 84, minHeight: 44 },
 });

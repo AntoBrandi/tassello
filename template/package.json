@@ -15,11 +15,12 @@
     "styles": [
       "dist/client/index.css"
     ],
+    "mobile": "dist/mobile/index.js",
     "server": "dist/server/index.js"
   },
   "scripts": {
-    "build": "vite build && tsc -p tsconfig.server.json",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.server.json --noEmit",
+    "build": "vite build && vite build --config vite.mobile.config.ts && tsc -p tsconfig.server.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.mobile.json && tsc -p tsconfig.server.json --noEmit",
     "prepack": "npm run typecheck && npm run build"
   },
   "peerDependencies": {
@@ -31,8 +32,11 @@
     }
   },
   "devDependencies": {
+    "@babel/core": "^7.28.0",
+    "@babel/plugin-transform-block-scoping": "^7.28.0",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
+    "react-native": "0.89.1",
     "tassello": "^__TASSELLO_VERSION__",
     "typescript": "^7.0.2",
     "vite": "^8.3.4"

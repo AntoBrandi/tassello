@@ -14,8 +14,21 @@
 // next to it. Name them in package.json:
 //
 //   "tassello": { "client": "dist/client/index.js", "styles": ["dist/client/index.css"] }
+//
+// tasselloMobile() builds its module for phones (docs/plugins.md), in a
+// configuration of its own:
+//
+//   // vite.mobile.config.ts, for vite build --config vite.mobile.config.ts
+//   export default defineConfig({ plugins: [tasselloMobile()] });
+//
+// src/mobile/index.tsx into dist/mobile/index.js: "mobile" in package.json.
+
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
 import type { Plugin } from 'vite';
+
+import { MODULE_MARK } from '../shared/mobile.ts';
 
 // What the page shares with the plugins (see Tassello's vite.config.ts)
 export const SHARED_MODULES = [
@@ -42,8 +55,9 @@ export function tassello(options: TasselloPluginOptions = {}): Plugin {
     config: (config) => ({
       // The browser runs it as it is: no process.env there
       define: { 'process.env.NODE_ENV': JSON.stringify('production') },
-      // JSX through React's automatic runtime, as the page's own
-      oxc: { jsx: { runtime: 'automatic', importSource: 'react' } },
+      // JSX through React's automatic runtime, as the page's own: not its
+      // development one, whatever NODE_ENV is
+      oxc: { jsx: { runtime: 'automatic', importSource: 'react', development: false } },
       build: {
         outDir: config.build?.outDir ?? options.outDir ?? 'dist/client',
         emptyOutDir: config.build?.emptyOutDir ?? true,
@@ -59,4 +73,109 @@ export function tassello(options: TasselloPluginOptions = {}): Plugin {
       },
     }),
   };
+}
+
+// What a robot's modules for phones get from the app
+export const PHONE_MODULES = [
+  'react',
+  'react/jsx-runtime',
+  'react-native',
+  'react-native-svg',
+  '@shopify/react-native-skia',
+  'react-native-gesture-handler',
+];
+const NATIVE = 'tassello/native';
+// Of the page only, whatever is around them
+const PAGE_ONLY = ['react-dom', 'react-dom/client', 'tassello/viewer'];
+
+interface Babel {
+  transformAsync(code: string, options: object): Promise<{ code?: string | null } | null>;
+}
+
+// Babel is the project's: only those who build for phones install it
+function babelOf(root: string): { babel: Babel; blockScoping: unknown } {
+  const require = createRequire(path.join(root, 'package.json'));
+  const load = (name: string) => {
+    try {
+      return require(name) as { default?: unknown };
+    } catch (e) {
+      throw new Error(`Building for phones needs ${name}: npm install --save-dev @babel/core @babel/plugin-transform-block-scoping`, { cause: e });
+    }
+  };
+  const blockScoping = load('@babel/plugin-transform-block-scoping');
+  return { babel: load('@babel/core') as unknown as Babel, blockScoping: blockScoping.default ?? blockScoping };
+}
+
+// The last step of any module for phones: MODULE_MARK says it was taken. The
+// app's JavaScript engine (Hermes) compiles the code as it is given with let
+// and const as if they were var: what a loop's functions remember of its
+// variables is the last turn's, without an error. So none are left.
+export function forPhones(): Plugin {
+  let root = process.cwd();
+  return {
+    name: 'tassello-for-phones',
+    enforce: 'post',
+    configResolved(config) {
+      root = config.root;
+    },
+    async generateBundle(_options, bundle) {
+      const { babel, blockScoping } = babelOf(root);
+      for (const [file, output] of Object.entries(bundle)) {
+        if (output.type === 'chunk') {
+          const result = await babel.transformAsync(output.code, {
+            babelrc: false,
+            configFile: false,
+            compact: true,
+            plugins: [blockScoping],
+          });
+          output.code = `${MODULE_MARK}\n${result?.code ?? output.code}`;
+        } else if (file.endsWith('.css')) {
+          this.error('Phones have no CSS: style with StyleSheet of react-native');
+        }
+      }
+    },
+  };
+}
+
+export interface TasselloMobileOptions {
+  // The source of the module for phones, src/mobile/index.tsx by default
+  entry?: string;
+  // Where it is built, dist/mobile by default, as index.js
+  outDir?: string;
+}
+
+export function tasselloMobile(options: TasselloMobileOptions = {}): Plugin[] {
+  return [
+    {
+      name: 'tassello-mobile',
+      enforce: 'pre',
+      config: (config) => ({
+        define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+        oxc: { jsx: { runtime: 'automatic', importSource: 'react', development: false } },
+        build: {
+          outDir: config.build?.outDir ?? options.outDir ?? 'dist/mobile',
+          emptyOutDir: config.build?.emptyOutDir ?? true,
+          target: 'es2022',
+          lib: {
+            entry: options.entry ?? 'src/mobile/index.tsx',
+            formats: ['cjs'],
+            fileName: () => 'index.js',
+          },
+          // One file, whose default export stays one (exports.default)
+          rolldownOptions: { output: { exports: 'named', codeSplitting: false } },
+        },
+      }),
+      resolveId(id) {
+        // What the page and phones share asks for the page's
+        if (id === 'tassello/sdk' || id === NATIVE) {
+          return { id: NATIVE, external: true };
+        }
+        if (PAGE_ONLY.includes(id)) {
+          this.error(`${id} is the page's: phones do not have it`);
+        }
+        return PHONE_MODULES.includes(id) ? { id, external: true } : null;
+      },
+    },
+    forPhones(),
+  ];
 }
