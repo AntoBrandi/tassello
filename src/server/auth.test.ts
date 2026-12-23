@@ -611,7 +611,7 @@ test('a phone manages no accounts, but removes itself', async () => {
     ]) {
       assert.equal((await call(method, route, method === 'POST' ? {} : undefined)).status, 403, `${method} ${route}`);
     }
-    assert.equal((await call('POST', '/api/auth/pairing', {})).status, 401);
+    assert.equal((await call('POST', '/api/auth/pairing', {})).status, 403);
     assert.equal((await call('POST', '/api/auth/password', { current: PASSWORD, password: 'another passphrase' })).status, 401);
     assert.equal((await call('DELETE', '/api/auth/devices/self')).status, 204);
     assert.equal((await call('GET', '/api/watch')).status, 401);

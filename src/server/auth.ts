@@ -621,6 +621,10 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       return sendJson(res, 201, { link: link(null), username: null, seconds: 0 } satisfies PairingInvite);
     }
     const identity = await this.require(req, 'viewer');
+    if (identity.device) {
+      // Not 401, which tells a phone that its key ended
+      throw new HttpError(403, NOT_FROM_A_PHONE);
+    }
     if (!identity.session) {
       throw new HttpError(401, 'Sign in on the robot’s page first');
     }
