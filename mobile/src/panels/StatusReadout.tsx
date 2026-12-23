@@ -10,7 +10,7 @@ import { drawn } from '../svg.tsx';
 import { useTheme, type Theme } from '../theme.ts';
 
 export interface StatusReadoutProps {
-  // As an icon of the page's: <WifiIcon width={16} height={16} />
+  // An icon of the page’s: <WifiIcon />
   icon?: ReactNode;
   value?: string;
   label?: string;
@@ -40,7 +40,7 @@ export function StatusReadout({ icon, value, label, tone = 'ok', title, narrow =
       accessible
       accessibilityLabel={title ?? [value, label].filter(Boolean).join(' ')}
     >
-      {icon && !(one && narrow === 'value') && drawn(icon, toneColor(theme, tone, theme.textMuted))}
+      {icon && !(one && narrow === 'value') && drawn(icon, toneColor(theme, tone, theme.textMuted), 16)}
       {value !== undefined && !(one && narrow === 'icon') && (
         <Text
           numberOfLines={1}

@@ -34,7 +34,6 @@ import { StatusReadout } from '../panels/StatusReadout.tsx';
 import { drawn } from '../svg.tsx';
 import { useTheme } from '../theme.ts';
 
-const SIZE = { width: 16, height: 16 };
 
 function WifiStatus({ config }: StatusWidgetProps<WifiStatusConfig>) {
   const state = useNetwork();
@@ -44,7 +43,7 @@ function WifiStatus({ config }: StatusWidgetProps<WifiStatusConfig>) {
   );
   // Called, not an element: what draws it looks at what it returns
   const icon =
-    reading.signal !== null ? SignalIcon({ signal: reading.signal, size: 16 }) : (reading.tone === 'ok' ? WifiIcon : WifiOffIcon)(SIZE);
+    reading.signal !== null ? <SignalIcon signal={reading.signal} /> : reading.tone === 'ok' ? <WifiIcon /> : <WifiOffIcon />;
   return <StatusReadout icon={icon} value={reading.value} label={reading.label} tone={reading.tone} title={reading.title} />;
 }
 
@@ -57,7 +56,7 @@ function CpuStatus({ config }: StatusWidgetProps<CpuStatusConfig>) {
   if (!sample) {
     return (
       <StatusReadout
-        icon={ChipIcon(SIZE)}
+        icon={<ChipIcon />}
         value={error ? '—' : '…'}
         tone="off"
         title={error ?? 'Reading the robot’s computer…'}
@@ -69,7 +68,7 @@ function CpuStatus({ config }: StatusWidgetProps<CpuStatusConfig>) {
   const points = state.points.map((point) => ({ at: point.at, value: point[config.of] }));
   return (
     <StatusReadout
-      icon={ChipIcon(SIZE)}
+      icon={<ChipIcon />}
       value={`${Math.round(share * 100)}%`}
       tone={loadTone(share, config.warnAbove, config.criticalAbove)}
       title={cpuTitle(sample, state.cpu)}
@@ -102,7 +101,7 @@ function DiskStatus({ config }: StatusWidgetProps<DiskStatusConfig>) {
   const { share } = reading;
   return (
     <StatusReadout
-      icon={HardDriveIcon(SIZE)}
+      icon={<HardDriveIcon />}
       value={reading.value}
       label={reading.label}
       tone={reading.tone}
@@ -126,7 +125,7 @@ function RosDomainStatus({ config }: StatusWidgetProps<RosDomainStatusConfig>) {
   const reading = domainReading(status === 'open', connection.domainId, connection.serverDomainId, config.markOther);
   return (
     <StatusReadout
-      icon={NodesIcon(SIZE)}
+      icon={<NodesIcon />}
       value={reading.value}
       label={config.label.trim() || undefined}
       tone={reading.tone}

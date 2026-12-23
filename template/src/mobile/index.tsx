@@ -34,7 +34,7 @@ function HelloWidget({ config }: WidgetProps<HelloConfig>) {
 }
 
 function HelloStatus({ config }: StatusWidgetProps<HelloConfig>) {
-  return <StatusReadout icon={<TerminalIcon width={16} height={16} />} {...useHelloStatus(config)} />;
+  return <StatusReadout icon={<TerminalIcon />} {...useHelloStatus(config)} />;
 }
 
 const styles = StyleSheet.create({
