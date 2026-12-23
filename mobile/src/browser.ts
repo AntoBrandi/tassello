@@ -10,6 +10,7 @@ import { SOCKET_SIGNED_OUT, type MobileSocket } from '../../src/shared/mobile.ts
 import type { RobotImage } from './context2d.ts';
 import { decodeImage } from './files.ts';
 import { goTo, setSignedOut, startAgain } from './session.ts';
+import { download } from './transfers.ts';
 
 const ORIGIN = 'http://robot';
 
@@ -185,6 +186,8 @@ class Link {
         (saved) => saved && notify(`Saved ${this.download}`),
         (e: unknown) => notify(`Could not save ${this.download}: ${e instanceof Error ? e.message : e}`, 'error'),
       );
+    } else if (!this.href.startsWith('blob:')) {
+      void download(pathOf(this.href), this.download);
     }
   }
 }

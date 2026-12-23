@@ -12,7 +12,8 @@ import { CloseIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
 import { useConnection } from '../../target.tsx';
 import { newBagPath, optionsSummary } from '../rosbags/model.ts';
-import { BagPathField, FALLBACK_CAPABILITIES, loadRecordOptions, PlaybackControls, RecordOptionsFields, saveRecordOptions } from '../rosbags/parts.tsx';
+import { FALLBACK_CAPABILITIES, loadRecordOptions, saveRecordOptions } from '../rosbags/options.ts';
+import { BagPathField, PlaybackControls, RecordOptionsFields } from '../rosbags/parts.tsx';
 
 export { baseName } from '../rosbags/model.ts';
 

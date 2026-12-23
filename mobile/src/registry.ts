@@ -8,7 +8,6 @@ import type { MobilePluginModule } from '../../src/shared/mobile.ts';
 import {
   ArmIcon,
   CubeIcon,
-  FilmIcon,
   FolderIcon,
   NetworkIcon,
   ShellIcon,
@@ -25,12 +24,13 @@ import { diagnosticsWidget } from './widgets/DiagnosticsWidget.tsx';
 import { fleetWidget } from './widgets/FleetWidget.tsx';
 import { imageWidget } from './widgets/ImageWidget.tsx';
 import { logsWidget } from './widgets/LogsWidget.tsx';
-import { navigationWidget } from './widgets/NavigationWidget.tsx';
-import { speedometerWidget } from './widgets/SpeedometerWidget.tsx';
-import { cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget, wifiStatusWidget } from './widgets/status.tsx';
 import { monitorWidget } from './widgets/MonitorWidget.tsx';
+import { navigationWidget } from './widgets/NavigationWidget.tsx';
 import { parametersWidget } from './widgets/ParametersWidget.tsx';
 import { plotWidget } from './widgets/PlotWidget.tsx';
+import { rosbagsWidget } from './widgets/RosbagsWidget.tsx';
+import { speedometerWidget } from './widgets/SpeedometerWidget.tsx';
+import { cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget, wifiStatusWidget } from './widgets/status.tsx';
 import { systemMonitorWidget } from './widgets/SystemMonitorWidget.tsx';
 import { teleopWidget } from './widgets/TeleopWidget.tsx';
 import { webPageWidget } from './widgets/WebPageWidget.tsx';
@@ -48,6 +48,7 @@ const registry = new WidgetRegistry(
     plotWidget,
     parametersWidget,
     monitorWidget,
+    rosbagsWidget,
     applicationsWidget,
     imageWidget,
     fleetWidget,
@@ -94,7 +95,6 @@ const PAGE_ONLY: Record<string, PageWidget> = {
   'file-manager': { name: 'File Manager', icon: FolderIcon, minSize: { w: 4, h: 4 } },
   networking: { name: 'Networking', icon: NetworkIcon, minSize: { w: 3, h: 3 } },
   'robot-model': { name: 'Robot Viewer', icon: CubeIcon, minSize: { w: 3, h: 3 } },
-  rosbags: { name: 'Rosbags', icon: FilmIcon, minSize: { w: 3, h: 4 } },
   terminal: { name: 'Terminal', icon: ShellIcon, minSize: { w: 3, h: 3 } },
   'twist-mux': { name: 'Twist Mux', icon: TwistMuxIcon, minSize: { w: 4, h: 3 } },
 };

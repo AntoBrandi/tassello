@@ -10,17 +10,19 @@ import { resolveSelection } from '../../../src/shared/robots.ts';
 import { api, errorText } from '../../../src/client/api.ts';
 import { loadAuth } from '../../../src/client/auth.ts';
 import { home, onConnectionError } from '../../../src/client/connections.ts';
-import { notify, useNotifications } from '../../../src/client/notifications.tsx';
+import { notify } from '../../../src/client/notifications.tsx';
 import { parseHash } from '../../../src/client/panel_hash.ts';
 import { localRobot, robotName, startRobots, useRobotList } from '../../../src/client/robots.ts';
 import { PanelTargetProvider, useConnectionStatusOf } from '../../../src/client/target.tsx';
 import { panelsEnd } from '../insets.ts';
+import { Notes } from '../notes.tsx';
 import { registerPlugins } from '../registry.ts';
 import { onGoTo, useSession } from '../session.ts';
-import { RADIUS, useTheme } from '../theme.ts';
+import { useTheme } from '../theme.ts';
 import { Board, StatusBar } from './Board.tsx';
 import { DialogsProvider } from './dialogs.tsx';
 import { Message } from './Reached.tsx';
+import { Transfers } from './Transfers.tsx';
 
 const RETRY_MS = 3000;
 
@@ -100,6 +102,7 @@ export function Panels({ plugins }: { plugins: MobilePluginModule[] }) {
           <Shown />
         </DialogsProvider>
       )}
+      <Transfers />
       <Notes />
     </View>
   );
@@ -298,31 +301,6 @@ function Choices({ items, chosen, onChoose }: {
   );
 }
 
-// notify(...)
-function Notes() {
-  const theme = useTheme();
-  const notes = useNotifications();
-  return (
-    <View pointerEvents="none" style={styles.notes} accessibilityLiveRegion="polite">
-      {notes.map(({ id, message, kind }) => (
-        <Text
-          key={id}
-          style={[
-            styles.note,
-            {
-              color: theme.text,
-              backgroundColor: theme.surface3,
-              borderColor: kind === 'error' ? theme.danger : theme.borderStrong,
-            },
-          ]}
-        >
-          {message}
-        </Text>
-      ))}
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   whole: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 48, paddingRight: 12 },
@@ -334,6 +312,4 @@ const styles = StyleSheet.create({
   choicesRow: { gap: 4, paddingHorizontal: 8, paddingBottom: 6 },
   choice: { minHeight: 40, maxWidth: 220, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 20 },
   choiceText: { fontSize: 14, fontWeight: '600' },
-  notes: { position: 'absolute', left: 12, right: 12, bottom: 16, gap: 8 },
-  note: { paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderRadius: RADIUS, fontSize: 14 },
 });

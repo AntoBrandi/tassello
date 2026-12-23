@@ -13,10 +13,11 @@ export const POLL_MS = 3000;
 
 export { copyText } from '../../clipboard.ts';
 
-export function startDownload(url: string): void {
+// name: for those who do not take it from the answer
+export function startDownload(url: string, name = ''): void {
   const link = document.createElement('a');
   link.href = url;
-  link.download = '';
+  link.download = name;
   link.click();
 }
 

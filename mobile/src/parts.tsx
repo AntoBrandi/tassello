@@ -21,8 +21,9 @@ export interface WordsProps {
   bold?: boolean;
   // Of one width, e.g. a message's or a path's
   mono?: boolean;
-  // At most, then "…"
+  // At most, then "…"; of one, at its start instead: a path, whose end tells
   lines?: number;
+  cutStart?: boolean;
   // Can be selected and copied
   selectable?: boolean;
   title?: string;
@@ -30,11 +31,12 @@ export interface WordsProps {
 }
 
 // Text in the panel's colours
-export function Words({ children, tone = 'plain', size = 13, bold, mono, lines, selectable, title, style }: WordsProps) {
+export function Words({ children, tone = 'plain', size = 13, bold, mono, lines, cutStart, selectable, title, style }: WordsProps) {
   const theme = useTheme();
   return (
     <Text
-      numberOfLines={lines}
+      numberOfLines={cutStart ? 1 : lines}
+      ellipsizeMode={cutStart ? 'head' : 'tail'}
       selectable={selectable}
       accessibilityLabel={title}
       style={[{ color: toneColor(theme, tone), fontSize: size }, bold && styles.bold, mono && styles.mono, style]}

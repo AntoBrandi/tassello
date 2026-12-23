@@ -592,6 +592,10 @@ test('a phone’s key ends with its user’s password, and with its user, for go
     await users.update('otto', { disabled: true });
     await users.update('otto', { disabled: false });
     assert.equal((await phone(url, second.key)('GET', '/api/watch')).status, 401);
+    // Told once the key is gone from the disk, a little after it is refused
+    for (let i = 0; i < 200 && ended.length < 2; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     assert.deepEqual(ended.sort(), [first.info.id, second.info.id].sort());
   });
 });

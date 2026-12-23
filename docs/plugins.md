@@ -697,7 +697,7 @@ A module for phones may import:
 Libraries that only compute are bundled in, as in any Vite build.
 
 `tassello/native` has what `tassello/sdk` has under the same names, but for the page's own
-(`connection`, `Modal`, `PlaybackControls`, `FileBrowser`, `imageUrl`, `fsApi`, the displays), and:
+(`connection`, `Modal`, `FileBrowser`, `imageUrl`, `fsApi`, the displays), and:
 
 | | |
 |---|---|
@@ -713,6 +713,7 @@ Libraries that only compute are bundled in, as in any Vite build.
 | `useRobotImage(url)`, `robotBytes(url)` | A file of the robot's as it is, by the URLs of `useApi()` |
 | `RobotFiles` | Chooses a file or a folder of the robot's, as the page's `FileBrowser`: `kind`, `start`, `onChoose`, `onClose` |
 | `pickText()` | A text file of the phone's, chosen by its user: `{ name, text }`, `null` if none |
+| `download(url, name)` | A file of the robot's, kept on the phone where its user says |
 | `Toolbar`, `Tag`, `Dot` | A row of tools, a word about something, a coloured dot |
 | `Icon` | One of Tassello's icons, or an SVG component like them: `<Icon of={PowerIcon} size={18} color={theme.text} />` |
 | `StatusReadout` | As the page's: what fits the status widget's width |
