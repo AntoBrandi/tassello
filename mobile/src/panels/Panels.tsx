@@ -1,6 +1,6 @@
 // A robot's panels: those its user sees, one shown at a time
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { host } from 'tassello/host';
 
@@ -11,10 +11,12 @@ import { api, errorText } from '../../../src/client/api.ts';
 import { loadAuth } from '../../../src/client/auth.ts';
 import { home, onConnectionError } from '../../../src/client/connections.ts';
 import { notify, useNotifications } from '../../../src/client/notifications.tsx';
+import { parseHash } from '../../../src/client/panel_hash.ts';
 import { localRobot, robotName, startRobots, useRobotList } from '../../../src/client/robots.ts';
 import { PanelTargetProvider, useConnectionStatusOf } from '../../../src/client/target.tsx';
+import { panelsEnd } from '../insets.ts';
 import { registerPlugins } from '../registry.ts';
-import { useSession } from '../session.ts';
+import { onGoTo, useSession } from '../session.ts';
 import { RADIUS, useTheme } from '../theme.ts';
 import { Board, StatusBar } from './Board.tsx';
 import { DialogsProvider } from './dialogs.tsx';
@@ -70,6 +72,9 @@ export function Panels({ plugins }: { plugins: MobilePluginModule[] }) {
   }, [plugins, starts]);
 
   const waiting = started !== starts;
+  const whole = useRef<ComponentRef<typeof View>>(null);
+  const { width } = useWindowDimensions();
+  const laidOut = () => whole.current?.measureInWindow((_x, y, _width, height) => panelsEnd(width, y + height));
   // The app's "Loading…" goes once there is something to see
   const seen = signedOut || problem !== null || !waiting;
   useEffect(() => {
@@ -79,7 +84,7 @@ export function Panels({ plugins }: { plugins: MobilePluginModule[] }) {
   }, [seen]);
 
   return (
-    <View style={[styles.whole, { backgroundColor: theme.bg }]}>
+    <View ref={whole} onLayout={laidOut} style={[styles.whole, { backgroundColor: theme.bg }]}>
       {signedOut ? (
         <>
           <Header />
@@ -202,6 +207,18 @@ function Shown() {
   const [picks, setPicks] = useState<Record<string, string>>({});
   const picked = (id !== null && picks[id]) || null;
 
+  // A row of a hub's robots opens another panel, for its robot
+  useEffect(
+    () =>
+      onGoTo((hash) => {
+        const { panelId, robot } = parseHash(hash);
+        if (robot) {
+          setPicks((current) => ({ ...current, [panelId]: robot }));
+        }
+        choose(panelId);
+      }),
+    [choose],
+  );
   // What a hub's robots report, named
   useEffect(
     () =>

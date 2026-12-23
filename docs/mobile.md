@@ -3,9 +3,10 @@
 What a robot's Tassello does for a native app on phones: it is found on the network, gives each
 phone a key of its own, says how the robot is, and serves the code of its widgets. The app itself
 is in the making, in a repository of its own; nothing here is needed to use the dashboard in a
-phone's browser, which works as before. So far the app shows a robot's panels with the Teleop, the
-Camera, the Navigation, the Speedometer, the Button and the four status widgets; the others say so,
-and open the robot's page.
+phone's browser, which works as before. The app shows a robot's panels with the four status widgets
+and most of Tassello's others. Not yet, each of which says so and opens the robot's page: Arm
+Teleop, Behavior Tree Inspector and Editor, File Manager, Networking, Parameters, Robot Viewer, ROS
+Monitor, Rosbags, Terminal and Twist Mux.
 
 The app keeps a list of robots and connects to each directly. It holds no widget: each robot
 serves its own, Tassello's and its plugins', as it serves browsers the page. So an app shows robots

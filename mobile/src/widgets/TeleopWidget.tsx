@@ -7,7 +7,7 @@ import { teleop, useTeleop, type TeleopConfig } from '../../../src/client/widget
 import { defineWidget, type WidgetProps } from '../../../src/client/widgets/types.ts';
 import { MONO, useTheme } from '../theme.ts';
 import { Joystick } from './Joystick.tsx';
-import { OverlayButton } from './OverlayButton.tsx';
+import { IconButton } from '../parts.tsx';
 
 function TeleopWidget({ config, editing }: WidgetProps<TeleopConfig>) {
   const theme = useTheme();
@@ -25,7 +25,7 @@ function TeleopWidget({ config, editing }: WidgetProps<TeleopConfig>) {
       >
         {readout ? [...readout, config.topic].join('  ') : 'Disconnected'}
       </Text>
-      <OverlayButton icon={RailIcon} label="On rails" on={rail} onPress={toggleRail} style={styles.rail} />
+      <IconButton icon={RailIcon} label="On rails" on={rail} onPress={toggleRail} style={styles.rail} />
     </View>
   );
 }

@@ -52,13 +52,30 @@ export * from '../../src/client/icons.tsx';
 export type * from '../../src/client/sdk/types.ts';
 export type { StatusTone } from '../../src/client/widgets/status/model.ts';
 
-export { Button, type ButtonProps } from './parts.tsx';
+export {
+  Button,
+  Dot,
+  Fact,
+  IconButton,
+  List,
+  Output,
+  Scroll,
+  Tag,
+  Toolbar,
+  Words,
+  type ButtonProps,
+  type IconButtonProps,
+  type Tone,
+  type WordsProps,
+} from './parts.tsx';
+export { Field, Item, SearchField, Select, Tabs, Toggle, type FieldProps, type Option } from './fields.tsx';
+export { Sheet, type SheetProps } from './sheet.tsx';
 export { Icon, drawn, type PageIcon } from './svg.tsx';
+export { robotBytes, useRobotImage } from './files.ts';
 export { useSurface, SurfaceView, type PhoneSurface } from './surface.tsx';
 export type { Context2D, Draw, Surface } from '../../src/client/widgets/surface.ts';
 export { usePointers, type PointerHandlers } from './pointers.ts';
 export { Joystick, type JoystickProps } from './widgets/Joystick.tsx';
-export { OverlayButton, type OverlayButtonProps } from './widgets/OverlayButton.tsx';
 export { MONO, RADIUS, useTheme, type Theme } from './theme.ts';
 export { useDialogs, type ConfirmOptions, type Dialogs } from './panels/dialogs.tsx';
 export { Message, RobotScope } from './panels/Reached.tsx';

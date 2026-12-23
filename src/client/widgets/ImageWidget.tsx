@@ -4,35 +4,16 @@
 
 import { useEffect, useState } from 'react';
 
-import { ImageIcon } from '../icons.tsx';
-import { useApi } from '../target.tsx';
+import { image, useImage, type ImageConfig } from './image.ts';
 import { defineWidget, type WidgetProps } from './types.ts';
 
-interface ImageConfig {
-  image: string;
-  fit: 'contain' | 'cover' | 'fill';
-  refreshSeconds: number;
-}
-
 function ImageWidget({ config }: WidgetProps<ImageConfig>) {
-  const url = useApi().imageUrl(config.image);
-  const [version, setVersion] = useState(0);
+  const { url, version, problem } = useImage(config);
   const [failed, setFailed] = useState(false);
-
   useEffect(() => setFailed(false), [url]);
-  useEffect(() => {
-    if (!url || config.refreshSeconds <= 0) {
-      return;
-    }
-    const timer = setInterval(() => setVersion((v) => v + 1), config.refreshSeconds * 1000);
-    return () => clearInterval(timer);
-  }, [url, config.refreshSeconds]);
 
-  if (!config.image.trim()) {
-    return <div className="widget-message">No image: choose one in edit mode</div>;
-  }
-  if (!url) {
-    return <div className="widget-message error">“{config.image}” is not a path (/…, ~/…, package://…)</div>;
+  if (!url || problem) {
+    return <div className={`widget-message${problem?.error ? ' error' : ''}`}>{problem?.text}</div>;
   }
   // The server revalidates: an unchanged image is not downloaded again
   const src = version ? `${url}${url.includes('?') ? '&' : '?'}v=${version}` : url;
@@ -51,41 +32,4 @@ function ImageWidget({ config }: WidgetProps<ImageConfig>) {
   );
 }
 
-export const imageWidget = defineWidget<ImageConfig>({
-  type: 'image',
-  name: 'Image Viewer',
-  description: 'A static image: a file of the robot, or one uploaded from here.',
-  icon: ImageIcon,
-  defaultSize: { w: 5, h: 4 },
-  minSize: { w: 1, h: 1 },
-  component: ImageWidget,
-  properties: [
-    {
-      key: 'image',
-      label: 'Image',
-      kind: 'image',
-      default: '',
-      help: 'A file of the robot (/…, ~/…, package://…), or upload one from this device',
-    },
-    {
-      key: 'fit',
-      label: 'Fit',
-      kind: 'select',
-      default: 'contain',
-      options: [
-        { value: 'contain', label: 'Whole image' },
-        { value: 'cover', label: 'Fill the widget, cropped' },
-        { value: 'fill', label: 'Stretch' },
-      ],
-    },
-    {
-      key: 'refreshSeconds',
-      label: 'Reload every (s)',
-      kind: 'number',
-      default: 0,
-      min: 0,
-      step: 1,
-      help: 'For an image the robot updates. 0: never',
-    },
-  ],
-});
+export const imageWidget = defineWidget<ImageConfig>({ ...image, component: ImageWidget });

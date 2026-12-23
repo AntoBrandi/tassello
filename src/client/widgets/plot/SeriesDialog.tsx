@@ -3,62 +3,12 @@
 // series' label. Those plotted are listed under the fields, which do not
 // move as they are added.
 
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useId } from 'react';
 
-import type { StreamStatus } from '../../../shared/protocol.ts';
 import { Modal } from '../../dialogs.tsx';
 import { CheckIcon, CloseIcon, PlusIcon, SearchIcon } from '../../icons.tsx';
-import { useConnection, useGraph } from '../../target.tsx';
-import { isHiddenName } from '../monitor/model.ts';
-import { fieldLabel, MAX_SERIES, numericFields, seriesName, seriesPath, valueText, type Series } from './model.ts';
-
-// Lists of the messages echoed are cut to this many items
-const LIST_ITEMS = 64;
-// Fields listed at once: more are filtered
-const SHOWN_FIELDS = 300;
-const REFRESH_MS = 500;
-
-// A topic's latest message, as echoed, every REFRESH_MS
-function useLatest(topic: string | null): { status: { state: StreamStatus['state']; message: string } | null; message: unknown } {
-  const connection = useConnection();
-  const [status, setStatus] = useState<{ state: StreamStatus['state']; message: string } | null>(null);
-  const [message, setMessage] = useState<unknown>(undefined);
-  const latest = useRef<unknown>(undefined);
-  useEffect(() => {
-    setStatus(null);
-    setMessage(undefined);
-    if (!topic) {
-      return;
-    }
-    // The first at once
-    let shown = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = connection.subscribeTopicMonitor(
-      { topic, window: 2, echo: { field: '', truncate: LIST_ITEMS } },
-      {
-        status: (state, text) => setStatus({ state, message: text }),
-        echo: (echo) => {
-          latest.current = echo.message;
-          if (!shown) {
-            shown = true;
-            setMessage(echo.message);
-          }
-          timer ??= setTimeout(() => {
-            timer = null;
-            setMessage(latest.current);
-          }, REFRESH_MS);
-        },
-      },
-    );
-    return () => {
-      unsubscribe();
-      if (timer) {
-        clearTimeout(timer);
-      }
-    };
-  }, [connection, topic]);
-  return { status, message };
-}
+import { LIST_ITEMS, SHOWN_FIELDS, useSeriesChoice } from './choice.ts';
+import { fieldLabel, MAX_SERIES, seriesName, seriesPath, valueText, type Series } from './model.ts';
 
 export function SeriesDialog({
   series,
@@ -70,68 +20,8 @@ export function SeriesDialog({
   onClose: () => void;
 }) {
   const id = useId();
-  const connection = useConnection();
-  const graph = useGraph();
-  const [topicText, setTopicText] = useState(() => series[series.length - 1]?.topic ?? '');
-  const [filter, setFilter] = useState('');
-  const [typed, setTyped] = useState('');
-
-  const topics = useMemo(
-    () => (graph?.topics ?? []).filter((t) => !isHiddenName(t.name)).sort((a, b) => a.name.localeCompare(b.name)),
-    [graph],
-  );
-  const topic = topicText.trim() ? topicText.trim().replace(/^\/?/, '/') : '';
-  const known = topics.find((t) => t.name === topic) ?? null;
-  const { status, message } = useLatest(known?.name ?? null);
-  const { fields, cut } = useMemo(
-    () => (message === undefined ? { fields: [], cut: false } : numericFields(message)),
-    [message],
-  );
-  const words = filter.trim().toLowerCase();
-  const matching = words
-    ? fields.filter((f) => f.field.toLowerCase().includes(words) || f.name?.toLowerCase().includes(words))
-    : fields;
-  const plotted = new Set(series.map((s) => s.path));
-  const full = series.length >= MAX_SERIES;
-
-  const toggle = (field: string, label: string) => {
-    const path = seriesPath(topic, field);
-    if (plotted.has(path)) {
-      onChange(series.filter((s) => s.path !== path));
-    } else if (!full) {
-      onChange([...series, { path, topic, field, label }]);
-    }
-  };
-
-  const addTyped = (event: FormEvent) => {
-    event.preventDefault();
-    const field = typed.trim().replace(/^\./, '');
-    if (topic && field && !/\s/.test(field) && !plotted.has(seriesPath(topic, field)) && !full) {
-      onChange([...series, { path: seriesPath(topic, field), topic, field, label: '' }]);
-      setTyped('');
-    }
-  };
-
-  const relabel = (path: string, label: string) => {
-    const words = label.trim().replace(/\s+/g, ' ');
-    if (series.some((s) => s.path === path && s.label !== words)) {
-      onChange(series.map((s) => (s.path === path ? { ...s, label: words } : s)));
-    }
-  };
-
-  let waiting: string | null = null;
-  if (!topic) {
-    waiting = 'Choose a topic: the fields of its messages that are numbers are listed.';
-  } else if (!known) {
-    waiting = graph ? `${topic} is not in the ROS graph now: type its field below.` : 'Reading the ROS graph…';
-  } else if (status?.state === 'error') {
-    waiting = status.message;
-  } else if (message === undefined) {
-    waiting = `Waiting for a message on ${topic}…`;
-  } else if (fields.length === 0) {
-    waiting = `The messages of ${topic} have no numbers.`;
-  }
-
+  const choice = useSeriesChoice(series, onChange);
+  const { topicText, topics, topic, known, waiting, filter, matching, cut, plotted, full, typed } = choice;
   return (
     <Modal title="Plot series" onClose={onClose} resizable>
       <div className="modal-body plot-dialog">
@@ -147,7 +37,7 @@ export function SeriesDialog({
             placeholder="/odom"
             spellCheck={false}
             autoComplete="off"
-            onChange={(e) => setTopicText(e.target.value)}
+            onChange={(e) => choice.setTopicText(e.target.value)}
           />
           <datalist id={`${id}-topics`}>
             {topics.map((t) => (
@@ -167,7 +57,7 @@ export function SeriesDialog({
                   placeholder="Filter…"
                   aria-label="Only the fields containing"
                   spellCheck={false}
-                  onChange={(e) => setFilter(e.target.value)}
+                  onChange={(e) => choice.setFilter(e.target.value)}
                 />
               </label>
               <ul className="plot-fields" aria-label={`Fields of ${topic}`}>
@@ -181,7 +71,7 @@ export function SeriesDialog({
                         aria-pressed={on}
                         disabled={!on && full}
                         title={on ? 'Remove from the plot' : full ? `${MAX_SERIES} series at most` : 'Plot it'}
-                        onClick={() => toggle(f.field, fieldLabel(f))}
+                        onClick={() => choice.toggle(f.field, fieldLabel(f))}
                       >
                         <span className="plot-field-mark" aria-hidden="true">
                           {on ? <CheckIcon width={13} height={13} /> : <PlusIcon width={13} height={13} />}
@@ -204,7 +94,13 @@ export function SeriesDialog({
             </>
           )}
           {topic && (
-            <form className="bag-topic-tools" onSubmit={addTyped}>
+            <form
+              className="bag-topic-tools"
+              onSubmit={(event) => {
+                event.preventDefault();
+                choice.addTyped();
+              }}
+            >
               <input
                 className="bag-typed"
                 value={typed}
@@ -212,7 +108,7 @@ export function SeriesDialog({
                 aria-label={`A field of ${topic}`}
                 spellCheck={false}
                 autoComplete="off"
-                onChange={(e) => setTyped(e.target.value)}
+                onChange={(e) => choice.setTyped(e.target.value)}
               />
               <button type="submit" className="button" disabled={!typed.trim() || full}>
                 Add
@@ -239,7 +135,7 @@ export function SeriesDialog({
                     placeholder={s.path}
                     aria-label={`Label of ${s.path}`}
                     title={`Its label, else ${s.path}`}
-                    onBlur={(e) => relabel(s.path, e.target.value)}
+                    onBlur={(e) => choice.relabel(s.path, e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                   />
                   {s.label && <code title={s.path}>{s.path}</code>}
@@ -248,7 +144,7 @@ export function SeriesDialog({
                     className="icon-button"
                     aria-label={`Remove ${seriesName(s)}`}
                     title="Remove"
-                    onClick={() => onChange(series.filter((other) => other.path !== s.path))}
+                    onClick={() => choice.remove(s.path)}
                   >
                     <CloseIcon width={15} height={15} />
                   </button>

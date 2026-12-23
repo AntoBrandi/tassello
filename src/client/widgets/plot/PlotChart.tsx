@@ -11,56 +11,16 @@
 
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 
-import type { Connection } from '../../connection.ts';
 import { useConnection } from '../../target.tsx';
-import {
-  clockTime,
-  MIN_SPAN_MS,
-  panView,
-  pointsIn,
-  relativeTime,
-  tickText,
-  timeTicks,
-  valueText,
-  valueTicks,
-  viewSpan,
-  zoomView,
-  type SeriesBuffer,
-  type View,
-} from './model.ts';
+import { clockTime, MIN_SPAN_MS, panView, viewSpan, zoomView, type View } from './model.ts';
+import { chartNow, paintPlot, shareOf, type ChartSeries, type Frame, type PlotColors } from './paint.ts';
 
-export interface ChartSeries {
-  key: string;
-  name: string;
-  // Its colour's custom property: --plot-1
-  color: string;
-  buffer: SeriesBuffer;
-}
+export { chartNow, type ChartSeries } from './paint.ts';
 
-// Live, the right edge is this much before now: the latest samples, sent
-// every SAMPLES_PERIOD_MS, reach it
-const LAG_MS = 150;
-const PAD = { top: 8, right: 10, bottom: 20 };
 // A drag shorter than this is a click
 const DRAG_PX = 4;
 
-// Of the server the connection reaches
-export function chartNow(connection: Connection): number {
-  return connection.serverNow() - LAG_MS;
-}
-
-interface Colors {
-  series: Map<string, string>;
-  text: string;
-  grid: string;
-  axis: string;
-  crosshair: string;
-  selection: string;
-  surface: string;
-  font: string;
-}
-
-function readColors(element: HTMLElement): Colors {
+function readColors(element: HTMLElement): PlotColors {
   const style = getComputedStyle(element);
   const get = (name: string) => style.getPropertyValue(name).trim();
   return {
@@ -73,16 +33,6 @@ function readColors(element: HTMLElement): Colors {
     surface: get('--surface'),
     font: `11px ${get('--font')}`,
   };
-}
-
-// Where the last frame put things: the pointer's times are read from it
-interface Frame {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-  from: number;
-  to: number;
 }
 
 export function PlotChart({
@@ -166,165 +116,34 @@ export function PlotChart({
       }
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       context.clearRect(0, 0, width, height);
-      if (width < 40 || height < 40) {
-        return;
+      const painted = paintPlot(context, width, height, {
+        series,
+        view,
+        range,
+        now: props.current.now(),
+        timeText: props.current.timeText,
+        colors,
+        pointer: hover.current,
+        chosen: selection.current,
+      });
+      if (painted) {
+        frame.current = painted.frame;
       }
-      context.font = colors.font;
-      const { from, to } = viewSpan(view, props.current.now());
-      const [top, bottom] = [PAD.top, height - PAD.bottom];
-      // The columns are about the plot's width, before the axis' labels are
-      // measured
-      const drawn = series.map((s) => ({ s, points: pointsIn(s.buffer, from, to, Math.max(1, Math.round(width))) }));
-      let [low, high] = [Infinity, -Infinity];
-      if (range) {
-        [low, high] = [range.min, range.max];
-      } else {
-        for (const { points } of drawn) {
-          for (const value of points.values) {
-            if (!Number.isNaN(value)) {
-              low = Math.min(low, value);
-              high = Math.max(high, value);
-            }
-          }
-        }
-      }
-      // Fixed, from and to its own values
-      const fitted = valueTicks(low, high, Math.max(2, Math.floor((bottom - top) / 36)));
-      const axis = range ? { ...fitted, min: low, max: high } : fitted;
-      const ticks = axis.ticks.filter((tick) => tick >= axis.min - 1e-9 && tick <= axis.max + 1e-9);
-      const left = Math.ceil(Math.max(...ticks.map((tick) => context.measureText(tickText(tick, axis.step)).width), 0)) + 12;
-      const right = width - PAD.right;
-      frame.current = { left, right, top, bottom, from, to };
-      const x = (at: number) => left + ((at - from) / (to - from)) * (right - left);
-      const y = (value: number) => bottom - ((value - axis.min) / (axis.max - axis.min)) * (bottom - top);
-
-      // The grid, hairlines; the axes' labels
-      context.lineWidth = 1;
-      context.fillStyle = colors.text;
-      context.textBaseline = 'middle';
-      context.textAlign = 'right';
-      for (const tick of ticks) {
-        const at = Math.round(y(tick)) + 0.5;
-        context.strokeStyle = colors.grid;
-        context.beginPath();
-        context.moveTo(left, at);
-        context.lineTo(right, at);
-        context.stroke();
-        context.fillText(tickText(tick, axis.step), left - 6, at);
-      }
-      const times = timeTicks(from, to, Math.max(2, Math.floor((right - left) / 80)), view.live);
-      context.textBaseline = 'top';
-      for (const tick of times.ticks) {
-        const at = Math.round(x(tick)) + 0.5;
-        context.strokeStyle = colors.grid;
-        context.beginPath();
-        context.moveTo(at, top);
-        context.lineTo(at, bottom);
-        context.stroke();
-        const text = view.live ? relativeTime(to - tick, times.step) : props.current.timeText(tick, times.step);
-        const textWidth = context.measureText(text).width;
-        context.textAlign = 'left';
-        context.fillText(text, Math.min(width - textWidth - 2, Math.max(left, at - textWidth / 2)), bottom + 5);
-      }
-      context.strokeStyle = colors.axis;
-      context.beginPath();
-      context.moveTo(left, bottom + 0.5);
-      context.lineTo(right, bottom + 0.5);
-      context.stroke();
-
-      // The lines, broken where there is no value; a lone sample a dot
-      context.save();
-      context.beginPath();
-      context.rect(left, top - 2, right - left, bottom - top + 4);
-      context.clip();
-      context.lineWidth = 2;
-      context.lineJoin = 'round';
-      context.lineCap = 'round';
-      for (const { s, points } of drawn) {
-        const color = colors.series.get(s.color) ?? colors.text;
-        context.strokeStyle = color;
-        context.fillStyle = color;
-        context.beginPath();
-        const dots: number[] = [];
-        let run = 0;
-        const dot = (index: number) => {
-          if (run === 1) {
-            dots.push(index);
-          }
-        };
-        for (let index = 0; index < points.times.length; index++) {
-          const value = points.values[index];
-          if (Number.isNaN(value)) {
-            dot(index - 1);
-            run = 0;
-            continue;
-          }
-          const [px, py] = [x(points.times[index]), y(value)];
-          if (run === 0) {
-            context.moveTo(px, py);
-          } else {
-            context.lineTo(px, py);
-          }
-          run++;
-        }
-        dot(points.times.length - 1);
-        context.stroke();
-        context.beginPath();
-        for (const index of dots) {
-          context.moveTo(x(points.times[index]) + 2, y(points.values[index]));
-          context.arc(x(points.times[index]), y(points.values[index]), 2, 0, 2 * Math.PI);
-        }
-        context.fill();
-      }
-      context.restore();
-
-      // What is being dragged over
-      const chosen = selection.current;
-      if (chosen) {
-        context.fillStyle = colors.selection;
-        context.fillRect(Math.min(chosen.from, chosen.to), top, Math.abs(chosen.to - chosen.from), bottom - top);
-      }
-
-      // The values at the pointer: a crosshair, markers and the tooltip
       const tooltip = tooltipRef.current;
-      const pointer = hover.current;
-      if (!tooltip) {
+      if (!painted || !tooltip) {
         return;
       }
-      if (pointer === null || pointer < left || pointer > right || chosen || series.length === 0) {
-        tooltip.hidden = true;
-        return;
+      const { reading } = painted;
+      tooltip.hidden = !reading;
+      if (reading) {
+        const { x } = reading;
+        tooltip.style.left = x > width / 2 ? '' : `${x + 12}px`;
+        tooltip.style.right = x > width / 2 ? `${width - x + 12}px` : '';
+        tooltip.querySelector('.plot-tooltip-time')!.textContent = reading.time;
+        tooltip.querySelectorAll('strong').forEach((cell, index) => {
+          cell.textContent = reading.values[index] ?? '';
+        });
       }
-      const at = from + ((pointer - left) / (right - left)) * (to - from);
-      context.strokeStyle = colors.crosshair;
-      context.lineWidth = 1;
-      context.beginPath();
-      context.moveTo(Math.round(pointer) + 0.5, top);
-      context.lineTo(Math.round(pointer) + 0.5, bottom);
-      context.stroke();
-      const values = series.map((s) => s.buffer.valueAt(at));
-      values.forEach((value, index) => {
-        if (value !== null && value >= axis.min && value <= axis.max) {
-          context.beginPath();
-          context.arc(pointer, y(value), 4, 0, 2 * Math.PI);
-          context.fillStyle = colors.series.get(series[index].color) ?? colors.text;
-          context.strokeStyle = colors.surface;
-          context.lineWidth = 2;
-          context.stroke();
-          context.fill();
-        }
-      });
-      tooltip.hidden = false;
-      tooltip.style.left = pointer > width / 2 ? '' : `${pointer + 12}px`;
-      tooltip.style.right = pointer > width / 2 ? `${width - pointer + 12}px` : '';
-      const span = to - from;
-      const step = span < 2000 ? 1 : span < 20_000 ? 10 : span < 200_000 ? 100 : 1000;
-      tooltip.querySelector('.plot-tooltip-time')!.textContent = view.live
-        ? relativeTime(to - at, step).replace('now', 'Now')
-        : props.current.timeText(at, step);
-      tooltip.querySelectorAll('strong').forEach((cell, index) => {
-        cell.textContent = valueText(values[index] ?? null);
-      });
     };
 
     let request = 0;
@@ -345,10 +164,7 @@ export function PlotChart({
 
   // In the area's pixels, and as a share of the plot's width
   const local = (clientX: number) => clientX - areaRef.current!.getBoundingClientRect().left;
-  const share = (x: number) => {
-    const { left, right } = frame.current;
-    return Math.min(1, Math.max(0, (x - left) / (right - left)));
-  };
+  const share = (x: number) => shareOf(frame.current, x);
   const timeAt = (x: number) => frame.current.from + share(x) * (frame.current.to - frame.current.from);
 
   // Not React's onWheel, which is passive: the page would scroll

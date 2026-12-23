@@ -3,12 +3,13 @@
 // much of it as they use.
 
 import { AppState } from 'react-native';
-import { Skia } from '@shopify/react-native-skia';
 import { host } from 'tassello/host';
 
+import { notify } from '../../src/client/notifications.tsx';
 import { SOCKET_SIGNED_OUT, type MobileSocket } from '../../src/shared/mobile.ts';
-import { RobotImage } from './context2d.ts';
-import { setSignedOut, startAgain } from './session.ts';
+import type { RobotImage } from './context2d.ts';
+import { decodeImage } from './files.ts';
+import { goTo, setSignedOut, startAgain } from './session.ts';
 
 const ORIGIN = 'http://robot';
 
@@ -40,6 +41,8 @@ const page = {
   removeEventListener(_type: string, listener: () => void) {
     visibilityListeners.delete(listener);
   },
+  // A link only
+  createElement: () => new Link(),
 };
 
 // ── The robot's WebSockets ──
@@ -134,12 +137,16 @@ async function robotFetch(url: string, init: { method?: string; body?: unknown }
   };
 }
 
+// Of one part: a frame's bytes, or text to save
 class RobotFile {
   readonly type: string;
+  readonly text: string | null;
   private readonly bytes: Uint8Array;
 
-  constructor(parts: Uint8Array[], options: { type?: string } = {}) {
-    [this.bytes = new Uint8Array()] = parts;
+  constructor(parts: (Uint8Array | string)[], options: { type?: string } = {}) {
+    const [part = new Uint8Array()] = parts;
+    this.text = typeof part === 'string' ? part : null;
+    this.bytes = typeof part === 'string' ? new Uint8Array() : part;
     this.type = options.type ?? '';
   }
 
@@ -155,17 +162,63 @@ class RobotFile {
 
 // Of a frame, or a file: drawn on a surface (surface.tsx)
 async function createImageBitmap(file: RobotFile): Promise<RobotImage> {
-  const data = Skia.Data.fromBytes(new Uint8Array(await file.arrayBuffer()));
-  const image = Skia.Image.MakeImageFromEncoded(data);
-  data.dispose();
+  const image = decodeImage(new Uint8Array(await file.arrayBuffer()));
   if (!image) {
     throw new Error('Not an image phones can read');
   }
-  return new RobotImage(image);
+  return image;
 }
 
+// ── What the page has the browser save (src/client/download.ts) ──
+
+const kept = new Map<string, RobotFile>();
+let keptCount = 0;
+
+class Link {
+  href = '';
+  download = '';
+
+  click(): void {
+    const text = kept.get(this.href)?.text;
+    if (text !== undefined && text !== null) {
+      host.saveText(text, this.download).then(
+        (saved) => saved && notify(`Saved ${this.download}`),
+        (e: unknown) => notify(`Could not save ${this.download}: ${e instanceof Error ? e.message : e}`, 'error'),
+      );
+    }
+  }
+}
+
+const files = {
+  createObjectURL(file: RobotFile): string {
+    const url = `blob:${++keptCount}`;
+    kept.set(url, file);
+    return url;
+  },
+  revokeObjectURL: (url: string) => void kept.delete(url),
+};
+Object.assign(URL, files);
+
+// ── The page itself ──
+
+const location = {
+  protocol: 'http:',
+  host: 'robot',
+  href: `${ORIGIN}/`,
+  reload: startAgain,
+  replace: startAgain,
+  // Another panel (src/client/panel_hash.ts)
+  set hash(hash: string) {
+    goTo(hash);
+  },
+};
+
+const clipboard = { writeText: async (text: string) => host.copy(text) };
+
 const provided: Record<string, unknown> = {
-  location: { protocol: 'http:', host: 'robot', href: `${ORIGIN}/`, reload: startAgain, replace: startAgain },
+  location,
+  navigator: { clipboard },
+  isSecureContext: true,
   document: page,
   WebSocket: RobotSocket,
   fetch: robotFetch,

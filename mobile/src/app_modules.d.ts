@@ -15,6 +15,12 @@ declare module '@shopify/react-native-skia' {
     width: number;
     height: number;
   }
+  export type SkTypeface = Disposable;
+  export interface SkFont extends Disposable {
+    getTextWidth(text: string): number;
+    getMetrics(): { ascent: number; descent: number };
+    setSubpixel(subpixel: boolean): void;
+  }
   export type SkColor = Float32Array;
   export type SkPath = Disposable;
   export type SkPicture = Disposable;
@@ -22,6 +28,15 @@ declare module '@shopify/react-native-skia' {
   export interface SkImage extends Disposable {
     width(): number;
     height(): number;
+  }
+  export interface SkSVG {
+    width(): number;
+    height(): number;
+  }
+  export interface SkSurface extends Disposable {
+    getCanvas(): SkCanvas;
+    flush(): void;
+    makeImageSnapshot(): SkImage;
   }
   export interface SkPathBuilder extends Disposable {
     moveTo(x: number, y: number): unknown;
@@ -45,6 +60,9 @@ declare module '@shopify/react-native-skia' {
     scale(x: number, y: number): void;
     concat(matrix: number[]): void;
     drawPath(path: SkPath, paint: SkPaint): void;
+    drawText(text: string, x: number, y: number, paint: SkPaint, font: SkFont): void;
+    clipRect(rect: SkRect, op: ClipOp, antiAlias: boolean): void;
+    drawSvg(svg: SkSVG, width?: number, height?: number): void;
     drawImageRectOptions(
       image: SkImage,
       from: SkRect,
@@ -68,6 +86,10 @@ declare module '@shopify/react-native-skia' {
     Round,
     Bevel,
   }
+  export enum ClipOp {
+    Difference,
+    Intersect,
+  }
   export enum FilterMode {
     Nearest,
     Linear,
@@ -83,8 +105,12 @@ declare module '@shopify/react-native-skia' {
     XYWHRect(x: number, y: number, width: number, height: number): SkRect;
     PathBuilder: { Make(): SkPathBuilder };
     PictureRecorder(): { beginRecording(bounds?: SkRect): SkCanvas; finishRecordingAsPicture(): SkPicture };
+    Font(typeface?: SkTypeface, size?: number): SkFont;
+    FontMgr: { System(): { matchFamilyStyle(name: string, style: { weight?: number }): SkTypeface } };
     Data: { fromBytes(bytes: Uint8Array): SkData };
     Image: { MakeImageFromEncoded(data: SkData): SkImage | null };
+    SVG: { MakeFromData(data: SkData): SkSVG | null };
+    Surface: { Make(width: number, height: number): SkSurface | null };
   };
   export class SkiaPictureView extends Component<ViewProps & { picture?: SkPicture }> {}
 }
@@ -103,6 +129,9 @@ declare module 'react-native-gesture-handler' {
   }
   interface PanGestureConfig {
     minDistance?: number;
+    // How far it goes to be one, and not to be
+    activeOffsetX?: [number, number];
+    failOffsetY?: [number, number];
     onTouchesDown?: (event: TouchEvent) => void;
     onTouchesMove?: (event: TouchEvent) => void;
     onTouchesUp?: (event: TouchEvent) => void;

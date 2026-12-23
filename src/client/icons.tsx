@@ -337,6 +337,7 @@ export const FilePlusIcon = icon(<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2
 export const UploadIcon = icon(<path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />);
 export const ArrowUpIcon = icon(<path d="M12 20V5M6 11l6-6 6 6" />);
 export const ArrowDownIcon = icon(<path d="M12 4v15M6 13l6 6 6-6" />);
+export const ChevronDownIcon = icon(<path d="m6 9 6 6 6-6" />);
 export const ChevronRightIcon = icon(<path d="m9 6 6 6-6 6" />);
 export const ArrowLeftIcon = icon(<path d="M20 12H5M11 6l-6 6 6 6" />);
 export const HomeIcon = icon(<path d="m3 11 9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5" />);

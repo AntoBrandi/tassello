@@ -23,14 +23,15 @@ export function Message({ text, error = false }: { text: string; error?: boolean
   );
 }
 
-export function Reached({ reach, children }: { reach: Reach; children: ReactNode }) {
+// quiet: the children say why it is not reached
+export function Reached({ reach, quiet = false, children }: { reach: Reach; quiet?: boolean; children: ReactNode }) {
   if (reach.kind !== 'target') {
     return <Message text={reachMessage(reach)} error={reach.kind === 'unknown'} />;
   }
   return (
     <TargetProvider target={reach.target}>
       {children}
-      <ReachProblem />
+      {!quiet && <ReachProblem />}
     </TargetProvider>
   );
 }
@@ -51,9 +52,18 @@ function ReachProblem() {
 }
 
 // A multi-robot widget's part for one robot
-export function RobotScope({ robot, domainId, children }: { robot: string; domainId?: number | null; children: ReactNode }) {
+export function RobotScope({ robot, domainId, quiet, children }: {
+  robot: string;
+  domainId?: number | null;
+  quiet?: boolean;
+  children: ReactNode;
+}) {
   const reach = useReach({ robot, domainId: domainId ?? undefined });
-  return <Reached reach={reach}>{children}</Reached>;
+  return (
+    <Reached reach={reach} quiet={quiet}>
+      {children}
+    </Reached>
+  );
 }
 
 const styles = StyleSheet.create({

@@ -27,7 +27,15 @@ export type Context2D = Pick<
   | 'lineCap'
   | 'lineJoin'
   | 'imageSmoothingEnabled'
+  | 'textAlign'
+  | 'textBaseline'
 > & {
+  // [bold] <size>px <family>
+  font: string;
+  fillText(text: string, x: number, y: number): void;
+  measureText(text: string): { width: number };
+  // To the path, one rect
+  clip(): void;
   setTransform(matrix: Pick<Affine, 'a' | 'b' | 'c' | 'd' | 'e' | 'f'>): void;
   drawImage(image: ImageBitmap, x: number, y: number, width?: number, height?: number): void;
 };

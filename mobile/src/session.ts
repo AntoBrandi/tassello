@@ -28,6 +28,22 @@ export function startAgain(): void {
   set({ ...session, starts: session.starts + 1 });
 }
 
+// ── The panel shown ──
+
+let show: ((hash: string) => void) | null = null;
+
+// hash: panelHash(…), a widget's choice
+export function goTo(hash: string): void {
+  show?.(hash);
+}
+
+export function onGoTo(listener: (hash: string) => void): () => void {
+  show = listener;
+  return () => {
+    show = null;
+  };
+}
+
 export function useSession(): Session {
   return useSyncExternalStore(
     (listener) => {

@@ -9,9 +9,9 @@
 // sends the new ones at most 10 times a second (see src/server/rosout.ts): a
 // page opened later sees what was logged before.
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-import type { LogEntry, StreamStatus } from '../../../shared/protocol.ts';
+import type { LogEntry } from '../../../shared/protocol.ts';
 import {
   ArrowDownToLineIcon,
   BanIcon,
@@ -19,47 +19,15 @@ import {
   CopyIcon,
   DownloadIcon,
   FilterIcon,
-  LogsIcon,
   NodesIcon,
   PauseIcon,
   SearchIcon,
   TrashIcon,
 } from '../../icons.tsx';
-import { notify } from '../../notifications.tsx';
-import { copyText } from '../../clipboard.ts';
-import { downloadText, exportFileName } from '../../download.ts';
-import { useConnection } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { LogList } from './LogList.tsx';
-import {
-  clockTime,
-  EMPTY,
-  filterLog,
-  indexOfSeq,
-  LEVELS,
-  levelIndex,
-  levelsFrom,
-  logLine,
-  nodeScope,
-  reduce,
-  runningNode,
-  shortCount,
-  stampTime,
-  textMatch,
-  type Level,
-  type NodeInfo,
-  type TimeFormat,
-} from './model.ts';
-
-interface LogsConfig {
-  topic: string;
-  nodes: string;
-  level: Level;
-  include: string;
-  exclude: string;
-  regex: boolean;
-  time: TimeFormat;
-}
+import { copyMessage, logs, messages, useLogs, type LogsConfig } from './logs.ts';
+import { clockTime, LEVELS, levelIndex, runningNode, shortCount, stampTime, type NodeInfo } from './model.ts';
 
 // Wider than this, the nodes are listed beside the messages, else over them
 const NODES_BESIDE_PX = 560;
@@ -69,10 +37,6 @@ const COMPACT_PX = 420;
 const SHORT_PX = 300;
 // Of the node column, in characters
 const NODE_COLUMN = { min: 6, max: 22 };
-
-function messages(count: number): string {
-  return `${count.toLocaleString()} message${count === 1 ? '' : 's'}`;
-}
 
 function NodeList({
   nodes,
@@ -147,11 +111,6 @@ function LogDetails({
 }) {
   const { level, tag } = LEVELS[levelIndex(entry.level)];
   const node = runningNode(entry.name, running);
-  const copy = () =>
-    copyText(logLine(entry)).then(
-      () => notify('Copied the message'),
-      (e: unknown) => notify(`Could not copy the message: ${e instanceof Error ? e.message : e}`, 'error'),
-    );
   return (
     <section className={`logs-details ${level}`} aria-label="The message">
       <header className="logs-details-header">
@@ -169,7 +128,7 @@ function LogDetails({
         >
           <FilterIcon width={16} height={16} />
         </button>
-        <button type="button" className="overlay-button" title="Copy" aria-label="Copy" onClick={() => void copy()}>
+        <button type="button" className="overlay-button" title="Copy" aria-label="Copy" onClick={() => copyMessage(entry)}>
           <CopyIcon width={16} height={16} />
         </button>
         <button type="button" className="overlay-button" title="Close (Esc)" aria-label="Close" onClick={onClose}>
@@ -203,53 +162,11 @@ function LogDetails({
 }
 
 function LogsWidget({ config }: WidgetProps<LogsConfig>) {
-  const connection = useConnection();
-  const [model, dispatch] = useReducer(reduce, EMPTY);
-  const [status, setStatus] = useState<{ state: StreamStatus['state']; message: string }>({
-    state: 'waiting',
-    message: 'Connecting…',
-  });
-  // The toolbar's, from the config's
-  const [levels, setLevels] = useState<ReadonlySet<Level>>(() => levelsFrom(config.level));
-  const [include, setInclude] = useState(config.include);
-  const [exclude, setExclude] = useState(config.exclude);
-  const [regex, setRegex] = useState(config.regex);
-  // Chosen in the list of nodes
-  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
-  const [follow, setFollow] = useState(true);
-  const [selected, setSelected] = useState<number | null>(null);
+  const { levels, view, chosen, paused, follow, regex, includeMatch, excludeMatch, details, line, ...tools } = useLogs(config);
   // Shown or hidden with the toolbar, over what the width has
   const [nodesOpen, setNodesOpen] = useState<boolean | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => setLevels(levelsFrom(config.level)), [config.level]);
-  useEffect(() => setInclude(config.include), [config.include]);
-  useEffect(() => setExclude(config.exclude), [config.exclude]);
-  useEffect(() => setRegex(config.regex), [config.regex]);
-
-  const topic = config.topic.trim();
-  useEffect(() => {
-    dispatch({ type: 'reset' });
-    if (!topic) {
-      setStatus({ state: 'error', message: 'No log topic: set one in edit mode' });
-      return;
-    }
-    setStatus({ state: 'waiting', message: 'Connecting…' });
-    return connection.subscribeRosout(
-      { topic },
-      {
-        status: (state, message) => setStatus({ state, message }),
-        update: (update) => dispatch({ type: 'update', update }),
-      },
-    );
-  }, [connection, topic]);
-
-  // Another log: from its newest
-  useEffect(() => {
-    setSelected(null);
-    setFollow(true);
-  }, [model.version]);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -263,96 +180,21 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
     return () => observer.disconnect();
   }, []);
 
-  // Typed, the list follows when it can
-  const includeText = useDeferredValue(include);
-  const excludeText = useDeferredValue(exclude);
-  const scope = useMemo(() => nodeScope(config.nodes), [config.nodes]);
-  const includeMatch = useMemo(() => textMatch(includeText, regex), [includeText, regex]);
-  const excludeMatch = useMemo(() => textMatch(excludeText, regex), [excludeText, regex]);
-  const view = useMemo(
-    () =>
-      filterLog(model.entries, model.running, {
-        scope,
-        nodes: chosen,
-        levels,
-        include: includeMatch.test,
-        exclude: excludeMatch.test,
-      }),
-    [model.entries, model.running, scope, chosen, levels, includeMatch, excludeMatch],
-  );
-
-  const toggleLevel = (level: Level, only: boolean) =>
-    setLevels((current) => {
-      if (only) {
-        return new Set([level]);
-      }
-      const next = new Set(current);
-      if (!next.delete(level)) {
-        next.add(level);
-      }
-      return next;
-    });
-
-  const toggleNode = useCallback(
-    (name: string) =>
-      setChosen((current) => {
-        const next = new Set(current);
-        if (!next.delete(name)) {
-          next.add(name);
-        }
-        return next;
-      }),
-    [],
-  );
-
-  const found = selected === null ? undefined : model.entries[indexOfSeq(model.entries, selected)];
-  const details = found?.seq === selected ? found : undefined;
   const { width, height } = size;
   const nodesBeside = width >= NODES_BESIDE_PX;
   const nodesShown = nodesOpen ?? nodesBeside;
-  const logged = view.nodes.filter((info) => info.total > 0);
   const nodeWidth = Math.min(
     NODE_COLUMN.max,
-    Math.max(NODE_COLUMN.min, ...logged.map((info) => info.name.length)),
+    Math.max(NODE_COLUMN.min, ...tools.logged.map((info) => info.name.length)),
   );
-
-  let empty = 'No message matches the filters';
-  if (!model.received) {
-    empty = status.state === 'error' ? status.message : 'Reading the log…';
-  } else if (model.entries.length === 0) {
-    empty = model.cleared ? 'Cleared: the new messages will show here' : 'No message yet';
-  } else if (view.total === 0) {
-    empty = `No message of ${config.nodes.trim()} yet`;
-  }
-
-  let line: { text: string; tone: string };
-  if (status.state === 'error') {
-    line = { text: status.message, tone: 'error' };
-  } else if (!model.received) {
-    line = { text: status.message, tone: 'idle' };
-  } else {
-    const parts = [
-      view.shown.length === view.total ? messages(view.total) : `${view.shown.length.toLocaleString()} of ${messages(view.total)}`,
-    ];
-    if (chosen.size > 0) {
-      parts.push(chosen.size === 1 ? `of ${[...chosen][0]}` : `of ${chosen.size} nodes`);
-    }
-    if (model.skipped > 0) {
-      parts.push(`${model.skipped.toLocaleString()} skipped: too many at once`);
-    }
-    if (model.paused) {
-      parts.push(model.pending.length > 0 ? `paused, ${messages(model.pending.length)} waiting` : 'paused');
-    }
-    line = { text: parts.join(' · '), tone: model.paused ? 'paused' : status.state };
-  }
 
   return (
     <div
       ref={rootRef}
       className={`logs${details && height > 0 && height < SHORT_PX ? ' cramped' : ''}`}
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && selected !== null) {
-          setSelected(null);
+        if (event.key === 'Escape' && tools.selected !== null) {
+          tools.select(null);
         }
       }}
     >
@@ -376,7 +218,7 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
               aria-pressed={levels.has(level)}
               aria-label={`${label}: ${view.levels[index]}`}
               title={`${label}: ${messages(view.levels[index])}. Shift+click: this level only`}
-              onClick={(event) => toggleLevel(level, event.shiftKey)}
+              onClick={(event) => tools.toggleLevel(level, event.shiftKey)}
             >
               <span className="logs-level-dot" aria-hidden="true" />
               <span className="logs-level-name">{label}</span>
@@ -395,11 +237,11 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
             <SearchIcon width={14} height={14} />
             <input
               type="search"
-              value={include}
+              value={tools.include}
               placeholder="Include…"
               aria-label="Only the messages containing"
               spellCheck={false}
-              onChange={(e) => setInclude(e.target.value)}
+              onChange={(e) => tools.setInclude(e.target.value)}
             />
           </label>
           <label
@@ -409,11 +251,11 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
             <BanIcon width={14} height={14} />
             <input
               type="search"
-              value={exclude}
+              value={tools.exclude}
               placeholder="Exclude…"
               aria-label="Not the messages containing"
               spellCheck={false}
-              onChange={(e) => setExclude(e.target.value)}
+              onChange={(e) => tools.setExclude(e.target.value)}
             />
           </label>
           <button
@@ -422,7 +264,7 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
             aria-pressed={regex}
             title="As regular expressions"
             aria-label="As regular expressions"
-            onClick={() => setRegex((on) => !on)}
+            onClick={tools.toggleRegex}
           >
             .*
           </button>
@@ -430,10 +272,10 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
           <button
             type="button"
             className="overlay-button"
-            aria-pressed={model.paused}
-            title={model.paused ? 'Resume' : 'Pause: the new messages wait'}
-            aria-label={model.paused ? 'Resume' : 'Pause'}
-            onClick={() => dispatch({ type: model.paused ? 'resume' : 'pause' })}
+            aria-pressed={paused}
+            title={paused ? 'Resume' : 'Pause: the new messages wait'}
+            aria-label={paused ? 'Resume' : 'Pause'}
+            onClick={tools.togglePaused}
           >
             <PauseIcon width={17} height={17} />
           </button>
@@ -443,7 +285,7 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
             aria-pressed={follow}
             title="Follow the newest"
             aria-label="Follow the newest"
-            onClick={() => setFollow((on) => !on)}
+            onClick={() => tools.setFollow(!follow)}
           >
             <ArrowDownToLineIcon width={17} height={17} />
           </button>
@@ -453,7 +295,7 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
             title="Download the messages shown"
             aria-label="Download the messages shown"
             disabled={view.shown.length === 0}
-            onClick={() => downloadText(exportFileName('rosout', connection.hostname, 'log'), view.shown.map(logLine).join('\n') + '\n')}
+            onClick={tools.download}
           >
             <DownloadIcon width={17} height={17} />
           </button>
@@ -462,11 +304,8 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
             className="overlay-button"
             title="Clear the messages"
             aria-label="Clear the messages"
-            disabled={model.entries.length === 0 && model.pending.length === 0}
-            onClick={() => {
-              setSelected(null);
-              dispatch({ type: 'clear' });
-            }}
+            disabled={!tools.clear}
+            onClick={() => tools.clear?.()}
           >
             <TrashIcon width={17} height={17} />
           </button>
@@ -478,31 +317,31 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
             nodes={view.nodes}
             chosen={chosen}
             overlay={!nodesBeside}
-            onToggle={toggleNode}
-            onAll={() => setChosen(new Set())}
+            onToggle={tools.toggleNode}
+            onAll={() => tools.setChosen(new Set())}
             onClose={() => setNodesOpen(false)}
           />
         )}
         <LogList
           entries={view.shown}
-          version={model.version}
-          selected={selected}
+          version={tools.version}
+          selected={tools.selected}
           follow={follow}
           time={config.time}
-          showNode={chosen.size !== 1 && logged.length !== 1}
+          showNode={tools.showNode}
           nodeWidth={nodeWidth}
           compact={width > 0 && width < COMPACT_PX}
-          empty={empty}
-          onSelect={setSelected}
-          onFollow={setFollow}
+          empty={tools.empty}
+          onSelect={tools.select}
+          onFollow={tools.setFollow}
         />
       </div>
       {details && (
         <LogDetails
           entry={details}
-          running={model.running}
-          onOnly={() => setChosen(new Set([details.name]))}
-          onClose={() => setSelected(null)}
+          running={tools.running}
+          onOnly={() => tools.setChosen(new Set([details.name]))}
+          onClose={() => tools.select(null)}
         />
       )}
       <div className={`logs-status ${line.tone}`} title={line.text}>
@@ -513,77 +352,4 @@ function LogsWidget({ config }: WidgetProps<LogsConfig>) {
   );
 }
 
-export const logsWidget = defineWidget<LogsConfig>({
-  type: 'logs',
-  name: 'Logs',
-  description: 'The ROS log of every node (/rosout), coloured by level, filtered by node, level and text.',
-  icon: LogsIcon,
-  defaultSize: { w: 10, h: 6 },
-  minSize: { w: 4, h: 3 },
-  component: LogsWidget,
-  properties: [
-    {
-      key: 'topic',
-      label: 'Log topic',
-      kind: 'topic',
-      default: '/rosout',
-      topicTypes: ['rcl_interfaces/msg/Log'],
-      help: 'rcl_interfaces/Log: every node’s logger publishes on /rosout',
-    },
-    {
-      key: 'nodes',
-      label: 'Nodes',
-      kind: 'string',
-      default: '',
-      placeholder: 'amcl, *_server',
-      help: 'Only these nodes, with their child loggers: names or globs (*), separated by commas or spaces. All if empty',
-    },
-    {
-      key: 'level',
-      label: 'Levels shown',
-      kind: 'select',
-      default: 'debug',
-      options: [
-        { value: 'debug', label: 'All' },
-        { value: 'info', label: 'Info and above' },
-        { value: 'warn', label: 'Warnings and above' },
-        { value: 'error', label: 'Errors and above' },
-      ],
-      help: 'When the panel opens: its toolbar shows and hides each level',
-    },
-    {
-      key: 'include',
-      label: 'Include',
-      kind: 'string',
-      default: '',
-      placeholder: 'goal; path',
-      help: 'Only the messages containing any of these, separated by ;. The toolbar changes it',
-    },
-    {
-      key: 'exclude',
-      label: 'Exclude',
-      kind: 'string',
-      default: '',
-      placeholder: 'Publishing',
-      help: 'Not the messages containing any of these, separated by ;. The toolbar changes it',
-    },
-    {
-      key: 'regex',
-      label: 'Filters as regular expressions',
-      kind: 'boolean',
-      default: false,
-    },
-    {
-      key: 'time',
-      label: 'Time',
-      kind: 'select',
-      default: 'clock',
-      options: [
-        { value: 'clock', label: 'Clock time, 14:03:27.512' },
-        { value: 'stamp', label: 'ROS stamp, in seconds' },
-        { value: 'none', label: 'Hidden' },
-      ],
-      help: 'Of the messages’ stamps, on their nodes’ clocks: seconds on sim time',
-    },
-  ],
-});
+export const logsWidget = defineWidget<LogsConfig>({ ...logs, component: LogsWidget });

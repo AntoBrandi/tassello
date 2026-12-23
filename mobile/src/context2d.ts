@@ -3,6 +3,7 @@
 // drawn: they do not change it while they make one.
 
 import {
+  ClipOp,
   FilterMode,
   MipmapMode,
   PaintStyle,
@@ -11,10 +12,12 @@ import {
   StrokeJoin,
   type SkCanvas,
   type SkColor,
+  type SkFont,
   type SkImage,
   type SkPaint,
   type SkPath,
   type SkPathBuilder,
+  type SkRect,
 } from '@shopify/react-native-skia';
 
 import { Affine } from '../../src/client/widgets/affine.ts';
@@ -54,6 +57,20 @@ function colorOf(style: unknown): SkColor {
   return color;
 }
 
+// As the page writes them, [bold] <size>px <family>: the phone's own two
+const fonts = new Map<string, SkFont>();
+function fontOf(css: string): SkFont {
+  let font = fonts.get(css);
+  if (!font) {
+    const [, bold, size, family] = /^(bold |600 )?([\d.]+)px (.*)$/.exec(css) ?? [null, '', '10', ''];
+    const face = Skia.FontMgr.System().matchFamilyStyle(/mono/i.test(family) ? 'monospace' : 'sans-serif', { weight: bold ? 700 : 400 });
+    font = Skia.Font(face, Number(size));
+    font.setSubpixel(true);
+    fonts.set(css, font);
+  }
+  return font;
+}
+
 const toDegrees = (radians: number) => (radians * 180) / Math.PI;
 
 interface State {
@@ -64,6 +81,11 @@ interface State {
   lineCap: CanvasLineCap;
   lineJoin: CanvasLineJoin;
   imageSmoothingEnabled: boolean;
+  font: string;
+  textAlign: CanvasTextAlign;
+  textBaseline: CanvasTextBaseline;
+  // In the canvas's units
+  clipped: SkRect | null;
 }
 
 export class SkiaContext implements Context2D, State {
@@ -74,6 +96,10 @@ export class SkiaContext implements Context2D, State {
   lineCap: CanvasLineCap = 'butt';
   lineJoin: CanvasLineJoin = 'miter';
   imageSmoothingEnabled = true;
+  font = '10px sans-serif';
+  textAlign: CanvasTextAlign = 'start';
+  textBaseline: CanvasTextBaseline = 'alphabetic';
+  clipped: SkRect | null = null;
 
   private readonly canvas: SkCanvas;
   private readonly paint: SkPaint;
@@ -82,6 +108,7 @@ export class SkiaContext implements Context2D, State {
   private path: SkPath | null = null;
   // Whether the path has a point to go on from
   private started = false;
+  private latestRect: SkRect | null = null;
 
   constructor(canvas: SkCanvas) {
     this.canvas = canvas;
@@ -91,7 +118,20 @@ export class SkiaContext implements Context2D, State {
 
   save(): void {
     const { matrix, fillStyle, strokeStyle, lineWidth, lineCap, lineJoin, imageSmoothingEnabled } = this;
-    this.saved.push({ matrix, fillStyle, strokeStyle, lineWidth, lineCap, lineJoin, imageSmoothingEnabled });
+    const { font, textAlign, textBaseline, clipped } = this;
+    this.saved.push({
+      matrix,
+      fillStyle,
+      strokeStyle,
+      lineWidth,
+      lineCap,
+      lineJoin,
+      imageSmoothingEnabled,
+      font,
+      textAlign,
+      textBaseline,
+      clipped,
+    });
   }
 
   restore(): void {
@@ -149,9 +189,35 @@ export class SkiaContext implements Context2D, State {
   }
 
   rect(x: number, y: number, width: number, height: number): void {
-    this.builder.addRect(Skia.XYWHRect(x, y, width, height));
+    this.latestRect = Skia.XYWHRect(x, y, width, height);
+    this.builder.addRect(this.latestRect);
     this.started = true;
     this.changed();
+  }
+
+  // To the latest rect, nothing turned; not within another
+  clip(): void {
+    const { matrix, latestRect: rect } = this;
+    if (rect) {
+      const from = matrix.apply({ x: rect.x, y: rect.y });
+      const to = matrix.apply({ x: rect.x + rect.width, y: rect.y + rect.height });
+      this.clipped = Skia.XYWHRect(from.x, from.y, to.x - from.x, to.y - from.y);
+    }
+  }
+
+  measureText(text: string): { width: number } {
+    return { width: fontOf(this.font).getTextWidth(text) };
+  }
+
+  fillText(text: string, x: number, y: number): void {
+    const font = fontOf(this.font);
+    const { textAlign, textBaseline } = this;
+    const { ascent, descent } = font.getMetrics();
+    const left = textAlign === 'center' ? x - font.getTextWidth(text) / 2 : textAlign === 'right' ? x - font.getTextWidth(text) : x;
+    const down = textBaseline === 'middle' ? -(ascent + descent) / 2 : textBaseline === 'top' ? -ascent : 0;
+    this.paint.setStyle(PaintStyle.Fill);
+    this.paint.setColor(colorOf(this.fillStyle));
+    this.placed(() => this.canvas.drawText(text, left, y + down, this.paint, font));
   }
 
   fill(): void {
@@ -204,6 +270,9 @@ export class SkiaContext implements Context2D, State {
   private placed(draw: () => void): void {
     const { a, b, c, d, e, f } = this.matrix;
     this.canvas.save();
+    if (this.clipped) {
+      this.canvas.clipRect(this.clipped, ClipOp.Intersect, true);
+    }
     this.canvas.concat([a, c, e, b, d, f, 0, 0, 1]);
     draw();
     this.canvas.restore();

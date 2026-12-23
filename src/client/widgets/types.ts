@@ -81,6 +81,9 @@ export interface WidgetDefinition<C> {
   defaultSize: { w: number; h: number };
   minSize: { w: number; h: number };
   properties: PropertySchema<C>[];
+  // Phones can give it the whole screen even if it has no title: its name
+  // stands there
+  roomy?: boolean;
   component: ComponentType<WidgetProps<C>>;
   // Upgrades a config saved by an earlier version of the widget, before its
   // properties are read from it: e.g. properties renamed

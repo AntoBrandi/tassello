@@ -15,7 +15,8 @@ export interface PointerHandlers {
   up: (id: number, cancelled: boolean) => void;
 }
 
-export function usePointers(handlers: PointerHandlers): PanGesture {
+// sideways: only fingers going so are its own, the others scroll the panel
+export function usePointers(handlers: PointerHandlers, sideways = false): PanGesture {
   const latest = useRef(handlers);
   latest.current = handlers;
   const config = useMemo(() => {
@@ -28,8 +29,10 @@ export function usePointers(handlers: PointerHandlers): PanGesture {
       }
     };
     return {
-      // Its own from the first touch
-      minDistance: 0,
+      // Else its own from the first touch
+      ...(sideways
+        ? { activeOffsetX: [-6, 6] as [number, number], failOffsetY: [-14, 14] as [number, number] }
+        : { minDistance: 0 }),
       onTouchesDown: each(({ id, x, y }) => {
         down.add(id);
         latest.current.down(id, { x, y });
@@ -44,6 +47,6 @@ export function usePointers(handlers: PointerHandlers): PanGesture {
       // However it ended, none is left on it
       onFinalize: () => [...down].forEach((id) => lift(id, true)),
     };
-  }, []);
+  }, [sideways]);
   return usePanGesture(config);
 }

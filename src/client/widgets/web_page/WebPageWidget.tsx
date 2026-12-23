@@ -9,12 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ExternalLinkIcon, GlobeIcon, RefreshIcon } from '../../icons.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { resolveAddress, shortAddress } from './model.ts';
-
-interface WebPageConfig {
-  address: string;
-  zoom: number;
-  addressBar: boolean;
-}
+import { webPage, type WebPageConfig } from './web_page.ts';
 
 function WebPageWidget({ config, instance }: WidgetProps<WebPageConfig>) {
   const address = useMemo(() => resolveAddress(config.address, window.location), [config.address]);
@@ -93,41 +88,4 @@ function WebPageWidget({ config, instance }: WidgetProps<WebPageConfig>) {
   );
 }
 
-export const webPageWidget = defineWidget<WebPageConfig>({
-  type: 'web-page',
-  name: 'Web Page',
-  description: 'Another web page in the panel: a server’s interface, e.g. the router’s, a camera’s, Grafana or Foxglove.',
-  icon: GlobeIcon,
-  defaultSize: { w: 8, h: 6 },
-  minSize: { w: 2, h: 2 },
-  component: WebPageWidget,
-  properties: [
-    {
-      key: 'address',
-      label: 'Address',
-      kind: 'string',
-      default: '',
-      placeholder: 'http://192.168.1.20/  or  :8081/',
-      help:
-        'http(s)://…, or :<port>/… for a server of the robot: on the host this dashboard was opened by, so that ' +
-        'it works from any network. Sites that refuse to be shown inside other pages open in a new tab',
-    },
-    {
-      key: 'zoom',
-      label: 'Zoom (%)',
-      kind: 'number',
-      default: 100,
-      min: 25,
-      max: 200,
-      step: 5,
-      help: 'Under 100 fits more of a page made for a large screen',
-    },
-    {
-      key: 'addressBar',
-      label: 'Address bar',
-      kind: 'boolean',
-      default: true,
-      help: 'The address, with buttons to reload the page and to open it in a new tab',
-    },
-  ],
-});
+export const webPageWidget = defineWidget<WebPageConfig>({ ...webPage, component: WebPageWidget });

@@ -130,15 +130,48 @@ export interface MobileHost {
   // The robot, as the app knows it; its address as RobotLink's
   robot: { name: string; address: string };
   // Of the robot's REST API (path: /api/...), as the phone's user
-  request(method: string, path: string, body: string | null): Promise<{ status: number; body: string }>;
+  request(method: string, path: string, body: string | null): Promise<MobileAnswer>;
+  // What it answers a GET as it is, an image or a mesh, up to 64 MB
+  bytes(path: string): Promise<{ status: number; body: ArrayBuffer }>;
+  // A file of the robot's (path: /api/...), kept where the user says on the
+  // phone, by this name unless they say another; null: they said nowhere
+  save(path: string, name: string, progress: (bytes: number) => void): MobileTransfer<MobileAnswer | null>;
+  // Text, kept as save does; false: nowhere
+  saveText(text: string, name: string): Promise<boolean>;
+  // Files the user chooses on the phone, none if they choose not to
+  pick(): Promise<MobileFile[]>;
+  // One of them, as the body of a POST
+  upload(file: MobileFile, path: string, progress: (bytes: number) => void): MobileTransfer<MobileAnswer>;
   // A WebSocket of the robot's (path: /ws...)
   open(path: string, listener: MobileSocketListener): MobileSocket;
+  // To the phone's clipboard
+  copy(text: string): void;
   // In the phone's browser, an http or https address
   openUrl(url: string): void;
   // Back to the app's list of robots
   close(): void;
   // The panels are on the screen: the app takes its "Loading…" away
   drawn(): void;
+}
+
+export interface MobileAnswer {
+  status: number;
+  // JSON, or text
+  body: string;
+}
+
+export interface MobileFile {
+  // The app's
+  id: string;
+  name: string;
+  // -1: not known
+  size: number;
+}
+
+export interface MobileTransfer<Outcome> {
+  // Rejected if it did not get to the end
+  result: Promise<Outcome>;
+  cancel(): void;
 }
 
 export interface MobileSocketListener {

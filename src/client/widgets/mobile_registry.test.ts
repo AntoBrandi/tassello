@@ -9,6 +9,12 @@ import { test } from 'node:test';
 const root = path.resolve(import.meta.dirname, '..', '..', '..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
 
+// Its list of Tassello's widgets
+const core = (registry: string) =>
+  [.../WidgetRegistry\(\s*\[(.*?)\]|const CORE: RegisteredWidget\[\] = \[(.*?)\]/s.exec(registry)!.slice(1).join('').matchAll(/\w+Widget/g)].map(
+    ([name]) => name,
+  );
+
 test('every widget of the page is drawn by phones, or listed as the page’s only', () => {
   const registry = read('mobile/src/registry.ts');
   const listed = new Map(
@@ -24,6 +30,8 @@ test('every widget of the page is drawn by phones, or listed as the page’s onl
       page.set(field('type').slice(1, -1), `${field('name').slice(1, -1)} ${field('minSize')}`);
     }
   }
-  assert.ok(page.size > 15);
   assert.deepEqual([...listed].sort(), [...page].sort());
+  const [all, drawn] = [core(read('src/client/widgets/registry.ts')), core(registry)];
+  assert.deepEqual(drawn.filter((name) => !all.includes(name)), []);
+  assert.equal(drawn.length + listed.size, all.length);
 });

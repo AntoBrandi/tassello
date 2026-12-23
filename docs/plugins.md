@@ -703,13 +703,23 @@ displays), and:
 | | |
 |---|---|
 | `useTheme()` | The page's colours, light or dark as the phone is: `accent`, `text`, `textMuted`, `surface`, `border`, `danger`… `MONO` and `RADIUS` are its fixed-width font and corners |
-| `Button` | `label`, `onPress`, `kind` (`'plain'`, `'primary'`, `'danger'`), `icon`, `disabled` |
+| `Words` | Text in those colours: `tone` (`'muted'`, `'danger'`…), `size`, `bold`, `mono`, `lines` at most |
+| `Button`, `IconButton` | `label`, `onPress`, `icon`, `disabled`; `kind` (`'plain'`, `'primary'`, `'danger'`), or `on` for a switch |
+| `Field`, `SearchField`, `Select`, `Tabs`, `Toggle` | What is typed and chosen: `value` (`on`), `onChange`, `label`, `options` |
+| `Sheet`, `Item` | Over the panel, from the bottom: `title`, `open`, `onClose`; `tall` for a list. An `Item` is a row of it to press |
+| `Scroll`, `List` | React Native's `ScrollView` and `FlatList`, scrolling inside the panel, which scrolls too |
+| `Output` | What a program writes, `text`, its end in view |
+| `useRobotImage(url)`, `robotBytes(url)` | A file of the robot's as it is, by the URLs of `useApi()` |
+| `Toolbar`, `Tag`, `Dot` | A row of tools, a word about something, a coloured dot |
 | `Icon` | One of Tassello's icons, or an SVG component like them: `<Icon of={PowerIcon} size={18} color={theme.text} />` |
 | `StatusReadout` | As the page's: what fits the status widget's width |
 | `Message` | A centred message, `error` in red |
-| `Joystick`, `OverlayButton` | The teleop's pad, and the round buttons over a camera or a map |
+| `Joystick` | The teleop's pad |
 | `useSurface()`, `SurfaceView` | A canvas: `surface.draw((context, width, height, ratio) => …)`, with the calls of a page's 2D context the Camera and the Navigation use |
 | `usePointers({ down, move, up })` | The fingers on a view, each by its id, for a `GestureDetector`'s `gesture` |
+
+A widget with a title has a button beside it that gives it the whole screen. One that needs the
+room says `roomy: true` in its definition: without a title, its name stands there.
 
 A phone runs a robot's modules apart from those of other robots, and they reach nothing but their
 robot: no other address, file or sensor of the phone. `editing` is always `false` there, and

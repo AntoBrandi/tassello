@@ -16,7 +16,7 @@ import { usePointers } from '../pointers.ts';
 import { SurfaceView, useSurface } from '../surface.tsx';
 import { Icon } from '../svg.tsx';
 import { MONO, useTheme } from '../theme.ts';
-import { OverlayButton } from './OverlayButton.tsx';
+import { IconButton } from '../parts.tsx';
 
 const READOUT_COLORS: Record<NavigationReadout['state'], string> = { live: '#e5e7eb', stale: '#f6c26b', error: '#ffbdbd' };
 
@@ -41,21 +41,21 @@ function NavigationWidget({ config }: WidgetProps<NavigationConfig>) {
         </View>
       )}
       <View style={[styles.toolbar, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-        <OverlayButton
+        <IconButton
           icon={LocateIcon}
           label="Set the pose estimate"
           on={tool === 'pose'}
           onPress={() => map.toggleTool('pose')}
         />
-        <OverlayButton
+        <IconButton
           icon={FlagIcon}
           label="Send a navigation goal"
           on={tool === 'goal'}
           onPress={() => map.toggleTool('goal')}
         />
         <View style={[styles.separator, { backgroundColor: theme.border }]} />
-        <OverlayButton icon={FitIcon} label="Fit the map" onPress={map.fit} />
-        <OverlayButton
+        <IconButton icon={FitIcon} label="Fit the map" onPress={map.fit} />
+        <IconButton
           icon={NavigationIcon}
           label="Follow the robot"
           on={map.follow}

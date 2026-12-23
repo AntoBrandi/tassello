@@ -6,20 +6,12 @@ import type { ComponentType, SVGProps } from 'react';
 
 import type { MobilePluginModule } from '../../src/shared/mobile.ts';
 import {
-  AppsIcon,
   ArmIcon,
-  ChipIcon,
   CubeIcon,
-  DiagnosticsIcon,
   FilmIcon,
-  FleetIcon,
   FolderIcon,
-  GlobeIcon,
-  ImageIcon,
-  LogsIcon,
   MonitorIcon,
   NetworkIcon,
-  PlotIcon,
   ShellIcon,
   SlidersIcon,
   TreeEditIcon,
@@ -28,15 +20,37 @@ import {
 } from '../../src/client/icons.tsx';
 import type { TasselloClientPlugin } from '../../src/client/widgets/types.ts';
 import { StatusWidgetRegistry, WidgetRegistry } from '../../src/client/widgets/widget_registry.ts';
+import { applicationsWidget } from './widgets/ApplicationsWidget.tsx';
 import { buttonWidget } from './widgets/ButtonWidget.tsx';
 import { cameraWidget } from './widgets/CameraWidget.tsx';
+import { diagnosticsWidget } from './widgets/DiagnosticsWidget.tsx';
+import { fleetWidget } from './widgets/FleetWidget.tsx';
+import { imageWidget } from './widgets/ImageWidget.tsx';
+import { logsWidget } from './widgets/LogsWidget.tsx';
 import { navigationWidget } from './widgets/NavigationWidget.tsx';
 import { speedometerWidget } from './widgets/SpeedometerWidget.tsx';
 import { cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget, wifiStatusWidget } from './widgets/status.tsx';
+import { plotWidget } from './widgets/PlotWidget.tsx';
+import { systemMonitorWidget } from './widgets/SystemMonitorWidget.tsx';
 import { teleopWidget } from './widgets/TeleopWidget.tsx';
+import { webPageWidget } from './widgets/WebPageWidget.tsx';
 
 const registry = new WidgetRegistry(
-  [teleopWidget, cameraWidget, navigationWidget, speedometerWidget, buttonWidget],
+  [
+    teleopWidget,
+    cameraWidget,
+    navigationWidget,
+    speedometerWidget,
+    buttonWidget,
+    diagnosticsWidget,
+    logsWidget,
+    systemMonitorWidget,
+    plotWidget,
+    applicationsWidget,
+    imageWidget,
+    fleetWidget,
+    webPageWidget,
+  ],
   (type) => statusRegistry.owner(type),
 );
 const statusRegistry = new StatusWidgetRegistry(
@@ -72,25 +86,17 @@ interface PageWidget {
 }
 
 const PAGE_ONLY: Record<string, PageWidget> = {
-  applications: { name: 'Application Manager', icon: AppsIcon, minSize: { w: 4, h: 2 } },
   'arm-teleop': { name: 'Arm Teleop', icon: ArmIcon, minSize: { w: 3, h: 3 } },
   'behavior-tree': { name: 'Behavior Tree Inspector', icon: TreeIcon, minSize: { w: 3, h: 3 } },
   'behavior-tree-editor': { name: 'Behavior Tree Editor', icon: TreeEditIcon, minSize: { w: 4, h: 4 } },
-  diagnostics: { name: 'Diagnostics', icon: DiagnosticsIcon, minSize: { w: 3, h: 3 } },
   'file-manager': { name: 'File Manager', icon: FolderIcon, minSize: { w: 4, h: 4 } },
-  fleet: { name: 'Fleet', icon: FleetIcon, minSize: { w: 4, h: 2 } },
-  image: { name: 'Image Viewer', icon: ImageIcon, minSize: { w: 1, h: 1 } },
-  logs: { name: 'Logs', icon: LogsIcon, minSize: { w: 4, h: 3 } },
   monitor: { name: 'ROS Monitor', icon: MonitorIcon, minSize: { w: 3, h: 4 } },
   networking: { name: 'Networking', icon: NetworkIcon, minSize: { w: 3, h: 3 } },
   parameters: { name: 'Parameters', icon: SlidersIcon, minSize: { w: 3, h: 4 } },
-  plot: { name: 'Plot', icon: PlotIcon, minSize: { w: 3, h: 3 } },
   'robot-model': { name: 'Robot Viewer', icon: CubeIcon, minSize: { w: 3, h: 3 } },
   rosbags: { name: 'Rosbags', icon: FilmIcon, minSize: { w: 3, h: 4 } },
-  'system-monitor': { name: 'System Monitor', icon: ChipIcon, minSize: { w: 3, h: 3 } },
   terminal: { name: 'Terminal', icon: ShellIcon, minSize: { w: 3, h: 3 } },
   'twist-mux': { name: 'Twist Mux', icon: TwistMuxIcon, minSize: { w: 4, h: 3 } },
-  'web-page': { name: 'Web Page', icon: GlobeIcon, minSize: { w: 2, h: 2 } },
 };
 
 export function pageWidget(type: string): PageWidget | null {
