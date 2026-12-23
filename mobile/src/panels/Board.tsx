@@ -25,23 +25,42 @@ const STATUS_HEIGHT = 30;
 // The panels are changed on the page only
 const unchanged = () => {};
 
+// Under the last widget
+const MARGIN = 24;
+// Of a square: how much taller its row may be
+const STRETCH = 2.4;
+
+// As tall as wide, on the page's grid. Lists and charts take what a panel
+// would leave empty under them.
+function rowHeight(cell: number, rows: number, height: number, panel: Panel): number {
+  const roomy = panel.widgets.some(({ type }) => widgetDefinition(type)?.roomy);
+  return roomy && rows > 0 ? Math.max(cell, Math.min(cell * STRETCH, Math.floor((height - MARGIN / 2) / rows))) : cell;
+}
+
 export function Board({ panel, width }: { panel: Panel; width: number }) {
   // A tablet's also where the page would have a desktop's, wider than any screen
   const device = deviceFor(width) === 'phone' ? 'phone' : 'tablet';
   const { rects } = useMemo(() => layoutFor(panel, device, minSize), [panel, device]);
   const cell = Math.floor(width / (DEVICES[device].columns ?? 12));
   const [height, setHeight] = useState(0);
+  // Without the keyboard, which takes some of it
+  const [tallest, setTallest] = useState({ width: 0, height: 0 });
+  const { rows } = extent([...rects.values()]);
+  const row = rowHeight(cell, rows, tallest.width === width ? tallest.height : 0, panel);
   const { whole, scroll, toggle, onScroll, onContentSizeChange } = useWhole(panel);
   return (
     <ScrollView
       ref={scroll}
       keyboardShouldPersistTaps="handled"
       // Nothing to scroll to around the whole one: it scrolls itself
-      contentContainerStyle={[styles.board, { height: whole === null ? extent([...rects.values()]).rows * cell + 24 : height }]}
+      contentContainerStyle={[styles.board, { height: whole === null ? rows * row + MARGIN : height }]}
       scrollEventThrottle={32}
       onScroll={onScroll}
       onContentSizeChange={onContentSizeChange}
-      onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+      onLayout={({ nativeEvent: { layout } }) => {
+        setHeight(layout.height);
+        setTallest((now) => (now.width === width && now.height >= layout.height ? now : { width, height: layout.height }));
+      }}
     >
       {panel.widgets.map((widget) => {
         const rect = rects.get(widget.id);
@@ -49,7 +68,7 @@ export function Board({ panel, width }: { panel: Panel; width: number }) {
           rect && (
             <View
               key={widget.id}
-              style={[styles.widget, whole === widget.id ? [styles.whole, { width, height }] : place(rect, cell)]}
+              style={[styles.widget, whole === widget.id ? [styles.whole, { width, height }] : place(rect, cell, row)]}
               // The others stay as they are, behind it
               importantForAccessibility={whole === null || whole === widget.id ? 'auto' : 'no-hide-descendants'}
             >

@@ -697,8 +697,7 @@ A module for phones may import:
 Libraries that only compute are bundled in, as in any Vite build.
 
 `tassello/native` has what `tassello/sdk` has under the same names, but for the page's own
-(`connection`, `Modal`, `PlotChart`, `PlaybackControls`, `FileBrowser`, `imageUrl`, `fsApi`, the
-displays), and:
+(`connection`, `Modal`, `PlaybackControls`, `FileBrowser`, `imageUrl`, `fsApi`, the displays), and:
 
 | | |
 |---|---|
@@ -706,10 +705,14 @@ displays), and:
 | `Words` | Text in those colours: `tone` (`'muted'`, `'danger'`…), `size`, `bold`, `mono`, `lines` at most |
 | `Button`, `IconButton` | `label`, `onPress`, `icon`, `disabled`; `kind` (`'plain'`, `'primary'`, `'danger'`), or `on` for a switch |
 | `Field`, `SearchField`, `Select`, `Tabs`, `Toggle` | What is typed and chosen: `value` (`on`), `onChange`, `label`, `options` |
+| `Slider` | A number between `from` and `to`, by `step`: `onChange` while it is dragged, `onDone` once let go |
 | `Sheet`, `Item` | Over the panel, from the bottom: `title`, `open`, `onClose`; `tall` for a list. An `Item` is a row of it to press |
+| `Menu` | A sheet of `items` to choose from: `{ label, run, disabled, danger }` |
 | `Scroll`, `List` | React Native's `ScrollView` and `FlatList`, scrolling inside the panel, which scrolls too |
 | `Output` | What a program writes, `text`, its end in view |
 | `useRobotImage(url)`, `robotBytes(url)` | A file of the robot's as it is, by the URLs of `useApi()` |
+| `RobotFiles` | Chooses a file or a folder of the robot's, as the page's `FileBrowser`: `kind`, `start`, `onChoose`, `onClose` |
+| `pickText()` | A text file of the phone's, chosen by its user: `{ name, text }`, `null` if none |
 | `Toolbar`, `Tag`, `Dot` | A row of tools, a word about something, a coloured dot |
 | `Icon` | One of Tassello's icons, or an SVG component like them: `<Icon of={PowerIcon} size={18} color={theme.text} />` |
 | `StatusReadout` | As the page's: what fits the status widget's width |
@@ -722,8 +725,8 @@ A widget with a title has a button beside it that gives it the whole screen. One
 room says `roomy: true` in its definition: without a title, its name stands there.
 
 A phone runs a robot's modules apart from those of other robots, and they reach nothing but their
-robot: no other address, file or sensor of the phone. `editing` is always `false` there, and
-`updateConfig` does nothing: panels are arranged on the page.
+robot: no other address or sensor of the phone, and of its files only those its user chooses.
+`editing` is always `false` there, and `updateConfig` does nothing: panels are arranged on the page.
 
 **Defaults** given on the page (above) are not phones': give them in both modules, from a shared
 file. Otherwise the phone's Teleop drives by `/cmd_vel` where the page's drives by the robot's own

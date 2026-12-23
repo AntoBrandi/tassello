@@ -68,15 +68,20 @@ export {
   type Tone,
   type WordsProps,
 } from './parts.tsx';
-export { Field, Item, SearchField, Select, Tabs, Toggle, type FieldProps, type Option } from './fields.tsx';
+export { Field, Item, Menu, SearchField, Select, Slider, Tabs, Toggle, type FieldProps, type Option } from './fields.tsx';
+export type { MenuItem } from '../../src/client/menu.ts';
+export { RobotFiles, type RobotFilesProps } from './robot_files.tsx';
 export { Sheet, type SheetProps } from './sheet.tsx';
 export { Icon, drawn, type PageIcon } from './svg.tsx';
-export { robotBytes, useRobotImage } from './files.ts';
+export { pickText, robotBytes, useRobotImage } from './files.ts';
 export { useSurface, SurfaceView, type PhoneSurface } from './surface.tsx';
 export type { Context2D, Draw, Surface } from '../../src/client/widgets/surface.ts';
 export { usePointers, type PointerHandlers } from './pointers.ts';
+export { PlotChart, type PlotChartProps } from './widgets/PlotWidget.tsx';
+export { chartNow, type ChartSeries } from '../../src/client/widgets/plot/paint.ts';
+export { SeriesBuffer, type View as PlotView } from '../../src/client/widgets/plot/model.ts';
 export { Joystick, type JoystickProps } from './widgets/Joystick.tsx';
 export { MONO, RADIUS, useTheme, type Theme } from './theme.ts';
-export { useDialogs, type ConfirmOptions, type Dialogs } from './panels/dialogs.tsx';
+export { useDialogs, type ConfirmOptions, type Dialogs, type PromptOptions } from './panels/dialogs.tsx';
 export { Message, RobotScope } from './panels/Reached.tsx';
 export { StatusReadout, type StatusReadoutProps } from './panels/StatusReadout.tsx';

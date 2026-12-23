@@ -117,6 +117,7 @@ declare module '@shopify/react-native-skia' {
 
 declare module 'react-native-gesture-handler' {
   import type { ComponentType, ReactNode } from 'react';
+  import type { StyleProp, ViewStyle } from 'react-native';
 
   export interface TouchData {
     id: number;
@@ -140,5 +141,7 @@ declare module 'react-native-gesture-handler' {
   }
   export type PanGesture = { readonly handlerTag: number };
   export function usePanGesture(config: PanGestureConfig): PanGesture;
+  // Of what is over the panels: a modal's window is another
+  export const GestureHandlerRootView: ComponentType<{ style?: StyleProp<ViewStyle>; children?: ReactNode }>;
   export const GestureDetector: ComponentType<{ gesture: PanGesture; children: ReactNode }>;
 }

@@ -140,12 +140,16 @@ export interface MobileHost {
   saveText(text: string, name: string): Promise<boolean>;
   // Files the user chooses on the phone, none if they choose not to
   pick(): Promise<MobileFile[]>;
+  // One of them, of text (UTF-8), up to 8 MB
+  readText(file: MobileFile): Promise<string>;
   // One of them, as the body of a POST
   upload(file: MobileFile, path: string, progress: (bytes: number) => void): MobileTransfer<MobileAnswer>;
   // A WebSocket of the robot's (path: /ws...)
   open(path: string, listener: MobileSocketListener): MobileSocket;
   // To the phone's clipboard
   copy(text: string): void;
+  // The text there, '' if none
+  paste(): Promise<string>;
   // In the phone's browser, an http or https address
   openUrl(url: string): void;
   // Back to the app's list of robots

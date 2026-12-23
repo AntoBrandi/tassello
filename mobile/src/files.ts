@@ -84,3 +84,9 @@ export function useRobotImage(url: string | null, version = 0): { image: RobotIm
   useEffect(() => () => image?.close(), [image]);
   return { image, failed };
 }
+
+// One of the phone's, of text, which the user chooses; null: none
+export async function pickText(): Promise<{ name: string; text: string } | null> {
+  const [file] = await host.pick();
+  return file ? { name: file.name, text: await host.readText(file) } : null;
+}

@@ -47,6 +47,8 @@ export interface PlotChartProps {
   range: { min: number; max: number } | null;
   label: string;
   message: string | null;
+  // Drawn, but not touched
+  disabled?: boolean;
   // By default the time of the server the widget reaches
   now?: () => number;
   timeText?: (at: number, step: number) => string;
@@ -163,6 +165,7 @@ export function PlotChart(props: PlotChartProps) {
       },
     },
     true,
+    !props.disabled,
   );
 
   return (

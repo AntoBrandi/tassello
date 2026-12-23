@@ -1,6 +1,6 @@
 // What is filled in and chosen on phones
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -12,12 +12,18 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 
 import { CheckIcon, ChevronDownIcon, CloseIcon, SearchIcon } from '../../src/client/icons.tsx';
+import type { MenuItem } from '../../src/client/menu.ts';
 import { IconButton, Words } from './parts.tsx';
+import { usePointers } from './pointers.ts';
 import { Sheet } from './sheet.tsx';
 import { Icon, type PageIcon } from './svg.tsx';
 import { MONO, useTheme } from './theme.ts';
+
+// Of a slider
+const KNOB = 22;
 
 export interface FieldProps {
   value: string;
@@ -216,6 +222,88 @@ export function Item({ label, help, icon, chosen, danger = false, disabled = fal
 }
 
 // One of a few, all of them seen: a widget's views
+// What a widget offers to do, where the page has a menu
+export function Menu({ title, items, open, onClose }: { title: string; items: MenuItem[]; open: boolean; onClose: () => void }) {
+  return (
+    <Sheet title={title} open={open} onClose={onClose}>
+      <View>
+        {items.map(({ label, run, disabled, danger }) => (
+          <Item
+            key={label}
+            label={label}
+            disabled={disabled}
+            danger={danger}
+            onPress={() => {
+              onClose();
+              run();
+            }}
+          />
+        ))}
+      </View>
+    </Sheet>
+  );
+}
+
+// A number between two, slid to; onDone once it is let go
+export function Slider({ value, from, to, step, label, disabled = false, onChange, onDone, style }: {
+  value: number;
+  from: number;
+  to: number;
+  step: number;
+  label: string;
+  disabled?: boolean;
+  onChange: (value: number) => void;
+  onDone?: (value: number) => void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const theme = useTheme();
+  const [width, setWidth] = useState(0);
+  const latest = useRef(value);
+  const before = useRef(value);
+  const room = Math.max(1, width - KNOB);
+  const at = (x: number) => {
+    const share = Math.min(1, Math.max(0, (x - KNOB / 2) / room));
+    const steps = Math.round((share * (to - from)) / step);
+    // Without the binary fractions' tail
+    return Number(Math.min(to, from + steps * step).toPrecision(12));
+  };
+  const slide = (x: number) => {
+    if (!disabled) {
+      latest.current = at(x);
+      onChange(latest.current);
+    }
+  };
+  const gesture = usePointers(
+    {
+      down: () => {
+        latest.current = before.current = value;
+      },
+      move: (_, point) => slide(point.x),
+      up: (_, cancelled) => !cancelled && !disabled && latest.current !== before.current && onDone?.(latest.current),
+    },
+    true,
+  );
+  const share = Math.min(1, Math.max(0, (value - from) / (to - from)));
+  return (
+    <GestureDetector gesture={gesture}>
+      <View
+        collapsable={false}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={label}
+        accessibilityValue={{ text: String(value) }}
+        style={[styles.slider, disabled && styles.sliderOff, style]}
+        onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      >
+        <View style={[styles.sliderTrack, { backgroundColor: theme.surface3 }]}>
+          <View style={{ width: `${share * 100}%`, height: '100%', backgroundColor: theme.accent }} />
+        </View>
+        <View style={[styles.sliderKnob, { left: share * room, backgroundColor: theme.accent, borderColor: theme.surface }]} />
+      </View>
+    </GestureDetector>
+  );
+}
+
 export function Tabs<Value extends string>({ value, options, onChange, style }: {
   value: Value;
   options: Option<Value>[];
@@ -304,8 +392,12 @@ const styles = StyleSheet.create({
   selected: { flex: 1 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
   itemText: { flex: 1, gap: 2 },
-  tabs: { flexGrow: 0, flexShrink: 1 },
-  tabsRow: { alignItems: 'center', gap: 2 },
+  tabs: { flexGrow: 0, flexShrink: 0 },
+  tabsRow: { alignItems: 'center', gap: 2, paddingHorizontal: 8 },
   tab: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 11, borderRadius: 17 },
+  slider: { height: 36, justifyContent: 'center' },
+  sliderOff: { opacity: 0.45 },
+  sliderTrack: { height: 5, borderRadius: 3, overflow: 'hidden' },
+  sliderKnob: { position: 'absolute', width: KNOB, height: KNOB, borderWidth: 2, borderRadius: KNOB / 2 },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
 });

@@ -3,6 +3,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { CloseIcon } from '../../src/client/icons.tsx';
 import { useBottomInset } from './insets.ts';
@@ -29,35 +30,44 @@ export function Sheet({ title, tools, open, onClose, tall = false, footer, child
   const inset = useBottomInset(height);
   return (
     <Modal visible={open} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior="padding"
-        style={styles.whole}
-        onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
-      >
-        <Pressable style={styles.outside} onPress={onClose} accessible={false} />
-        <View style={[styles.sheet, tall && styles.tall, { paddingBottom: inset, backgroundColor: theme.surface, borderColor: theme.borderStrong }]}>
-          <View style={styles.header}>
-            <Words bold size={16} lines={1} style={styles.title}>
-              {title}
-            </Words>
-            {tools}
-            <IconButton icon={CloseIcon} label="Close" onPress={onClose} />
+      <GestureHandlerRootView style={styles.fills}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={styles.whole}
+          onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+        >
+          <Pressable style={styles.outside} onPress={onClose} accessible={false} />
+          <View
+            style={[
+              styles.sheet,
+              tall && styles.tall,
+              { paddingBottom: inset, backgroundColor: theme.surface, borderColor: theme.borderStrong },
+            ]}
+          >
+            <View style={styles.header}>
+              <Words bold size={16} lines={1} style={styles.title}>
+                {title}
+              </Words>
+              {tools}
+              <IconButton icon={CloseIcon} label="Close" onPress={onClose} />
+            </View>
+            {tall ? (
+              <View style={styles.body}>{children}</View>
+            ) : (
+              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+                {children}
+              </ScrollView>
+            )}
+            {footer && <View style={[styles.footer, { borderColor: theme.border }]}>{footer}</View>}
           </View>
-          {tall ? (
-            <View style={styles.body}>{children}</View>
-          ) : (
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-              {children}
-            </ScrollView>
-          )}
-          {footer && <View style={[styles.footer, { borderColor: theme.border }]}>{footer}</View>}
-        </View>
-      </KeyboardAvoidingView>
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  fills: { flex: 1 },
   whole: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0, 0, 0, 0.5)' },
   outside: { flex: 1, minHeight: 64 },
   sheet: { flexShrink: 1, borderTopWidth: 1, borderTopLeftRadius: 16, borderTopRightRadius: 16 },

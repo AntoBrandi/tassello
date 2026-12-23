@@ -10,10 +10,8 @@ import {
   CubeIcon,
   FilmIcon,
   FolderIcon,
-  MonitorIcon,
   NetworkIcon,
   ShellIcon,
-  SlidersIcon,
   TreeEditIcon,
   TreeIcon,
   TwistMuxIcon,
@@ -30,6 +28,8 @@ import { logsWidget } from './widgets/LogsWidget.tsx';
 import { navigationWidget } from './widgets/NavigationWidget.tsx';
 import { speedometerWidget } from './widgets/SpeedometerWidget.tsx';
 import { cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget, wifiStatusWidget } from './widgets/status.tsx';
+import { monitorWidget } from './widgets/MonitorWidget.tsx';
+import { parametersWidget } from './widgets/ParametersWidget.tsx';
 import { plotWidget } from './widgets/PlotWidget.tsx';
 import { systemMonitorWidget } from './widgets/SystemMonitorWidget.tsx';
 import { teleopWidget } from './widgets/TeleopWidget.tsx';
@@ -46,6 +46,8 @@ const registry = new WidgetRegistry(
     logsWidget,
     systemMonitorWidget,
     plotWidget,
+    parametersWidget,
+    monitorWidget,
     applicationsWidget,
     imageWidget,
     fleetWidget,
@@ -90,9 +92,7 @@ const PAGE_ONLY: Record<string, PageWidget> = {
   'behavior-tree': { name: 'Behavior Tree Inspector', icon: TreeIcon, minSize: { w: 3, h: 3 } },
   'behavior-tree-editor': { name: 'Behavior Tree Editor', icon: TreeEditIcon, minSize: { w: 4, h: 4 } },
   'file-manager': { name: 'File Manager', icon: FolderIcon, minSize: { w: 4, h: 4 } },
-  monitor: { name: 'ROS Monitor', icon: MonitorIcon, minSize: { w: 3, h: 4 } },
   networking: { name: 'Networking', icon: NetworkIcon, minSize: { w: 3, h: 3 } },
-  parameters: { name: 'Parameters', icon: SlidersIcon, minSize: { w: 3, h: 4 } },
   'robot-model': { name: 'Robot Viewer', icon: CubeIcon, minSize: { w: 3, h: 3 } },
   rosbags: { name: 'Rosbags', icon: FilmIcon, minSize: { w: 3, h: 4 } },
   terminal: { name: 'Terminal', icon: ShellIcon, minSize: { w: 3, h: 3 } },

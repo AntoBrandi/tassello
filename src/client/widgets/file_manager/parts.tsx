@@ -8,20 +8,11 @@ import type { FsConflict } from '../../../shared/file_manager.ts';
 import { ApiError } from '../../api.ts';
 import { Modal } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
+import type { MenuItem } from '../../menu.ts';
 import { useApi } from '../../target.tsx';
 import { baseName, formatSize, listNames, parentOf, usageTone } from './model.ts';
 
-export interface MenuItem {
-  label: string;
-  run: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-  // A line above it
-  separated?: boolean;
-  keys?: string;
-  // Only when the toolbar has no room for it
-  narrow?: boolean;
-}
+export type { MenuItem };
 
 // A menu where the pointer is, kept in the window
 export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {

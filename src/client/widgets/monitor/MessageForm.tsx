@@ -3,17 +3,12 @@
 // typed while they are not numbers yet; times may be "now", which the server
 // makes the time of each message, as ros2 topic pub does.
 
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 
 import type { InterfaceInfo, MessageField, MessageSchema } from '../../../shared/monitor.ts';
 import { CodeIcon, ListIcon, MinusIcon, PlusIcon, UndoIcon } from '../../icons.tsx';
-import { defaultValue, fieldConstants, listText, numberValue, parseList, setAt, shortType } from './model.ts';
-
-const TIME_TYPE = 'builtin_interfaces/msg/Time';
-const INTEGER = /^(u?int(8|16|32|64)|byte|char)$/;
-
-type Path = (string | number)[];
-type Set = (path: Path, value: unknown) => void;
+import { fieldType, INTEGER, JSON_HINT, TIME_TYPE, useJsonText, useListText, useNumberText, type Path, type SetField } from './form.ts';
+import { defaultValue, fieldConstants, setAt } from './model.ts';
 
 interface FieldProps {
   info: InterfaceInfo;
@@ -21,15 +16,10 @@ interface FieldProps {
   field: MessageField;
   value: unknown;
   path: Path;
-  onSet: Set;
+  onSet: SetField;
   disabled: boolean;
 }
 
-function numberText(value: unknown): string {
-  return typeof value === 'number' ? String(value) : typeof value === 'string' ? value : '';
-}
-
-// Its text kept while it is not a number yet (-, 1.), its value given up
 function NumberInput({
   value,
   integer,
@@ -45,14 +35,7 @@ function NumberInput({
   label: string;
   onValue: (value: unknown) => void;
 }) {
-  const [text, setText] = useState(() => numberText(value));
-  useEffect(() => {
-    if (numberValue(text) !== value) {
-      setText(numberText(value));
-    }
-    // Only when the value changes from elsewhere
-  }, [value]);
-  const invalid = typeof numberValue(text) === 'string' && !/^\s*-?(inf|nan)\s*$/i.test(text);
+  const { text, invalid, edit } = useNumberText(value, onValue);
   return (
     <input
       type="text"
@@ -64,61 +47,34 @@ function NumberInput({
       aria-label={label}
       title={label}
       spellCheck={false}
-      onChange={(event) => {
-        setText(event.target.value);
-        onValue(numberValue(event.target.value));
-      }}
+      onChange={(event) => edit(event.target.value)}
     />
   );
 }
 
 // A list of numbers, booleans or strings, as text: 1, 2, 3
 function ListInput({ field, value, disabled, onValue }: { field: MessageField; value: unknown; disabled: boolean; onValue: (value: unknown) => void }) {
-  const [text, setText] = useState(() => listText(value));
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    const parsed = parseList(text, field.type);
-    if (!('value' in parsed) || JSON.stringify(parsed.value) !== JSON.stringify(value)) {
-      setText(listText(value));
-      setError(null);
-    }
-  }, [value]);
-  const what = field.type === 'bool' ? 'booleans' : field.type.includes('string') ? 'strings' : 'numbers';
-  const count = field.array === 'fixed' ? `${field.size} ${what}` : field.array === 'bounded' ? `${field.size} ${what} at most` : what;
+  const { text, error, hint, edit } = useListText(field, value, onValue);
   return (
     <input
       type="text"
       className={`mon-input${error ? ' invalid' : ''}`}
       value={text}
-      placeholder={`${count}, separated by commas`}
-      title={error ?? `${count}, separated by commas`}
+      placeholder={hint}
+      title={error ?? hint}
       disabled={disabled}
       aria-label={field.name}
       spellCheck={false}
-      onChange={(event) => {
-        setText(event.target.value);
-        const parsed = parseList(event.target.value, field.type);
-        if ('value' in parsed) {
-          setError(null);
-          onValue(parsed.value);
-        } else {
-          setError(parsed.error);
-        }
-      }}
+      onChange={(event) => edit(event.target.value)}
     />
   );
 }
 
 function FieldLabel({ field, htmlFor }: { field: MessageField; htmlFor?: string }) {
-  const array = field.array === 'none' ? '' : field.array === 'fixed' ? `[${field.size}]` : field.array === 'bounded' ? `[<=${field.size}]` : '[]';
   return (
     <label className="mon-field-label" htmlFor={htmlFor}>
       <span className="mon-field-name">{field.name}</span>
-      <span className="mon-field-type">
-        {shortType(field.type)}
-        {field.stringBound !== null && `<=${field.stringBound}`}
-        {array}
-      </span>
+      <span className="mon-field-type">{fieldType(field)}</span>
     </label>
   );
 }
@@ -227,7 +183,7 @@ function TimeField({ field, value, path, onSet, disabled, label }: Omit<FieldPro
   );
 }
 
-function Fields({ info, type, value, path, onSet, disabled }: { info: InterfaceInfo; type: string; value: unknown; path: Path; onSet: Set; disabled: boolean }) {
+function Fields({ info, type, value, path, onSet, disabled }: { info: InterfaceInfo; type: string; value: unknown; path: Path; onSet: SetField; disabled: boolean }) {
   const schema = info.schemas[type];
   if (!schema) {
     return <p className="mon-muted">No definition of {type}</p>;
@@ -337,21 +293,7 @@ function Field(props: FieldProps) {
 }
 
 function JsonEditor({ value, onChange, disabled }: { value: unknown; onChange: (value: unknown) => void; disabled: boolean }) {
-  const [text, setText] = useState(() => JSON.stringify(value, null, 2));
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let same = false;
-    try {
-      same = JSON.stringify(JSON.parse(text)) === JSON.stringify(value);
-    } catch {
-      // Being typed: kept
-      same = true;
-    }
-    if (!same) {
-      setText(JSON.stringify(value, null, 2));
-      setError(null);
-    }
-  }, [value]);
+  const { text, error, edit } = useJsonText(value, onChange);
   return (
     <div className="mon-json">
       <textarea
@@ -360,19 +302,10 @@ function JsonEditor({ value, onChange, disabled }: { value: unknown; onChange: (
         spellCheck={false}
         disabled={disabled}
         aria-label="The message, as JSON"
-        onChange={(event) => {
-          setText(event.target.value);
-          try {
-            onChange(JSON.parse(event.target.value));
-            setError(null);
-          } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
-          }
-        }}
+        onChange={(event) => edit(event.target.value)}
       />
       <p className={`mon-json-hint${error ? ' error' : ''}`}>
-        {error ??
-          'Fields left out take their default. Times may be "now", a header "auto"; numbers "nan", "inf", 64 bit integers text.'}
+        {error ?? JSON_HINT}
       </p>
     </div>
   );
