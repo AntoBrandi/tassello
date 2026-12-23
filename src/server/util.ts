@@ -15,6 +15,16 @@ export interface Logger {
   error(message: string): unknown;
 }
 
+// A message's time, in ms (of the robot's clock, or of the simulation's)
+export interface Stamp {
+  sec: number;
+  nanosec: number;
+}
+
+export function milliseconds(stamp: Stamp): number {
+  return stamp.sec * 1000 + stamp.nanosec / 1e6;
+}
+
 // The share directory of a ROS package, from the ament index of the sourced
 // workspaces (like `ros2 pkg prefix --share`); null if not installed.
 export function packageShareDirectory(name: string): string | null {

@@ -17,6 +17,9 @@ noted here.
   - `GET /api/mobile` serves the widgets' code for phones: Tassello's, and that of plugins with a
     `mobile` module in their `package.json`.
 
+- **Laser scans and point clouds stay on the walls while the robot turns** (Navigation, Robot
+  Viewer): each is placed where its sensor was when it was taken, not where it is when it comes.
+
 - **ROS 2 Lyrical**: checked on it, with CycloneDDS and Fast DDS, as on Humble and Jazzy; the
   tests now run on Humble, Jazzy, Kilted and Lyrical.
 

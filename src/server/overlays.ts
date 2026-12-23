@@ -1,9 +1,8 @@
 // What the navigation widgets draw over the map: a laser scan's points, in the
 // map's frame, and a footprint (Nav2's published_footprint), in the robot's
 // frame, which the page draws where the robot is. Each message is put in its
-// frame by TF as it arrives: TF keeps no history (transforms.ts), so later it
-// would land where the robot is by then, not where it was. One subscription
-// per topic and frame, with the QoS of its publishers, shared by the pages;
+// frame by TF as it was when the message was taken (placement.ts). One
+// subscription per topic and frame, with the QoS of its publishers, shared by the pages;
 // the latest is sent at most OVERLAY_RATE times a second.
 
 import type rclnodejs from 'rclnodejs';
@@ -17,6 +16,7 @@ import {
   type LaserScanMessage,
   type PolygonMessage,
 } from './overlay_encoding.ts';
+import { Placement } from './placement.ts';
 import { publishersQos } from './qos.ts';
 import type { Tf } from './tf.ts';
 import type { Transform } from './transforms.ts';
@@ -28,9 +28,6 @@ const TYPES: Record<OverlayKind, string> = {
 };
 // How often the graph is checked for the topic's publishers, until it has one
 const RETRY_PERIOD_MS = 1000;
-// TF's own topics are subscribed to with the overlay: frames it cannot find
-// meanwhile are not errors yet
-const TF_GRACE_MS = 2000;
 
 export interface OverlayData {
   // x0, y0, x1, y1, ... in the frame asked for
@@ -50,16 +47,14 @@ class Overlay {
   readonly watchers = new Set<OverlayWatcher>();
   private readonly node: rclnodejs.Node;
   private readonly logger: Logger;
-  private readonly tf: Tf;
   private readonly kind: OverlayKind;
   private readonly topic: string;
-  private readonly frame: string;
   private readonly releaseTf: () => void;
-  private readonly started = Date.now();
+  private readonly placement: Placement<Message>;
   private subscription: rclnodejs.Subscription | null = null;
   private retryTimer: NodeJS.Timeout | null = null;
   private sendTimer: NodeJS.Timeout | null = null;
-  // The latest message, with its frame's pose in ours as it arrived
+  // The latest message, with its frame's pose in ours as it was taken
   private pending: { message: Message; transform: Transform } | { error: string } | null = null;
   private latest: OverlayData | null = null;
   private state: StreamState = 'waiting';
@@ -68,11 +63,15 @@ class Overlay {
   constructor(node: rclnodejs.Node, logger: Logger, tf: Tf, kind: OverlayKind, topic: string, frame: string) {
     this.node = node;
     this.logger = logger;
-    this.tf = tf;
     this.kind = kind;
     this.topic = topic;
-    this.frame = frame;
     this.releaseTf = tf.use();
+    this.placement = new Placement<Message>(
+      tf,
+      frame,
+      (message, transform) => this.offer({ message, transform }),
+      (_message, error) => this.offer({ error: `Cannot put ${topic} in "${frame}": ${error}` }),
+    );
     this.subscribe();
   }
 
@@ -93,6 +92,7 @@ class Overlay {
     if (this.subscription) {
       this.node.destroySubscription(this.subscription);
     }
+    this.placement.destroy();
     this.releaseTf();
   }
 
@@ -110,7 +110,7 @@ class Overlay {
         TYPES[this.kind],
         this.topic,
         { qos: match.qos },
-        (message: unknown) => this.onMessage(message as Message),
+        (message: unknown) => this.placement.add(message as Message),
       );
     } catch (e) {
       this.setState('error', `Cannot subscribe to ${this.topic}: ${missingCodeHint(errorMessage(e))}`);
@@ -119,16 +119,8 @@ class Overlay {
     this.setState('waiting', `Waiting for messages on ${this.topic}`);
   }
 
-  private onMessage(message: Message): void {
-    try {
-      const { transform } = this.tf.lookupTransform(this.frame, message.header.frame_id);
-      this.pending = { message, transform };
-    } catch (e) {
-      if (Date.now() - this.started < TF_GRACE_MS) {
-        return;
-      }
-      this.pending = { error: `Cannot put ${this.topic} in "${this.frame}": ${errorMessage(e)}` };
-    }
+  private offer(pending: NonNullable<Overlay['pending']>): void {
+    this.pending = pending;
     this.setState('streaming', TYPES[this.kind]);
     if (!this.sendTimer) {
       this.send();

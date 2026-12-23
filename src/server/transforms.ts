@@ -1,6 +1,7 @@
-// A minimal TF tree: the latest transform of each frame from its parent, as
-// /tf and /tf_static give them, and their composition. No history nor
-// interpolation: the dashboard shows where things are now.
+// A minimal TF tree: the transform of each frame from its parent, as /tf and
+// /tf_static give them, and their composition. The dashboard shows where things
+// are now, by the latest; what a sensor saw goes where the sensor was then, by
+// the last seconds' (HISTORY_MS), interpolated.
 
 export interface Vector3 {
   x: number;
@@ -76,9 +77,46 @@ export function normalizeFrame(frame: string): string {
 
 interface Link {
   parent: string;
+  // The latest
   transform: Transform;
   // ms since the epoch, null for static transforms
   receivedAt: number | null;
+  // By stamp, in ms of the robot's clock; empty for static transforms
+  history: { stamp: number; transform: Transform }[];
+}
+
+export const HISTORY_MS = 3000;
+
+// Between a (0) and b (1). The quaternions' line, normalized, is their arc but
+// for less than what a sensor sees, this close to each other.
+function between(a: Transform, b: Transform, ratio: number): Transform {
+  const mix = (from: number, to: number) => from + (to - from) * ratio;
+  const [p, q] = [a.rotation, b.rotation];
+  // q and -q are the same rotation: the closest to p
+  const sign = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w < 0 ? -1 : 1;
+  const r = { x: mix(p.x, sign * q.x), y: mix(p.y, sign * q.y), z: mix(p.z, sign * q.z), w: mix(p.w, sign * q.w) };
+  const length = Math.hypot(r.x, r.y, r.z, r.w) || 1;
+  return {
+    translation: {
+      x: mix(a.translation.x, b.translation.x),
+      y: mix(a.translation.y, b.translation.y),
+      z: mix(a.translation.z, b.translation.z),
+    },
+    rotation: { x: r.x / length, y: r.y / length, z: r.z / length, w: r.w / length },
+  };
+}
+
+// The link's transform at the stamp; the latest if it knows of none then
+function transformAt({ transform, history }: Link, stamp: number | null): Transform {
+  if (stamp === null || history.length === 0 || stamp < history[0].stamp || stamp >= history.at(-1)!.stamp) {
+    return transform;
+  }
+  let i = history.length - 2;
+  while (history[i].stamp > stamp) {
+    i--;
+  }
+  const [a, b] = [history[i], history[i + 1]];
+  return between(a.transform, b.transform, (stamp - a.stamp) / (b.stamp - a.stamp));
 }
 
 // Long chains are surely loops: TF trees are a few levels deep
@@ -88,8 +126,25 @@ export class TfTree {
   // By child frame: a frame has one parent
   private readonly links = new Map<string, Link>();
 
-  set(parent: string, child: string, transform: Transform, receivedAt: number | null): void {
-    this.links.set(normalizeFrame(child), { parent: normalizeFrame(parent), transform, receivedAt });
+  // stamp: of the transform, in ms of the robot's clock; without it, and for
+  // static ones, only the latest is known
+  set(parent: string, child: string, transform: Transform, receivedAt: number | null, stamp: number | null = null): void {
+    child = normalizeFrame(child);
+    parent = normalizeFrame(parent);
+    const known = this.links.get(child);
+    const history = known?.parent === parent ? known.history : [];
+    if (stamp !== null && receivedAt !== null) {
+      // Time went back, e.g. a bag played again: what came after is of before
+      while (history.length > 0 && history.at(-1)!.stamp >= stamp) {
+        history.pop();
+      }
+      history.push({ stamp, transform });
+      // Not at each: once twice too long
+      if (history[0].stamp < stamp - 2 * HISTORY_MS) {
+        history.splice(0, history.findIndex((then) => then.stamp >= stamp - HISTORY_MS));
+      }
+    }
+    this.links.set(child, { parent, transform, receivedAt, history });
   }
 
   clear(): void {
@@ -111,9 +166,11 @@ export class TfTree {
     return [...frames.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  // The pose of source in target, and the age of the oldest dynamic transform
-  // it is made of. Throws if they are not connected.
-  lookup(target: string, source: string, now: number): { transform: Transform; ageMs: number } {
+  // The pose of source in target, now or at a stamp, and the age of the oldest
+  // dynamic transform it is made of. Throws if they are not connected.
+  // behindMs: how far the transforms are from reaching the stamp, 0 once they
+  // do; meanwhile the latest stand in for them.
+  lookup(target: string, source: string, now: number, stamp: number | null = null): { transform: Transform; ageMs: number; behindMs: number } {
     target = normalizeFrame(target);
     source = normalizeFrame(source);
     const up = this.toRoot(source);
@@ -132,10 +189,12 @@ export class TfTree {
       up.links.pop();
       down.links.pop();
     }
-    const ages = [...up.links, ...down.links].map((link) => (link.receivedAt === null ? 0 : now - link.receivedAt));
+    const links = [...up.links, ...down.links];
+    const chain = (part: Link[]) => part.reduce((transform, link) => compose(transformAt(link, stamp), transform), IDENTITY);
     return {
       transform: compose(invert(chain(down.links)), chain(up.links)),
-      ageMs: Math.max(0, ...ages),
+      ageMs: Math.max(0, ...links.map((link) => (link.receivedAt === null ? 0 : now - link.receivedAt))),
+      behindMs: stamp === null ? 0 : Math.max(0, ...links.map((link) => (link.history.length === 0 ? 0 : stamp - link.history.at(-1)!.stamp))),
     };
   }
 
@@ -164,9 +223,4 @@ export class TfTree {
     }
     return { root: current, links };
   }
-}
-
-// The pose of the first link's child in the last link's parent
-function chain(links: Link[]): Transform {
-  return links.reduce((transform, link) => compose(link.transform, transform), IDENTITY);
 }
