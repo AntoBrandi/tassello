@@ -342,11 +342,8 @@ export function commandKey(panelId: string, widgetId: string, robot = LOCAL_ROBO
 
 // Where a connection's WebSocket opens
 export function connectionUrl(target: Target): string {
-  const url = new URL(`${robotBase(target.robot)}/ws`, `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
-  if (target.domainId !== null) {
-    url.searchParams.set('domain', String(target.domainId));
-  }
-  return url.toString();
+  const origin = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+  return `${origin}${robotBase(target.robot)}/ws${target.domainId === null ? '' : `?domain=${target.domainId}`}`;
 }
 
 export class Connection {

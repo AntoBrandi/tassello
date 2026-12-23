@@ -10,20 +10,7 @@ import { useDisks } from '../disks.ts';
 import { defineStatusWidget, type StatusWidgetProps } from '../types.ts';
 import { diskReading } from './model.ts';
 import { StatusReadout } from './StatusReadout.tsx';
-
-interface DiskStatusConfig {
-  mount: string;
-  show: 'used' | 'free';
-  warnAbove: number;
-  criticalAbove: number;
-  bar: boolean;
-}
-
-// The robot's disks, for the property
-function useMounts(): { value: string; label: string }[] {
-  const { disks } = useDisks();
-  return (disks ?? []).map((disk) => ({ value: disk.mount, label: disk.mount }));
-}
+import { diskStatus, type DiskStatusConfig } from './status_widgets.ts';
 
 function DiskStatus({ config }: StatusWidgetProps<DiskStatusConfig>) {
   const { disks, error } = useDisks();
@@ -49,39 +36,4 @@ function DiskStatus({ config }: StatusWidgetProps<DiskStatusConfig>) {
   );
 }
 
-export const diskStatusWidget = defineStatusWidget<DiskStatusConfig>({
-  type: 'disk-status',
-  name: 'Disk',
-  description: 'How full a disk of the robot is, or the fullest of them, as the File Manager shows them.',
-  icon: HardDriveIcon,
-  defaultWidth: 3,
-  minWidth: 1,
-  component: DiskStatus,
-  properties: [
-    {
-      key: 'mount',
-      label: 'Disk',
-      kind: 'select',
-      default: '',
-      options: [
-        { value: '', label: 'The fullest' },
-        { value: '/', label: '/' },
-      ],
-      useOptions: useMounts,
-      help: 'By where it is mounted. The fullest of those written to, if none is chosen: it changes as they fill',
-    },
-    {
-      key: 'show',
-      label: 'Show',
-      kind: 'select',
-      default: 'used',
-      options: [
-        { value: 'used', label: 'The share used' },
-        { value: 'free', label: 'The space free' },
-      ],
-    },
-    { key: 'warnAbove', label: 'Filling above (%)', kind: 'number', default: 85, min: 0, max: 100, help: 'In yellow above this use, of its space or of its inodes' },
-    { key: 'criticalAbove', label: 'Full above (%)', kind: 'number', default: 95, min: 0, max: 100, help: 'In red above this one' },
-    { key: 'bar', label: 'Bar', kind: 'boolean', default: true, help: 'Its use, when the widget is wide enough' },
-  ],
-});
+export const diskStatusWidget = defineStatusWidget<DiskStatusConfig>({ ...diskStatus, component: DiskStatus });

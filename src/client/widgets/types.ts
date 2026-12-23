@@ -119,6 +119,10 @@ export function defineWidget<C>(definition: WidgetDefinition<C>): RegisteredWidg
   return definition as unknown as RegisteredWidget;
 }
 
+// A widget without its component: what the page's and the phones' (mobile/)
+// share, in a file without markup
+export type WidgetBase<C> = Omit<WidgetDefinition<C>, 'component'>;
+
 export interface StatusWidgetProps<C> {
   config: C;
   // Its place (x) and width (w), in the bar's columns
@@ -154,6 +158,9 @@ export interface StatusWidgetDefinition<C> {
 export interface RegisteredStatusWidget extends Omit<StatusWidgetDefinition<Config>, 'properties'> {
   properties: Property[];
 }
+
+// As WidgetBase
+export type StatusWidgetBase<C> = Omit<StatusWidgetDefinition<C>, 'component'>;
 
 export function defineStatusWidget<C>(definition: StatusWidgetDefinition<C>): RegisteredStatusWidget {
   return definition as unknown as RegisteredStatusWidget;

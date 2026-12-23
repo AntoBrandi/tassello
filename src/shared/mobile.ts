@@ -10,6 +10,7 @@
 //   GET /api/status     RobotSummary, for the list of robots, a viewer's
 //   GET /api/mobile     MobileCode: what the app runs to show the robot's widgets,
 //                       a viewer's
+//   MobileHost          what that code gets from the app
 //   RobotLink           what the code a phone scans says
 
 // Raised when what is above changes in a way an app must know of
@@ -99,6 +100,63 @@ export interface MobileModule {
   // and runs nothing else
   hash: string;
   size: number;
+}
+
+// ── What runs the widgets' code ──
+//
+// The app runs the modules in a JavaScript engine of that robot's alone, each
+// as CommonJS. They get from the app, by require, React, React Native's parts
+// that draw and are touched, react-native-svg, Skia, Gesture Handler, and
+// `host` of tassello/host. Tassello's own exports a MobileEntry; the plugins'
+// get its `native` as tassello/native, and export their plugin by default.
+
+export interface MobileHost {
+  // The MOBILE_CONTRACT the app speaks
+  contract: number;
+  // The robot, as the app knows it; its address as RobotLink's
+  robot: { name: string; address: string };
+  // Of the robot's REST API (path: /api/...), as the phone's user
+  request(method: string, path: string, body: string | null): Promise<{ status: number; body: string }>;
+  // A WebSocket of the robot's (path: /ws...)
+  open(path: string, listener: MobileSocketListener): MobileSocket;
+  // In the phone's browser, an http or https address
+  openUrl(url: string): void;
+  // Back to the app's list of robots
+  close(): void;
+  // The panels are on the screen: the app takes its "Loading…" away
+  drawn(): void;
+}
+
+export interface MobileSocketListener {
+  opened(): void;
+  text(text: string): void;
+  bytes(data: ArrayBuffer): void;
+  // code: a WebSocket's, SOCKET_SIGNED_OUT when the phone's key ended
+  closed(code: number, reason: string): void;
+}
+
+export interface MobileSocket {
+  // false: not open
+  send(text: string): boolean;
+  close(): void;
+}
+
+export const SOCKET_SIGNED_OUT = 4401;
+
+export interface MobileEntry {
+  // A React component
+  Panels: (props: { plugins: MobilePluginModule[] }) => unknown;
+  native: object;
+}
+
+// A plugin's module, run
+export interface MobilePluginModule {
+  name: string;
+  version: string;
+  // Its default export; undefined if it has none, or failed
+  plugin: unknown;
+  // Why it failed
+  error: string | null;
 }
 
 // ── The robot's proof ──

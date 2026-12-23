@@ -898,8 +898,8 @@ Safety and bandwidth are the server's concern:
 
 ```bash
 git clone https://github.com/AntoBrandi/tassello && cd tassello
-npm install
-npm run build        # the page (dist/www), the server and the plugin API (dist/)
+npm install && npm install --prefix mobile
+npm run build        # the page (dist/www), phones' widgets (dist/mobile), the server and the plugin API (dist/)
 npm run server       # the server from its sources, with ROS sourced: http://localhost:8080
 npm run dev          # the page, reloaded on every change, at http://localhost:5173
 npm run typecheck
@@ -917,6 +917,8 @@ by default: point it at a robot to work on the page against the real thing.
   `tassello/server`.
 - `src/shared/`: what both sides agree on: the panels and the WebSocket protocol (`protocol.ts`).
 - `src/vite/`: the Vite plugin that builds plugins, `tassello/vite`.
+- `mobile/`: the panels and widgets of the app for phones, which the robot gives it
+  ([docs/mobile.md](docs/mobile.md)). A package of its own, for React Native's types.
 - `template/`: what `tassello create-plugin` copies.
 
 To add a widget to Tassello itself, write it in `src/client/widgets/` like `ButtonWidget.tsx` and

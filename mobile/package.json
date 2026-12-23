@@ -1,0 +1,16 @@
+{
+  "name": "tassello-mobile-widgets",
+  "private": true,
+  "type": "module",
+  "description": "Tassello's panels and widgets for phones: built into dist/mobile/index.js, which the server gives the Tassello app",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@babel/core": "^7.28.0",
+    "@babel/plugin-transform-block-scoping": "^7.28.0",
+    "react-native": "0.89.1",
+    "react-native-svg": "^15.16.2"
+  }
+}

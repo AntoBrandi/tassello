@@ -3,7 +3,8 @@
 What a robot's Tassello does for a native app on phones: it is found on the network, gives each
 phone a key of its own, says how the robot is, and serves the code of its widgets. The app itself
 is in the making, in a repository of its own; nothing here is needed to use the dashboard in a
-phone's browser, which works as before.
+phone's browser, which works as before. So far the app shows a robot's panels with the Button, the
+Speedometer and the four status widgets; the others say so, and open the robot's page.
 
 The app keeps a list of robots and connects to each directly. It holds no widget: each robot
 serves its own, Tassello's and its plugins', as it serves browsers the page. So an app shows robots
@@ -115,4 +116,34 @@ activate(ctx) {
 ```
 
 Each is one file of plain JavaScript, at most 16 MB, named by its SHA-256: a phone fetches it again
-only when it changed. What such a module may use is part of the app's work and not settled yet.
+only when it changed. One that changes, or that a new version of Tassello brings, is on the phones the
+next time they open the robot.
+
+The app runs a robot's modules in a JavaScript engine and a process of that robot's alone. They see
+no other robot, nothing of the app's, and reach nothing but their robot: no other address, file or
+sensor of the phone. The key stays with the app, which adds it to what they ask.
+
+**Tassello's own** (`mobile/`) draws the panels: the tabs, the status bar, the widgets where their
+phone's or tablet's layout has them. It reaches the robot with the page's own modules
+(`src/client/connection.ts`, `target.tsx`, `api.ts`), unchanged: `mobile/src/browser.ts` stands in
+for the little of a browser they use. A widget is the page's but for its drawing, so the two share a
+file without markup: `src/client/widgets/speedometer/speedometer.ts`, drawn by
+`SpeedometerWidget.tsx` for the page and by `mobile/src/widgets/SpeedometerWidget.tsx` for phones.
+
+**A plugin's** exports a plugin as its client module does, its widgets made with `tassello/native`
+and React Native's components. Their types are those of the page's widgets, which they draw on
+phones:
+
+```js
+const { definePlugin, defineWidget, useTopic } = require('tassello/native');
+exports.default = definePlugin({ widgets: [defineWidget({ type: 'wheels.gauge', /* ... */ })] });
+```
+
+Modules are CommonJS, and get from the app `react`, `react/jsx-runtime`, `react-native` (what draws
+and is touched), `react-native-svg`, `@shopify/react-native-skia`, `react-native-gesture-handler` and
+`tassello/native`. The phone's engine takes `let` and `const` for `var`, silently: a build must leave
+none, as Babel's `transform-block-scoping` does. The build of plugins for phones, and `tassello/native`
+itself, are not settled yet.
+
+While the panels are not on the screen, the phone's connections to the robot are closed: a robot is
+not driven from a pocket.
