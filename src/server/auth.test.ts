@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash, createHmac } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -6,13 +7,21 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import type { DeviceInfo, NewDevice, PairingInvite } from '../shared/auth.ts';
+import { parseRobotLink, proofText } from '../shared/mobile.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
-import { Auth, parseCookies, Throttle } from './auth.ts';
+import { Auth, parseCookies, Throttle, type PhoneRobot } from './auth.ts';
+import { DeviceStore } from './devices.ts';
 import { HttpError } from './panels.ts';
 import { TokenStore } from './tokens.ts';
 import { UserStore } from './users.ts';
 
 const PASSWORD = 'a long enough passphrase';
+const PHONE_ROBOT: PhoneRobot = {
+  identity: { id: 'AAAAAAAAAAAAAAAAAAAAAA', name: 'Warehouse 1', contract: 1, auth: true, hub: false },
+  fingerprint: 'f'.repeat(43),
+  addresses: () => ['https://192.168.1.40:8080'],
+};
 
 interface Setup {
   auth: Auth;
@@ -43,6 +52,8 @@ async function withAuth(
     logger,
     anonymousRole: options.anonymousRole,
     tokens: new TokenStore(path.join(dir, 'tokens.json')),
+    devices: new DeviceStore(path.join(dir, 'devices.json')),
+    robot: PHONE_ROBOT,
   });
   await auth.init();
   const server: Server = createServer((req, res) => {
@@ -502,4 +513,208 @@ test('administrators signed in make and remove tokens; a token makes none, and r
     assert.equal(auth.tokenRole(made.body.info.id), null);
     assert.equal((await admin.call('DELETE', '/api/auth/tokens/nope')).status, 404);
   });
+});
+
+// A phone: its requests with its key, no cookie
+function phone(url: string, key: string) {
+  const browser = new Browser(url);
+  return (method: string, route: string, body?: unknown, headers: Record<string, string> = {}) =>
+    browser.call(method, route, body, { Authorization: `Bearer ${key}`, ...headers });
+}
+
+const signInPhone = (url: string, username: string, name = 'Phone') =>
+  new Browser(url).call('POST', '/api/auth/devices', { name, username, password: PASSWORD });
+
+test('a phone signs in once, and acts as its user with a key of its own', async () => {
+  await withAuth(async ({ auth, users, url, dir }) => {
+    await users.add({ username: 'otto', role: 'operator', password: PASSWORD });
+    const added = await signInPhone(url, 'Otto', "  Otto's\n phone ");
+    assert.equal(added.status, 201);
+    const { info, key, user, robot } = added.body as NewDevice;
+    assert.deepEqual([info.name, info.username, user.role, robot.name], ["Otto's phone", 'otto', 'operator', 'Warehouse 1']);
+    // No session besides: the key is all it has
+    assert.equal(added.headers.get('set-cookie'), null);
+    const file = path.join(dir, 'devices.json');
+    assert.ok(!(await readFile(file, 'utf8')).includes(key));
+    assert.equal((await stat(file)).mode & 0o777, 0o600);
+
+    const call = phone(url, key);
+    assert.equal((await call('GET', '/api/drive')).body.username, 'otto');
+    const status = (await call('GET', '/api/auth/session')).body;
+    assert.deepEqual([status.user.username, status.anonymous], ['otto', false]);
+    // Whom it says it acts for is a hub's to say
+    assert.equal((await call('GET', '/api/watch', undefined, { 'X-Tassello-Acting-User': 'ada' })).body.username, 'otto');
+    // Its role is its user's now
+    await users.update('otto', { role: 'viewer' });
+    assert.equal((await call('GET', '/api/drive')).status, 403);
+    assert.equal((await call('GET', '/api/watch')).status, 200);
+    // Its WebSocket opens, from no page
+    const upgrade = (origin?: string) =>
+      auth.verifyUpgrade({ headers: { authorization: `Bearer ${key}`, host: 'robot', origin }, socket: {} } as never);
+    assert.ok('user' in (await upgrade()));
+    assert.equal(((await upgrade('https://evil.example')) as { status: number }).status, 403);
+  });
+});
+
+test('a phone’s wrong password slows down as a sign-in’s, and a made password is chosen first', async () => {
+  await withAuth(async ({ users, url }) => {
+    await users.add({ username: 'bob', role: 'admin', password: PASSWORD });
+    await users.add({ username: 'new', role: 'viewer', password: PASSWORD, mustChangePassword: true });
+    const wrong = () => new Browser(url).call('POST', '/api/auth/devices', { name: 'x', username: 'bob', password: 'wrong' });
+    for (let i = 0; i < 5; i++) {
+      assert.equal((await wrong()).status, 401);
+    }
+    assert.equal((await wrong()).status, 429);
+    assert.match((await signInPhone(url, 'new')).body.error, /Choose a new password first/);
+    assert.equal((await new Browser(url).call('POST', '/api/auth/devices', { name: '', username: 'new', password: PASSWORD })).status, 403);
+  });
+});
+
+test('a phone’s key ends with its user’s password, and with its user, for good', async () => {
+  await withAuth(async ({ auth, users, url }) => {
+    await users.add({ username: 'root', role: 'admin', password: PASSWORD });
+    await users.add({ username: 'otto', role: 'operator', password: PASSWORD });
+    const otto = new Browser(url);
+    await otto.login('otto');
+    const ended: string[] = [];
+    auth.on('device', (id) => ended.push(id));
+
+    const first = (await signInPhone(url, 'otto')).body as NewDevice;
+    assert.equal((await auth.deviceUser(first.info.id))?.username, 'otto');
+    await otto.call('POST', '/api/auth/password', { current: PASSWORD, password: `${PASSWORD} two` });
+    assert.equal((await phone(url, first.key)('GET', '/api/watch')).status, 401);
+    assert.equal(await auth.deviceUser(first.info.id), null);
+    // The page it was changed on goes on
+    assert.equal((await otto.call('GET', '/api/watch')).status, 200);
+
+    const again = await new Browser(url).call('POST', '/api/auth/devices', { name: 'x', username: 'otto', password: `${PASSWORD} two` });
+    const second = again.body as NewDevice;
+    await users.update('otto', { disabled: true });
+    await users.update('otto', { disabled: false });
+    assert.equal((await phone(url, second.key)('GET', '/api/watch')).status, 401);
+    assert.deepEqual(ended.sort(), [first.info.id, second.info.id].sort());
+  });
+});
+
+test('a phone manages no accounts, but removes itself', async () => {
+  await withAuth(async ({ users, url }) => {
+    await users.add({ username: 'root', role: 'admin', password: PASSWORD });
+    const { key, info } = (await signInPhone(url, 'root')).body as NewDevice;
+    const call = phone(url, key);
+    for (const [method, route] of [
+      ['GET', '/api/auth/users'],
+      ['POST', '/api/auth/users'],
+      ['GET', '/api/auth/tokens'],
+      ['POST', '/api/auth/tokens'],
+      ['GET', '/api/auth/devices'],
+      ['DELETE', `/api/auth/devices/${info.id}`],
+    ]) {
+      assert.equal((await call(method, route, method === 'POST' ? {} : undefined)).status, 403, `${method} ${route}`);
+    }
+    assert.equal((await call('POST', '/api/auth/pairing', {})).status, 401);
+    assert.equal((await call('POST', '/api/auth/password', { current: PASSWORD, password: 'another passphrase' })).status, 401);
+    assert.equal((await call('DELETE', '/api/auth/devices/self')).status, 204);
+    assert.equal((await call('GET', '/api/watch')).status, 401);
+  });
+});
+
+test('users see and remove their own phones, administrators everyone’s', async () => {
+  await withAuth(async ({ users, url }) => {
+    await users.add({ username: 'root', role: 'admin', password: PASSWORD });
+    await users.add({ username: 'otto', role: 'operator', password: PASSWORD });
+    const ofRoot = (await signInPhone(url, 'root', 'R')).body as NewDevice;
+    const ofOtto = (await signInPhone(url, 'otto', 'O')).body as NewDevice;
+    const [root, otto] = [new Browser(url), new Browser(url)];
+    await root.login('root');
+    await otto.login('otto');
+    const listed = (await otto.call('GET', '/api/auth/devices')).body as DeviceInfo[];
+    assert.deepEqual(listed.map((device) => device.name), ['O']);
+    // Nothing the server keeps for itself
+    assert.deepEqual(Object.keys(listed[0]).sort(), ['created', 'id', 'lastUsed', 'name', 'username']);
+    assert.equal(((await root.call('GET', '/api/auth/devices')).body as DeviceInfo[]).length, 2);
+    assert.equal((await otto.call('DELETE', `/api/auth/devices/${ofRoot.info.id}`)).status, 404);
+    assert.equal((await phone(url, ofRoot.key)('GET', '/api/watch')).status, 200);
+    assert.equal((await root.call('DELETE', `/api/auth/devices/${ofOtto.info.id}`)).status, 204);
+    assert.equal((await phone(url, ofOtto.key)('GET', '/api/watch')).status, 401);
+    // Not signed in
+    assert.equal((await new Browser(url).call('GET', '/api/auth/devices')).status, 401);
+  });
+});
+
+test('a code shown on the page adds one phone of its user', async () => {
+  await withAuth(async ({ users, url }) => {
+    await users.add({ username: 'root', role: 'admin', password: PASSWORD });
+    await users.add({ username: 'otto', role: 'operator', password: PASSWORD });
+    const [root, otto] = [new Browser(url), new Browser(url)];
+    await root.login('root');
+    await otto.login('otto');
+    const invite = async (browser: Browser, body = {}) => (await browser.call('POST', '/api/auth/pairing', body)).body as PairingInvite;
+    const codeOf = (made: PairingInvite) => parseRobotLink(made.link)?.code ?? '';
+    const redeem = (code: string) => new Browser(url).call('POST', '/api/auth/devices', { name: 'Scanned', code });
+
+    const shown = await invite(otto);
+    const link = parseRobotLink(shown.link);
+    assert.equal(link?.id, PHONE_ROBOT.identity.id);
+    assert.equal(link?.fingerprint, PHONE_ROBOT.fingerprint);
+    assert.deepEqual(link?.addresses, ['https://192.168.1.40:8080']);
+    const added = await redeem(codeOf(shown));
+    assert.equal((added.body as NewDevice).user.username, 'otto');
+    // Once
+    assert.equal((await redeem(codeOf(shown))).status, 401);
+    // The next one shown replaces the one before
+    const before = await invite(otto);
+    const after = await invite(otto);
+    assert.equal((await redeem(codeOf(before))).status, 401);
+    assert.equal((await redeem(codeOf(after))).status, 201);
+    // Another's, for administrators only
+    assert.equal((await otto.call('POST', '/api/auth/pairing', { username: 'root' })).status, 403);
+    const forOtto = await invite(root, { username: 'Otto' });
+    assert.equal(forOtto.username, 'otto');
+    // Not once the password it was shown under changed
+    await users.update('otto', { password: `${PASSWORD} two` });
+    assert.equal((await redeem(codeOf(forOtto))).status, 401);
+    assert.equal((await root.call('POST', '/api/auth/pairing', { username: 'nobody' })).status, 404);
+    // From a page signed in only
+    assert.equal((await new Browser(url).call('POST', '/api/auth/pairing', {})).status, 401);
+  });
+});
+
+test('the robot proves it is the one that gave the key, without the key', async () => {
+  await withAuth(async ({ users, url }) => {
+    await users.add({ username: 'root', role: 'admin', password: PASSWORD });
+    const { key, info } = (await signInPhone(url, 'root')).body as NewDevice;
+    const nonce = 'n'.repeat(22);
+    const answer = await new Browser(url).call('POST', `/api/auth/devices/${info.id}/proof`, { nonce });
+    // As the phone derives it from its key
+    const expected = createHmac('sha256', createHash('sha256').update(key).digest())
+      .update(proofText(PHONE_ROBOT.identity.id, nonce, PHONE_ROBOT.fingerprint))
+      .digest('base64url');
+    assert.equal(answer.body.proof, expected);
+    assert.equal((await new Browser(url).call('POST', `/api/auth/devices/${info.id}/proof`, { nonce: 'short' })).status, 400);
+    assert.equal((await new Browser(url).call('POST', '/api/auth/devices/unknown/proof', { nonce })).status, 404);
+  });
+});
+
+test('with sign-in off, a phone needs no key, and the code only says where the robot is', async () => {
+  await withAuth(
+    async ({ url }) => {
+      const invite = (await new Browser(url).call('POST', '/api/auth/pairing', {})).body as PairingInvite;
+      assert.deepEqual([invite.username, invite.seconds, parseRobotLink(invite.link)?.code], [null, 0, null]);
+      assert.equal((await new Browser(url).call('POST', '/api/auth/devices', { name: 'x', code: 'y' })).status, 404);
+      // A key of before sign-in was turned off
+      assert.equal((await phone(url, `tsd_${'k'.repeat(43)}`)('GET', '/api/drive')).status, 200);
+    },
+    { enabled: false },
+  );
+});
+
+test('a wrong phone’s key is refused even where anyone watches', async () => {
+  await withAuth(
+    async ({ url }) => {
+      assert.equal((await new Browser(url).call('GET', '/api/watch')).status, 200);
+      assert.equal((await phone(url, `tsd_${'k'.repeat(43)}`)('GET', '/api/watch')).status, 401);
+      assert.equal((await new Browser(url).call('POST', '/api/auth/pairing', {})).status, 401);
+    },
+    { anonymousRole: 'viewer' },
+  );
 });

@@ -4,7 +4,7 @@ import { tmpdir, type NetworkInterfaceInfo } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { hasNeighbours, outwardInterfaces } from './network_interfaces.ts';
+import { hasNeighbours, outwardInterfaces, robotAddresses } from './network_interfaces.ts';
 
 function info(address: string, internal = false): NetworkInterfaceInfo {
   const family = address.includes(':') ? 'IPv6' : 'IPv4';
@@ -53,4 +53,22 @@ test('phones hear announcements on Ethernet and Wi-Fi, not on a VPN', async () =
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+test('a phone is given the address the page was reached at, then the robot’s own, Wi-Fi before VPN', () => {
+  const interfaces = outwardInterfaces(undefined, INTERFACES);
+  const wired = (name: string) => name !== 'wg0';
+  const robot = { port: 8080, tls: false };
+  assert.deepEqual(robotAddresses({ host: '100.64.1.2:8080' }, robot, interfaces, wired), [
+    '100.64.1.2:8080',
+    '10.0.0.2:8080',
+    '192.168.1.40:8080',
+  ]);
+  assert.deepEqual(robotAddresses({}, robot, [{ name: 'wlan0', addresses: ['fd00::5'] }], wired), ['[fd00::5]:8080']);
+  // On the robot itself: no use to a phone
+  assert.equal(robotAddresses({ host: 'localhost:8080' }, robot, interfaces, wired)[0], '10.0.0.2:8080');
+  assert.equal(robotAddresses({ host: 'robot:8080' }, { ...robot, tls: true }, interfaces, wired)[0], 'https://robot:8080');
+  // Behind a proxy that serves HTTPS
+  const proxied = { host: '127.0.0.1:8080', 'x-forwarded-host': 'Robot.example.com, inner', 'x-forwarded-proto': 'https' };
+  assert.deepEqual(robotAddresses(proxied, robot, [], wired), ['https://robot.example.com']);
 });

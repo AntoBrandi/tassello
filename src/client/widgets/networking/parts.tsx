@@ -1,12 +1,10 @@
 // What the Networking widget's views and dialogs share: the icons of the
-// signals and of the kinds of connection, the form's fields, and the QR code
-// that joins a network.
+// signals and of the kinds of connection, and the form's fields.
 
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 import type { ConnectionKind, NetworkDevice } from '../../../shared/networking.ts';
 import { EthernetIcon, EyeIcon, EyeOffIcon, HotspotIcon, NetworkIcon, ShieldIcon, WifiIcon } from '../../icons.tsx';
-import { qrCode } from './qr.ts';
 import { signalLevel, type Tone } from './model.ts';
 
 // Wi-Fi's arcs, those above the signal dimmed
@@ -144,40 +142,6 @@ export function PasswordInput({
   );
 }
 
-// Dark on white whatever the theme, with the quiet zone readers need
-export function QrCode({ text, label }: { text: string; label: string }) {
-  const path = useMemo(() => {
-    const modules = qrCode(text);
-    if (!modules) {
-      return null;
-    }
-    // A rectangle per run of dark modules of a row
-    let d = '';
-    modules.forEach((row, y) => {
-      for (let x = 0; x < row.length; x++) {
-        if (!row[x]) {
-          continue;
-        }
-        let run = 1;
-        while (x + run < row.length && row[x + run]) {
-          run++;
-        }
-        d += `M${x + 4} ${y + 4}h${run}v1h-${run}z`;
-        x += run - 1;
-      }
-    });
-    return { d, size: modules.length + 8 };
-  }, [text]);
-  if (!path) {
-    return null;
-  }
-  return (
-    <svg className="net-qr" viewBox={`0 0 ${path.size} ${path.size}`} shapeRendering="crispEdges" role="img" aria-label={label}>
-      <rect width={path.size} height={path.size} fill="#fff" />
-      <path d={path.d} fill="#000" />
-    </svg>
-  );
-}
 
 // 12 characters, none that read alike (0 O, 1 l I)
 export function randomPassword(): string {

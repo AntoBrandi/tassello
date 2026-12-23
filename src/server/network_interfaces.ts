@@ -2,6 +2,7 @@
 // itself on (announce.ts), and its addresses there.
 
 import { readFileSync } from 'node:fs';
+import type { IncomingHttpHeaders } from 'node:http';
 import os from 'node:os';
 
 type Interfaces = NodeJS.Dict<os.NetworkInterfaceInfo[]>;
@@ -46,4 +47,35 @@ export function outwardInterfaces(only?: string, all: Interfaces = os.networkInt
       return INSIDE.test(name) || addresses.length === 0 ? [] : [{ name, addresses }];
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const LOOPBACK = /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])(?::\d+)?$/;
+
+function first(header: string | string[] | undefined): string {
+  return (Array.isArray(header) ? header[0] : (header ?? '')).split(',')[0].trim().toLowerCase();
+}
+
+// Where a phone may reach the server, the likeliest first, as a RobotLink says
+// it (src/shared/mobile.ts): as the page of the request does, through a proxy
+// or not, then on each network, those of the phones' (Wi-Fi) before the VPNs
+export function robotAddresses(
+  headers: IncomingHttpHeaders,
+  server: { port: number; tls: boolean; host?: string },
+  interfaces = outwardInterfaces(server.host),
+  neighbours: (name: string) => boolean = hasNeighbours,
+): string[] {
+  const addresses: string[] = [];
+  const reached = first(headers['x-forwarded-host']) || first(headers.host);
+  if (reached && !LOOPBACK.test(reached)) {
+    addresses.push(`${server.tls || first(headers['x-forwarded-proto']) === 'https' ? 'https://' : ''}${reached}`);
+  }
+  const scheme = server.tls ? 'https://' : '';
+  const near = interfaces.filter(({ name }) => neighbours(name));
+  const far = interfaces.filter((each) => !near.includes(each));
+  const ips = [...near, ...far].flatMap((each) => each.addresses);
+  const v4 = ips.filter((ip) => !ip.includes(':'));
+  // IPv6 ones only without others: they are long, several to an interface, and
+  // would make the code harder to scan
+  addresses.push(...(v4.length > 0 ? v4 : ips.map((ip) => `[${ip}]`)).map((ip) => `${scheme}${ip}:${server.port}`));
+  return [...new Set(addresses)];
 }

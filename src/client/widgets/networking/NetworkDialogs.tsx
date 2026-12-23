@@ -26,10 +26,11 @@ import type { Connection } from '../../connection.ts';
 import { Modal } from '../../dialogs.tsx';
 import { CopyIcon } from '../../icons.tsx';
 import { notify } from '../../notifications.tsx';
+import { QrCode } from '../../QrCode.tsx';
 import { useConnection } from '../../target.tsx';
 import { copyText, errorMessage } from '../file_manager/folders.ts';
 import { bandOf, cutsOff, joinSettings, uniqueName, type PageState } from './model.ts';
-import { Field, PasswordInput, QrCode, randomPassword, SignalIcon, Toggle } from './parts.tsx';
+import { Field, PasswordInput, randomPassword, SignalIcon, Toggle } from './parts.tsx';
 import { wifiQrText } from './qr.ts';
 
 export type DialogRequest =

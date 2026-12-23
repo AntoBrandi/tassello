@@ -8,6 +8,7 @@ import { test } from 'node:test';
 
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 import { Auth } from './auth.ts';
+import { DeviceStore } from './devices.ts';
 import { apiRole, createRequestHandler } from './http.ts';
 import { checkFrameAncestors, frameHeaders } from './util.ts';
 import { PanelStore } from './panels.ts';
@@ -51,6 +52,8 @@ test('the server: its page for anyone, the API for its users by role, never fram
     hostname: 'robot',
     logger: silent,
     tokens: new TokenStore(path.join(dir, 'auth', 'tokens.json')),
+    devices: new DeviceStore(path.join(dir, 'auth', 'devices.json')),
+    robot: { identity: ROBOT, fingerprint: null, addresses: () => [] },
   });
   await auth.init();
   await users.add({ username: 'ada', role: 'admin', password: PASSWORD });

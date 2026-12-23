@@ -15,6 +15,7 @@
 // without one): its widgets reach the ROS node the server keeps on that domain
 // (domains.ts), the rest (terminals, services, files) being shared.
 
+import { X509Certificate } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
@@ -33,6 +34,7 @@ import { Announcement } from './announce.ts';
 import { ACTING_USER_HEADER, Auth, type Identity } from './auth.ts';
 import { BehaviorTreeFiles } from './behavior_tree_files.ts';
 import { CommandRunner } from './commands.ts';
+import { DeviceStore } from './devices.ts';
 import { RosDomains, type RosDomain } from './domains.ts';
 import { createRequestHandler } from './http.ts';
 import { Hub, type Ending } from './hub.ts';
@@ -40,6 +42,7 @@ import { ForwardRegistry } from './forward.ts';
 import { HubLinkSession } from './hub_link.ts';
 import { robotId } from './identity.ts';
 import { makeMessageCode } from './message_code.ts';
+import { robotAddresses } from './network_interfaces.ts';
 import { Networking } from './networking.ts';
 import { HttpError, mayUseTarget, PanelRoles, PanelStore, seesPanel } from './panels.ts';
 import { findPlugins, PluginHost, readPlugin, type Plugin } from './plugins.ts';
@@ -167,6 +170,14 @@ export async function startServer(options: ServerOptions): Promise<void> {
   const system = new SystemMonitor(logger);
   const behaviorTreeFiles = new BehaviorTreeFiles(uploadsDir, logger);
   const authDir = options.authDir ?? defaultAuthDirectory();
+  const robot: RobotIdentity = {
+    id: await robotId(authDir, logger),
+    name: options.name ?? os.hostname(),
+    contract: MOBILE_CONTRACT,
+    auth: options.auth,
+    hub: isHub,
+  };
+  const tls = options.tls && { cert: readFileSync(options.tls.cert), key: readFileSync(options.tls.key) };
   const auth = new Auth({
     enabled: options.auth,
     users: new UserStore(path.join(authDir, 'users.json')),
@@ -178,18 +189,17 @@ export async function startServer(options: ServerOptions): Promise<void> {
     hostname: os.hostname(),
     logger,
     tokens: new TokenStore(path.join(authDir, 'tokens.json')),
+    devices: new DeviceStore(path.join(authDir, 'devices.json')),
+    robot: {
+      identity: robot,
+      fingerprint: tls ? Buffer.from(new X509Certificate(tls.cert).fingerprint256.replaceAll(':', ''), 'hex').toString('base64url') : null,
+      addresses: (req) => robotAddresses(req.headers, { port, tls: tls !== undefined, host: options.host }),
+    },
     hub: isHub,
   });
   await auth.init();
   // The password hashes: never in a page, whatever reads files for one
   keepSecret(authDir);
-  const robot: RobotIdentity = {
-    id: await robotId(authDir, logger),
-    name: options.name ?? os.hostname(),
-    contract: MOBILE_CONTRACT,
-    auth: options.auth,
-    hub: isHub,
-  };
   if (auth.enabled) {
     logger.info(`Users in ${authDir}`);
     if (options.anonymousRole === 'viewer') {
@@ -339,8 +349,8 @@ export async function startServer(options: ServerOptions): Promise<void> {
         .map(({ name, types }) => ({ name, types }))
         .sort((a, b) => a.name.localeCompare(b.name)),
   });
-  const server = options.tls
-    ? createTlsServer({ cert: readFileSync(options.tls.cert), key: readFileSync(options.tls.key) }, handler)
+  const server = tls
+    ? createTlsServer(tls, handler)
     : createServer(handler);
   // Uploads and downloads of the File Manager take as long as they take
   server.requestTimeout = 0;
@@ -449,7 +459,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
   // Signed out, or no longer allowed what they were: their pages connect again
   // (or go back to the sign-in), as who they are now; a hub's, as its token
   // allows now
-  async function recheck(only: { username?: string; token?: string } | null): Promise<void> {
+  async function recheck(only: { username?: string; token?: string; device?: string } | null): Promise<void> {
     for (const [connection, identity] of signedIn) {
       if (identity.token) {
         if (only && only.token !== identity.token) {
@@ -463,10 +473,13 @@ export async function startServer(options: ServerOptions): Promise<void> {
         }
         continue;
       }
-      if (!identity.session || (only && only.username !== identity.user.username)) {
+      if (only && only.username !== identity.user.username && (!identity.device || only.device !== identity.device)) {
         continue;
       }
-      const user = await auth.lookup(identity.session);
+      if (!identity.session && !identity.device) {
+        continue;
+      }
+      const user = identity.device ? await auth.deviceUser(identity.device) : await auth.lookup(identity.session ?? '');
       if (!user) {
         connection.end(4401, 'Signed out');
       } else if (user.role !== identity.user.role) {
@@ -476,6 +489,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
   }
   auth.on('changed', (username) => void recheck({ username }));
   auth.on('token', (token) => void recheck({ token }));
+  auth.on('device', (device) => void recheck({ device }));
   // Sessions that expired meanwhile
   const sweep = setInterval(() => void recheck(null), 60_000);
   sweep.unref();

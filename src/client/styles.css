@@ -8432,7 +8432,7 @@ textarea {
 }
 
 /* White whatever the theme: readers want dark on light */
-.net-qr {
+.qr-code {
   width: min(240px, 70vw);
   height: auto;
   border-radius: 10px;
@@ -12502,6 +12502,29 @@ textarea {
 
 .token-add .field {
   flex: 1 1 160px;
+  margin: 0;
+}
+
+/* A code for a phone to scan */
+.phone-code {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.phone-code > div {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.phone-code p {
   margin: 0;
 }
 

@@ -6,6 +6,8 @@
 //   _tassello._tcp      the robot's announcement on its network (mDNS,
 //                       src/server/announce.ts), with ANNOUNCED_KEYS
 //   GET /api/identity   RobotIdentity, without signing in
+//   /api/auth/devices   the phones' keys (src/shared/auth.ts)
+//   RobotLink           what the code a phone scans says
 
 // Raised when what is above changes in a way an app must know of
 export const MOBILE_CONTRACT = 1;
@@ -51,4 +53,94 @@ export function robotNameProblem(name: string): string | null {
     return 'it has control characters';
   }
   return new TextEncoder().encode(name.trim()).length > MAX_ROBOT_NAME_BYTES ? `at most ${MAX_ROBOT_NAME_BYTES} bytes` : null;
+}
+
+// ── The robot's proof ──
+
+// What the robot answers a phone's nonce with: the HMAC-SHA256 of this text
+// (base64url), whose key is the SHA-256 of the phone's key, which both know.
+// fingerprint: of the certificate the phone sees, null over HTTP.
+export function proofText(robotId: string, nonce: string, fingerprint: string | null): string {
+  return `tassello-proof\n${robotId}\n${nonce}\n${fingerprint ?? ''}`;
+}
+
+export const NONCE_PATTERN = /^[A-Za-z0-9_-]{22,128}$/;
+
+// ── The code a phone scans ──
+
+// A robot to add, as a QR code says it: tassello://robot?v=1&i=<id>&n=<name>
+// &f=<fingerprint>&c=<code>&a=<address>,<address>…
+export interface RobotLink {
+  // MOBILE_CONTRACT
+  contract: number;
+  id: string;
+  name: string;
+  // Where it may be reached, the likeliest first: "192.168.1.40:8080", or
+  // "https://robot.example.com" over HTTPS
+  addresses: string[];
+  // The SHA-256 of its certificate, base64url; null over HTTP
+  fingerprint: string | null;
+  // Signs its user in, once, for a few minutes; null with sign-in off
+  code: string | null;
+}
+
+const LINK = 'tassello://robot?';
+// What the page's QR codes hold (src/client/widgets/networking/qr.ts)
+export const MAX_LINK_BYTES = 331;
+// The name's, percent-encoded: the addresses need the room
+const MAX_LINK_NAME = 60;
+const ADDRESS_PATTERN = /^(?:https:\/\/)?(?:\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::\d{1,5})?$/i;
+
+// As many of the addresses as fit
+export function robotLink(robot: RobotLink): string {
+  let name = '';
+  for (const character of robot.name) {
+    const longer = name + encodeURIComponent(character);
+    if (longer.length > MAX_LINK_NAME) {
+      break;
+    }
+    name = longer;
+  }
+  let link = `${LINK}v=${robot.contract}&i=${robot.id}&n=${name}`;
+  link += robot.fingerprint ? `&f=${robot.fingerprint}` : '';
+  link += robot.code ? `&c=${robot.code}` : '';
+  let separator = '&a=';
+  for (const address of robot.addresses.filter((address) => ADDRESS_PATTERN.test(address))) {
+    if (link.length + separator.length + address.length <= MAX_LINK_BYTES) {
+      link += separator + address;
+      separator = ',';
+    }
+  }
+  return link;
+}
+
+// null: not a robot's. Without URL, which the app's JavaScript engine has only
+// in part.
+export function parseRobotLink(text: string): RobotLink | null {
+  if (!text.startsWith(LINK)) {
+    return null;
+  }
+  const fields = new Map<string, string>();
+  for (const part of text.slice(LINK.length).split('&')) {
+    const at = part.indexOf('=');
+    try {
+      fields.set(part.slice(0, at), decodeURIComponent(part.slice(at + 1)));
+    } catch {
+      return null;
+    }
+  }
+  const contract = Number(fields.get('v'));
+  const id = fields.get('i') ?? '';
+  const addresses = (fields.get('a') ?? '').split(',').filter((address) => ADDRESS_PATTERN.test(address));
+  if (!Number.isInteger(contract) || contract < 1 || !ROBOT_ID_PATTERN.test(id) || addresses.length === 0) {
+    return null;
+  }
+  return {
+    contract,
+    id,
+    name: fields.get('n') || 'Robot',
+    addresses,
+    fingerprint: fields.get('f') || null,
+    code: fields.get('c') || null,
+  };
 }

@@ -14,7 +14,16 @@
 //   POST   /api/auth/tokens             {name, role} -> NewToken
 //   DELETE /api/auth/tokens/<id>
 //   DELETE /api/auth/tokens/self         the token of the request (a hub's)
+//   POST   /api/auth/pairing            {username?} -> PairingInvite: a code for a phone to
+//                                       scan, one's own user's (anyone's, for administrators)
+//   POST   /api/auth/devices            {name, username, password} or {name, code} -> NewDevice
+//   GET    /api/auth/devices            [DeviceInfo]: one's own, everyone's for administrators
+//   DELETE /api/auth/devices/<id>
+//   DELETE /api/auth/devices/self        the phone of the request
+//   POST   /api/auth/devices/<id>/proof  {nonce} -> {proof} (src/shared/mobile.ts), without
+//                                       signing in
 
+import type { RobotIdentity } from './mobile.ts';
 import type { ClientMessage } from './protocol.ts';
 
 // Each can do what those before it can
@@ -82,6 +91,36 @@ export interface TokenInfo {
 export interface NewToken {
   info: TokenInfo;
   token: string;
+}
+
+// A phone that reaches this server by itself, with a key of its own that acts
+// as its user (src/server/devices.ts)
+export interface DeviceInfo {
+  id: string;
+  // As its user or the phone named it
+  name: string;
+  username: string;
+  // ISO times
+  created: string;
+  lastUsed: string;
+}
+
+// A phone just added: the only time its key is sent
+export interface NewDevice {
+  info: DeviceInfo;
+  key: string;
+  user: AuthUser;
+  robot: RobotIdentity;
+}
+
+// A code for a phone to scan
+export interface PairingInvite {
+  // What the code says: robotLink of src/shared/mobile.ts
+  link: string;
+  // Whose phone it adds, and for how long; null and 0 with sign-in off, where
+  // the code only says where the robot is
+  username: string | null;
+  seconds: number;
 }
 
 // What tokens are named: the hub's users are <user>@<token name>

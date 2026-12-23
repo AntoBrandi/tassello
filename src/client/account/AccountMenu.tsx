@@ -1,5 +1,5 @@
 // The top bar's account button: who is signed in and their role, their
-// password, the users, the hubs reaching this robot and a hub's robots
+// password, their phones, the users, the hubs reaching this robot and a hub's robots
 // (administrators), signing out.
 
 import { useState, type FormEvent } from 'react';
@@ -8,6 +8,7 @@ import { passwordProblem, ROLE_LABELS } from '../../shared/auth.ts';
 import { auth, currentUser, isGuest, isHub, may, signInUrl } from '../auth.ts';
 import { Modal } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
+import { PhonesDialog } from './PhonesDialog.tsx';
 import { RobotsDialog } from './RobotsDialog.tsx';
 import { TokensDialog } from './TokensDialog.tsx';
 import { UsersDialog } from './UsersDialog.tsx';
@@ -17,7 +18,7 @@ function initials(name: string): string {
   return (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
 }
 
-type Dialog = 'password' | 'users' | 'robots' | 'tokens';
+type Dialog = 'password' | 'phones' | 'users' | 'robots' | 'tokens';
 
 export function AccountMenu() {
   const user = currentUser();
@@ -63,6 +64,9 @@ export function AccountMenu() {
             <button type="button" role="menuitem" onClick={() => choose('password')}>
               Change password…
             </button>
+            <button type="button" role="menuitem" onClick={() => choose('phones')}>
+              Phones…
+            </button>
             {may('admin') && (
               <>
                 <button type="button" role="menuitem" onClick={() => choose('users')}>
@@ -85,6 +89,7 @@ export function AccountMenu() {
         </>
       )}
       {dialog === 'password' && <PasswordDialog onClose={() => setDialog(null)} />}
+      {dialog === 'phones' && <PhonesDialog onClose={() => setDialog(null)} />}
       {dialog === 'users' && <UsersDialog onClose={() => setDialog(null)} />}
       {dialog === 'robots' && <RobotsDialog onClose={() => setDialog(null)} />}
       {dialog === 'tokens' && <TokensDialog onClose={() => setDialog(null)} />}
