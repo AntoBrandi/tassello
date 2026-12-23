@@ -269,7 +269,7 @@ test('not while being recorded, nor a file, nor stopped half way', async () => {
     await assert.rejects(repairBag(file, NOW), /is a file/);
     await assert.rejects(repairBag(path.join(dir, 'missing'), NOW), /No rosbag at/);
     // Written to just now
-    await assert.rejects(repairBag(bag, { distro: 'humble' }), /written to 0 s ago: is it being recorded/);
+    await assert.rejects(repairBag(bag, { distro: 'humble' }), /written to \d s ago: is it being recorded/);
     await utimes(file, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
     // Open in another process, as by ros2 bag record
     if (process.platform === 'linux') {

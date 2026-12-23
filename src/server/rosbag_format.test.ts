@@ -151,8 +151,12 @@ test('ros2 bag record’s arguments: topics as each distribution takes them, the
   assert.deepEqual(recordArguments(request(), 'jazzy'), ['bag', 'record', '-o', '/bags/run', '--topics', '/scan', '/odom']);
   // All topics, not the services' events Jazzy's -a records too
   assert.deepEqual(recordArguments(request({ all: true, topics: [], exclude: '/camera' }), 'jazzy'), [
-    'bag', 'record', '-o', '/bags/run', '--all-topics', '-x', '/camera',
+    'bag', 'record', '-o', '/bags/run', '--all-topics', '--exclude-regex', '/camera',
   ]);
+  assert.deepEqual(recordArguments(request({ all: true, topics: [], exclude: '/camera' }), 'lyrical').slice(4), [
+    '--all-topics', '--exclude-regex', '/camera',
+  ]);
+  assert.deepEqual(recordArguments(request({ all: true, topics: [], exclude: '/camera' }), 'humble').slice(4), ['-a', '-x', '/camera']);
   assert.deepEqual(recordArguments(request({ all: true, topics: [] }), 'humble').slice(4), ['-a']);
   assert.deepEqual(
     recordArguments(

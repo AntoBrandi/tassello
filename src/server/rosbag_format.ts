@@ -324,8 +324,9 @@ export function metadataYaml(metadata: RepairedMetadata, version: 5 | 9): string
 
 // ── Command lines ────────────────────────────────────────────────────────────
 
-// Before Jazzy, ros2 bag record took its topics as arguments, and -a was all
-// the topics: since, --topics, and -a also records the services' events
+// Before Jazzy, ros2 bag record took its topics as arguments, -a was all the
+// topics, and -x excluded some: since, --topics, -a also records the services'
+// events, and only --exclude-regex excludes
 function olderRosbag2(distro: string): boolean {
   return ['foxy', 'galactic', 'humble', 'iron'].includes(distro.toLowerCase());
 }
@@ -342,7 +343,7 @@ export function recordArguments(request: RecordRequest, distro: string): string[
     args.push('-e', request.regex);
   }
   if (request.exclude) {
-    args.push('-x', request.exclude);
+    args.push(older ? '-x' : '--exclude-regex', request.exclude);
   }
   if (options.storage) {
     args.push('-s', options.storage);

@@ -7,9 +7,14 @@ on:
 
 jobs:
   check:
+    name: ${{ matrix.ros }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ros: [humble, jazzy, kilted, lyrical]
     # rclnodejs's install generates the ROS messages' JavaScript: it needs ROS
-    container: ros:jazzy
+    container: ros:${{ matrix.ros }}
     defaults:
       run:
         shell: bash
@@ -19,14 +24,28 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: source /opt/ros/jazzy/setup.bash && npm ci
+      - run: source /opt/ros/${{ matrix.ros }}/setup.bash && npm ci
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # With rclnodejs and its code of the ROS interfaces, which the tests do without
+      - name: The server starts
+        run: |
+          source /opt/ros/${{ matrix.ros }}/setup.bash
+          node dist/server/cli.js --port 8091 --no-auth --no-discover --panels-dir /tmp/panels --auth-dir /tmp/auth &
+          server=$!
+          for i in $(seq 60); do
+            node -e "fetch('http://127.0.0.1:8091/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && break
+            kill -0 $server
+            sleep 1
+          done
+          test "$i" -lt 60
+          kill -INT $server
+          wait $server
       # The template, against the package as it would be published
       - name: Plugin template
         run: |
-          source /opt/ros/jazzy/setup.bash
+          source /opt/ros/${{ matrix.ros }}/setup.bash
           npm pack --ignore-scripts --pack-destination /tmp
           node dist/server/cli.js create-plugin /tmp/plugin
           cd /tmp/plugin

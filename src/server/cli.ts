@@ -15,6 +15,7 @@ import { parseArgs } from 'node:util';
 import { DEFAULT_IDLE_HOURS } from './auth.ts';
 import { createPlugin } from './create_plugin.ts';
 import { parseForward } from './forward.ts';
+import { matchMessageCode } from './message_code.ts';
 import { robotsCommand, ROBOTS_USAGE } from './robots_cli.ts';
 import { tokensCommand, TOKENS_USAGE } from './tokens_cli.ts';
 import { usersCommand, USERS_USAGE } from './users_cli.ts';
@@ -180,6 +181,8 @@ async function main(argv: string[]): Promise<void> {
   if (!process.env.ROS_DISTRO || !process.env.AMENT_PREFIX_PATH) {
     throw new Error('no ROS 2 environment: source its setup first, e.g. source /opt/ros/jazzy/setup.bash');
   }
+  // Before rclnodejs is loaded: another distribution's code crashes it
+  await matchMessageCode(process.env.ROS_DISTRO, { info: (message) => console.log(`tassello: ${message}`) });
   const { startServer } = await import('./server.ts');
   await startServer({
     port,

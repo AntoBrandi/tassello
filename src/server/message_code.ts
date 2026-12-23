@@ -6,9 +6,14 @@
 // of their own (their ament index entries, their share folders linked). Its
 // own fallback misses the interfaces of services and actions, and makes a
 // whole prefix's while the server waits.
+//
+// The code holds for one ROS distribution: its messages' fields, and how they
+// lie in memory (since Lyrical, sequences have two flags more). Another's
+// crashes the process: all of it is made again when the distribution is not the
+// one it was made for (a robot upgraded, a folder two systems share).
 
 import { spawn } from 'node:child_process';
-import { existsSync, promises as fs } from 'node:fs';
+import { constants, existsSync, promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +23,12 @@ import { errorMessage, tasselloRoot, type Logger } from './util.ts';
 // Where the ament index lists each package's interfaces
 const INDEX = path.join('share', 'ament_index', 'resource_index', 'rosidl_interfaces');
 const GENERATION_TIMEOUT_MS = 5 * 60_000;
+// In rclnodejs's generated folder, the distribution its code was made for:
+// written here, and lost whenever rclnodejs makes all of it itself
+const DISTRO_FILE = '.tassello-distro';
+// A message whose code shows its sequences' layout
+const LAYOUT_PROBE = path.join('std_msgs', 'std_msgs__msg__UInt8.js');
+const BEFORE_LYRICAL = ['foxy', 'galactic', 'humble', 'iron', 'jazzy', 'kilted'];
 
 export interface MissingPackage {
   name: string;
@@ -96,18 +107,19 @@ function rclnodejsRoot(): string {
   return path.dirname(createRequire(import.meta.url).resolve('rclnodejs/package.json'));
 }
 
-// Runs rclnodejs's generator on the prefix: rejects with its error output if
-// it fails
-function generate(worker: string, prefix: string): Promise<void> {
+// Runs one of rclnodejs's generators: rejects with what it said if it fails
+function generate(script: string, env: Record<string, string> = {}): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [worker], {
-      env: { ...process.env, WORKER_TARGET_PATH: prefix },
-      stdio: ['ignore', 'ignore', 'pipe'],
+    const child = spawn(process.execPath, [script], {
+      env: { ...process.env, ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let stderr = '';
-    child.stderr.on('data', (data: Buffer) => {
-      stderr = (stderr + data.toString()).slice(-2000);
-    });
+    let output = '';
+    const onOutput = (data: Buffer) => {
+      output = (output + data.toString()).slice(-2000);
+    };
+    child.stdout.on('data', onOutput);
+    child.stderr.on('data', onOutput);
     const timer = setTimeout(() => child.kill('SIGKILL'), GENERATION_TIMEOUT_MS);
     child.on('error', (e) => {
       clearTimeout(timer);
@@ -118,10 +130,61 @@ function generate(worker: string, prefix: string): Promise<void> {
       if (code === 0) {
         resolve();
       } else {
-        reject(new Error(stderr.trim() || (signal ? `killed by ${signal}` : `exit code ${code}`)));
+        reject(new Error(output.trim() || (signal ? `killed by ${signal}` : `exit code ${code}`)));
       }
     });
   });
+}
+
+// Whether the code is of the distribution: null if it cannot be told, made by
+// rclnodejs itself and of the same layout
+export async function codeMatches(generatedRoot: string, distro: string): Promise<boolean | null> {
+  const madeFor = await fs.readFile(path.join(generatedRoot, DISTRO_FILE), 'utf8').catch(() => null);
+  if (madeFor !== null) {
+    return madeFor.trim() === distro;
+  }
+  const probe = await fs.readFile(path.join(generatedRoot, LAYOUT_PROBE), 'utf8').catch(() => null);
+  const flags = !BEFORE_LYRICAL.includes(distro);
+  return probe !== null && probe.includes('is_rosidl_buffer') !== flags ? false : null;
+}
+
+// Makes all the code again unless it is known to be of the distribution
+// sourced: once after an install, then whenever the distribution changes. To
+// be called before rclnodejs is loaded. Throws if the code is another
+// distribution's and cannot be made: rclnodejs would crash with it.
+export async function matchMessageCode(
+  distro: string,
+  logger: Pick<Logger, 'info'>,
+  root = rclnodejsRoot(),
+  make: () => Promise<void> = () => generate(path.join(root, 'scripts', 'generate_messages.cjs')),
+): Promise<void> {
+  const generatedRoot = path.join(root, 'generated');
+  const matches = await codeMatches(generatedRoot, distro);
+  if (matches) {
+    return;
+  }
+  const byHand = `run npx generate-ros-messages in ${tasselloRoot()} with ROS 2 ${distro} sourced, as a user who may write in ${generatedRoot}`;
+  const problem = `rclnodejs's code of the ROS interfaces is of another ROS 2 distribution than ${distro}, and would crash`;
+  // Checked first: a generation begins by deleting what is there
+  const readOnly = existsSync(generatedRoot)
+    ? await fs.access(generatedRoot, constants.W_OK).then(() => false, () => true)
+    : false;
+  if (readOnly) {
+    if (matches === false) {
+      throw new Error(`${problem}: ${byHand}`);
+    }
+    logger.info(`Cannot tell which ROS 2 distribution rclnodejs's code of the ROS interfaces is of: if not ${distro}, ${byHand}`);
+    return;
+  }
+  logger.info(`Making rclnodejs's code of the ROS interfaces for ROS 2 ${distro}`);
+  const started = Date.now();
+  try {
+    await make();
+    await fs.writeFile(path.join(generatedRoot, DISTRO_FILE), `${distro}\n`);
+  } catch (e) {
+    throw new Error(`Could not make rclnodejs's code of the ROS interfaces for ROS 2 ${distro} (${errorMessage(e)}): ${byHand}`);
+  }
+  logger.info(`Made in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
 
 // Makes the code of the packages sourced whose code is missing; says what it
@@ -163,7 +226,7 @@ export async function makeMessageCode(logger: Logger): Promise<void> {
       await fs.copyFile(path.join(pkg.prefix, INDEX, pkg.name), path.join(prefix, INDEX, pkg.name));
       await fs.symlink(path.join(pkg.prefix, 'share', pkg.name), path.join(prefix, 'share', pkg.name));
     }
-    await generate(worker, prefix);
+    await generate(worker, { WORKER_TARGET_PATH: prefix });
   } catch (e) {
     logger.warn(
       `Could not make rclnodejs's code of the interfaces of ${names} (${errorMessage(e)}): run npx generate-ros-messages in ${tasselloRoot()} with them sourced, as a user who may write in ${generatedRoot}`,
