@@ -3,9 +3,11 @@
 // much of it as they use.
 
 import { AppState } from 'react-native';
+import { Skia } from '@shopify/react-native-skia';
 import { host } from 'tassello/host';
 
 import { SOCKET_SIGNED_OUT, type MobileSocket } from '../../src/shared/mobile.ts';
+import { RobotImage } from './context2d.ts';
 import { setSignedOut, startAgain } from './session.ts';
 
 const ORIGIN = 'http://robot';
@@ -18,7 +20,13 @@ function pathOf(url: string): string {
 
 const shown = () => AppState.currentState !== 'background';
 const visibilityListeners = new Set<() => void>();
-AppState.addEventListener('change', () => visibilityListeners.forEach((listener) => listener()));
+// The robot's sockets last: what is let go of when hidden, e.g. a pad driving
+// it, is told to it before
+const socketListeners = new Set<() => void>();
+AppState.addEventListener('change', () => {
+  visibilityListeners.forEach((listener) => listener());
+  socketListeners.forEach((listener) => listener());
+});
 
 const page = {
   get visibilityState() {
@@ -59,8 +67,8 @@ class RobotSocket {
         this.open(path);
       }
     };
-    this.stop = () => visibilityListeners.delete(start);
-    visibilityListeners.add(start);
+    this.stop = () => socketListeners.delete(start);
+    socketListeners.add(start);
     if (shown()) {
       this.open(path);
     }
@@ -145,12 +153,24 @@ class RobotFile {
   }
 }
 
+// Of a frame, or a file: drawn on a surface (surface.tsx)
+async function createImageBitmap(file: RobotFile): Promise<RobotImage> {
+  const data = Skia.Data.fromBytes(new Uint8Array(await file.arrayBuffer()));
+  const image = Skia.Image.MakeImageFromEncoded(data);
+  data.dispose();
+  if (!image) {
+    throw new Error('Not an image phones can read');
+  }
+  return new RobotImage(image);
+}
+
 const provided: Record<string, unknown> = {
   location: { protocol: 'http:', host: 'robot', href: `${ORIGIN}/`, reload: startAgain, replace: startAgain },
   document: page,
   WebSocket: RobotSocket,
   fetch: robotFetch,
   Blob: RobotFile,
+  createImageBitmap,
 };
 for (const [name, value] of Object.entries(provided)) {
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });

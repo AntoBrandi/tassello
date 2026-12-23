@@ -35,6 +35,10 @@ export { notify } from '../../src/client/notifications.tsx';
 export * from '../../src/client/icons.tsx';
 
 export { Icon, drawn } from './svg.tsx';
+export { useSurface, SurfaceView, type PhoneSurface } from './surface.tsx';
+export { usePointers, type PointerHandlers } from './pointers.ts';
+export { Joystick, type JoystickProps } from './widgets/Joystick.tsx';
+export { OverlayButton, type OverlayButtonProps } from './widgets/OverlayButton.tsx';
 export { MONO, RADIUS, useTheme, type Theme } from './theme.ts';
 export { useDialogs, type ConfirmOptions, type Dialogs } from './panels/dialogs.tsx';
 export { RobotScope } from './panels/Reached.tsx';

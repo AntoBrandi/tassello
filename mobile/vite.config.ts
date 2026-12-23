@@ -5,7 +5,15 @@ import { transformAsync } from '@babel/core';
 import blockScoping from '@babel/plugin-transform-block-scoping';
 import { defineConfig, type Plugin } from 'vite';
 
-const FROM_THE_APP = ['react', 'react/jsx-runtime', 'react-native', 'react-native-svg', 'tassello/host'];
+const FROM_THE_APP = [
+  'react',
+  'react/jsx-runtime',
+  'react-native',
+  'react-native-svg',
+  '@shopify/react-native-skia',
+  'react-native-gesture-handler',
+  'tassello/host',
+];
 
 // The phone's engine (Hermes) compiles the code as it is given with let and
 // const as if they were var: what a loop's functions remember of its variables

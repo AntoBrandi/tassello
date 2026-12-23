@@ -3,8 +3,9 @@
 What a robot's Tassello does for a native app on phones: it is found on the network, gives each
 phone a key of its own, says how the robot is, and serves the code of its widgets. The app itself
 is in the making, in a repository of its own; nothing here is needed to use the dashboard in a
-phone's browser, which works as before. So far the app shows a robot's panels with the Button, the
-Speedometer and the four status widgets; the others say so, and open the robot's page.
+phone's browser, which works as before. So far the app shows a robot's panels with the Teleop, the
+Camera, the Navigation, the Speedometer, the Button and the four status widgets; the others say so,
+and open the robot's page.
 
 The app keeps a list of robots and connects to each directly. It holds no widget: each robot
 serves its own, Tassello's and its plugins', as it serves browsers the page. So an app shows robots
@@ -129,6 +130,9 @@ phone's or tablet's layout has them. It reaches the robot with the page's own mo
 for the little of a browser they use. A widget is the page's but for its drawing, so the two share a
 file without markup: `src/client/widgets/speedometer/speedometer.ts`, drawn by
 `SpeedometerWidget.tsx` for the page and by `mobile/src/widgets/SpeedometerWidget.tsx` for phones.
+What is drawn on a canvas is shared too: a widget draws on a `Surface`
+(`src/client/widgets/surface.ts`), a canvas of the page or Skia's on a phone, with the same calls
+(`mobile/src/context2d.ts`).
 
 **A plugin's** exports a plugin as its client module does, its widgets made with `tassello/native`
 and React Native's components. Their types are those of the page's widgets, which they draw on
@@ -146,4 +150,4 @@ none, as Babel's `transform-block-scoping` does. The build of plugins for phones
 itself, are not settled yet.
 
 While the panels are not on the screen, the phone's connections to the robot are closed: a robot is
-not driven from a pocket.
+not driven from a pocket. A pad held when they leave it is let go first, which stops the robot.
