@@ -1,0 +1,90 @@
+// What phones run to show this robot's widgets (src/shared/mobile.ts): a module
+// of plain JavaScript of Tassello's own (dist/mobile/index.js), and one of each
+// plugin that has one ("mobile" in its manifest, plugins.ts). The robot serves
+// them, as it serves browsers the page, so that a phone shows the widgets each
+// robot has, as that robot's version of them. A phone keeps them by their hash,
+// and fetches those that changed.
+
+import { createHash } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+
+import { MOBILE_CONTRACT, type MobileCode, type MobileModule } from '../shared/mobile.ts';
+import type { Plugin } from './plugins.ts';
+import { errorMessage, fileVersion, type Logger } from './util.ts';
+
+// More is a mistake: a phone would hold it whole
+const MAX_BYTES = 16 * 1024 * 1024;
+
+interface Source {
+  // null: Tassello's own
+  plugin: string | null;
+  version: string;
+  file: string;
+}
+
+export class MobileModules {
+  private readonly sources: Source[];
+  private readonly logger: Logger;
+  // By file: its hash at that version of it
+  private readonly hashed = new Map<string, { version: string; hash: string; size: number }>();
+  // By file: said once, until it says something else
+  private readonly complaints = new Map<string, string>();
+
+  constructor(root: string, version: string, plugins: Plugin[], logger: Logger) {
+    this.logger = logger;
+    this.sources = [
+      { plugin: null, version, file: path.join(root, 'dist', 'mobile', 'index.js') },
+      ...plugins.flatMap((plugin) => (plugin.mobile ? [{ plugin: plugin.name, version: plugin.version, file: plugin.mobile }] : [])),
+    ];
+  }
+
+  // Tassello's own first, then the plugins', as they were loaded
+  async list(): Promise<MobileCode> {
+    const modules: MobileModule[] = [];
+    for (const { plugin, version, file } of this.sources) {
+      const found = await this.hash(file, plugin);
+      if (found) {
+        modules.push({ plugin, version, url: `/api/mobile/${found.hash}.js`, hash: found.hash, size: found.size });
+      }
+    }
+    return { contract: MOBILE_CONTRACT, modules };
+  }
+
+  // The file of a module as listed, null once it changed
+  async file(hash: string): Promise<string | null> {
+    for (const { plugin, file } of this.sources) {
+      if ((await this.hash(file, plugin))?.hash === hash) {
+        return file;
+      }
+    }
+    return null;
+  }
+
+  private async hash(file: string, plugin: string | null): Promise<{ hash: string; size: number } | null> {
+    try {
+      const stat = await fs.stat(file);
+      if (stat.size > MAX_BYTES) {
+        throw new Error(`larger than ${MAX_BYTES / 1024 / 1024} MB`);
+      }
+      const version = fileVersion(stat);
+      const known = this.hashed.get(file);
+      if (known?.version === version) {
+        return known;
+      }
+      const data = await fs.readFile(file);
+      const hashed = { version, hash: createHash('sha256').update(data).digest('hex'), size: data.length };
+      this.hashed.set(file, hashed);
+      this.complaints.delete(file);
+      return hashed;
+    } catch (e) {
+      const complaint = errorMessage(e);
+      // Tassello's own may not be built; a plugin named its
+      if (plugin !== null && this.complaints.get(file) !== complaint) {
+        this.complaints.set(file, complaint);
+        this.logger.warn(`Plugin ${plugin}: its widgets are not on phones: ${file}: ${complaint}`);
+      }
+      return null;
+    }
+  }
+}

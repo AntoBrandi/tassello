@@ -7,6 +7,9 @@
 //                       src/server/announce.ts), with ANNOUNCED_KEYS
 //   GET /api/identity   RobotIdentity, without signing in
 //   /api/auth/devices   the phones' keys (src/shared/auth.ts)
+//   GET /api/status     RobotSummary, for the list of robots, a viewer's
+//   GET /api/mobile     MobileCode: what the app runs to show the robot's widgets,
+//                       a viewer's
 //   RobotLink           what the code a phone scans says
 
 // Raised when what is above changes in a way an app must know of
@@ -53,6 +56,49 @@ export function robotNameProblem(name: string): string | null {
     return 'it has control characters';
   }
   return new TextEncoder().encode(name.trim()).length > MAX_ROBOT_NAME_BYTES ? `at most ${MAX_ROBOT_NAME_BYTES} bytes` : null;
+}
+
+// ── The list of robots ──
+
+// How the robot is, at a glance; null for what it does not say
+export interface RobotSummary {
+  // 0 to 100
+  battery: number | null;
+  charging: boolean | null;
+  emergencyStop: boolean | null;
+  // null: none received
+  diagnostics: DiagnosticsSummary | null;
+}
+
+export interface DiagnosticsSummary {
+  // The worst of them: errors, then statuses no longer received, then warnings
+  level: 'ok' | 'warning' | 'error' | 'stale';
+  errors: number;
+  warnings: number;
+  stale: number;
+  // null when all is well
+  worst: { name: string; message: string } | null;
+}
+
+// ── The widgets' code ──
+
+export interface MobileCode {
+  // The MOBILE_CONTRACT it was made for
+  contract: number;
+  // To run in this order: Tassello's own, then the plugins'
+  modules: MobileModule[];
+}
+
+export interface MobileModule {
+  // The plugin's package name; null: Tassello's own
+  plugin: string | null;
+  version: string;
+  // Plain JavaScript, at this path of the robot, a viewer's
+  url: string;
+  // The SHA-256 of the file, hex: a phone that has it does not fetch it again,
+  // and runs nothing else
+  hash: string;
+  size: number;
 }
 
 // ── The robot's proof ──

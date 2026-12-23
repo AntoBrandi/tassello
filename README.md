@@ -761,6 +761,12 @@ refused, even with `--anonymous-role viewer`, and removing a token, or lowering 
 its hubs' connections. A hub's buttons run their commands on a robot only with an administrator's
 token of it.
 
+**Phones** may keep a key of their own instead of signing in: added with a code shown on the page
+(the account menu, *Phones…*), each acts as its user until it is removed there, the user's password
+changes, or it is not used for 90 days. It is for a native app, in the making: see
+[docs/mobile.md](docs/mobile.md). The robot announces itself to phones on its network (mDNS,
+`_tassello._tcp`), under `--name` or the computer's name; `--no-announce` turns that off.
+
 How it is protected:
 
 - **The default administrator**, `admin`, is made only while there is no user. Its password is

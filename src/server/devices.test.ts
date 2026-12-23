@@ -68,6 +68,18 @@ test('phones no longer anyone’s make room for new ones, and a user has only so
   });
 });
 
+test('a key removed is none at once, before the file says so', async () => {
+  await withStore(async (store) => {
+    const { key, info } = await store.add('Phone', ADA, always);
+    const removal = store.remove(info.id);
+    assert.equal(store.get(info.id), undefined);
+    assert.equal(await store.verify(key), null);
+    assert.deepEqual(store.list(null), []);
+    assert.equal(await removal, true);
+    assert.equal(await store.remove(info.id), false);
+  });
+});
+
 test('a code is used once, within its time, the last one shown to its user', () => {
   const codes = new PairingCodes();
   const code = codes.add(ADA, 1000);

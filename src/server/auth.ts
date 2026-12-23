@@ -237,8 +237,6 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
   readonly tokens: TokenStore;
   private readonly devices: DeviceStore;
   private readonly codes = new PairingCodes();
-  // The phones being forgotten (forgetPhones)
-  private forgetting: Promise<void> = Promise.resolve();
   private readonly cookieName: string;
   private readonly sessionsFile: string;
   private readonly idleMs: number;
@@ -261,7 +259,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     this.sessionsFile = path.join(options.dir, 'sessions.json');
     this.idleMs = options.idleHours * 3600_000;
     this.users.on('changed', (username) => {
-      this.forgetting = this.forgetting.then(() => this.forgetPhones(username));
+      this.forgetPhones(username);
       this.emit('changed', username);
     });
   }
@@ -333,7 +331,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     if (this.saveTimer) {
       clearInterval(this.saveTimer);
     }
-    await Promise.all([this.save(), this.tokens.flush(), this.forgetting, this.devices.flush()]);
+    await Promise.all([this.save(), this.tokens.flush(), this.devices.flush()]);
   }
 
   // ── Who it is ──
@@ -391,12 +389,10 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
   }
 
   // Whose keys ended with a new password, or with their user: for good, even if
-  // the user is enabled again
-  private async forgetPhones(username: string): Promise<void> {
-    for (const device of this.devices.list(username)) {
-      if (!this.ownerOf(device)) {
-        await this.devices.remove(device.id).catch((e: unknown) => this.options.logger.error(`Phones: ${errorMessage(e)}`));
-      }
+  // the user is enabled again, hence told apart at once
+  private forgetPhones(username: string): void {
+    for (const device of this.devices.list(username).filter((each) => !this.ownerOf(each))) {
+      this.devices.remove(device.id).catch((e: unknown) => this.options.logger.error(`Phones: ${errorMessage(e)}`));
     }
   }
 

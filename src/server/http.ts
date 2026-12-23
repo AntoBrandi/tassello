@@ -21,6 +21,9 @@
 //   GET    /api/info                    ServerInfo: what this server runs, for hubs
 //   GET    /api/identity                RobotIdentity: which robot this is, for phones
 //          (src/shared/mobile.ts)
+//   GET    /api/status                  RobotSummary: how the robot is, for phones
+//   GET    /api/mobile                  MobileCode: what phones run to show the widgets
+//   GET    /api/mobile/<hash>.js        a module of it
 //   /api/robots/...                     a hub's robots: see hub.ts
 //   /robots/<id>/api/...                relayed to a hub's robot: see hub.ts
 //   /api/fs/...                         the file manager's: any file of the
@@ -55,7 +58,7 @@ import sharp from 'sharp';
 
 import type { AuthUser, Role } from '../shared/auth.ts';
 import type { FsConflict, FsResult } from '../shared/file_manager.ts';
-import type { RobotIdentity } from '../shared/mobile.ts';
+import type { RobotIdentity, RobotSummary } from '../shared/mobile.ts';
 import { maySeePanel, type TopicInfo } from '../shared/panel.ts';
 import { DASHBOARD_CLIENT_HEADER, type ServerInfo } from '../shared/protocol.ts';
 import type { Auth, Identity } from './auth.ts';
@@ -89,6 +92,7 @@ import {
   saveUpload,
 } from './files.ts';
 import { readBody, readJson, sendJson } from './http_json.ts';
+import type { MobileModules } from './mobile_code.ts';
 import { decodeNetpbm, NETPBM_EXTENSIONS } from './netpbm.ts';
 import { HttpError, type PanelStore } from './panels.ts';
 import type { PluginHost } from './plugins.ts';
@@ -122,6 +126,10 @@ export interface HttpServices {
   info?: () => ServerInfo;
   // Which robot this is (GET /api/identity), told anyone
   robot?: RobotIdentity;
+  // How it is (GET /api/status)
+  status?: () => Promise<RobotSummary>;
+  // What phones run (GET /api/mobile)
+  mobile?: MobileModules;
   // A hub's (tassello --hub): its robots (/api/robots) and what it relays to
   // them (/robots/<id>/...)
   hub?: HubHttp;
@@ -262,7 +270,7 @@ export function apiRole(method: string, route: string[]): Role {
 }
 
 async function api(
-  { store, topics, uploadsDir, plugins, auth, logger, info, hub }: HttpServices,
+  { store, topics, uploadsDir, plugins, auth, logger, info, status, mobile, hub }: HttpServices,
   req: IncomingMessage,
   res: ServerResponse,
   route: string[],
@@ -310,6 +318,17 @@ async function api(
     return sendJson(res, 200, plugins.info());
   } else if (resource === 'info' && id === undefined && method === 'GET' && info) {
     return sendJson(res, 200, info());
+  } else if (resource === 'status' && id === undefined && method === 'GET' && status) {
+    return sendJson(res, 200, await status());
+  } else if (resource === 'mobile' && rest.length === 0 && method === 'GET' && mobile) {
+    if (id === undefined) {
+      return sendJson(res, 200, await mobile.list());
+    }
+    const file = id.endsWith('.js') ? await mobile.file(id.slice(0, -'.js'.length)) : null;
+    if (!file) {
+      throw new HttpError(404, 'No such module, or it changed since it was listed');
+    }
+    return serveFile(path.dirname(file), path.basename(file), req, res);
   } else if (resource === 'robots') {
     if (!hub) {
       throw new HttpError(404, 'This server reaches no robots: it is not a hub (tassello --hub)');

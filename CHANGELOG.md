@@ -6,6 +6,17 @@ noted here.
 
 ## Unreleased
 
+- **For a native app on phones**, in the making (see [docs/mobile.md](docs/mobile.md)):
+  - The robot **announces itself on its network** (mDNS, `_tassello._tcp`), as `--name` or the
+    computer's name, with an id of its own. **On by default**: `--no-announce` turns it off.
+  - **Phones** have a key of their own, given for a password or for a code shown on the page
+    (account menu, **Phones…**), where they are listed and removed.
+  - `GET /api/status` says how the robot is: battery, charging, emergency stop, the worst of the
+    diagnostics. A plugin says what the server does not find with `ctx.provideStatus()`
+    (`tassello/server`).
+  - `GET /api/mobile` serves the widgets' code for phones: Tassello's, and that of plugins with a
+    `mobile` module in their `package.json`.
+
 - **ROS 2 Lyrical**: checked on it, with CycloneDDS and Fast DDS, as on Humble and Jazzy; the
   tests now run on Humble, Jazzy, Kilted and Lyrical.
 

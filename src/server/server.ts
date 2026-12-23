@@ -42,11 +42,13 @@ import { ForwardRegistry } from './forward.ts';
 import { HubLinkSession } from './hub_link.ts';
 import { robotId } from './identity.ts';
 import { makeMessageCode } from './message_code.ts';
+import { MobileModules } from './mobile_code.ts';
 import { robotAddresses } from './network_interfaces.ts';
 import { Networking } from './networking.ts';
 import { HttpError, mayUseTarget, PanelRoles, PanelStore, seesPanel } from './panels.ts';
 import { findPlugins, PluginHost, readPlugin, type Plugin } from './plugins.ts';
 import { ProcessRunner } from './processes.ts';
+import { RobotStatusMonitor } from './robot_status.ts';
 import { Session } from './session.ts';
 import { SystemMonitor } from './system.ts';
 import { SystemdServices } from './systemd.ts';
@@ -321,6 +323,15 @@ export async function startServer(options: ServerOptions): Promise<void> {
     : null;
   await hub?.start();
 
+  // For the phones' lists of robots
+  const robotStatus = new RobotStatusMonitor({
+    topics: domains.serverDomain.services.topics,
+    diagnostics: domains.serverDomain.services.diagnostics,
+    listTopics: () => node.getTopicNamesAndTypes() as { name: string; types: string[] }[],
+    providers: () => host.statusProviders,
+    logger,
+  });
+
   const pluginVersions = Object.fromEntries(plugins.map((plugin) => [plugin.name, plugin.version]));
   const info = (): ServerInfo => ({
     hostname: os.hostname(),
@@ -342,6 +353,8 @@ export async function startServer(options: ServerOptions): Promise<void> {
     uploadsDir,
     info,
     robot,
+    status: () => robotStatus.read(),
+    mobile: new MobileModules(root, tasselloVersion(), plugins, logger),
     hub: hub ?? undefined,
     topics: async (user, domain) =>
       (await domainFor(user, domain)).node
@@ -512,6 +525,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
     terminals.stopAll();
     networking.stopAll();
     system.stop();
+    robotStatus.stop();
     clearInterval(sweep);
     stopTokensWatch();
     // Stops the robot if a page was driving it, while the node still runs

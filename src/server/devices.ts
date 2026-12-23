@@ -84,6 +84,8 @@ export class DeviceStore extends EventEmitter<{ removed: [id: string] }> {
   private readonly store: JsonStore<StoredDevice>;
   private readonly noted = new Map<string, number>();
   private readonly pending = new Set<Promise<unknown>>();
+  // Removed, whether or not the file says so yet: their keys are none at once
+  private readonly ended = new Set<string>();
 
   constructor(file: string) {
     super();
@@ -106,7 +108,7 @@ export class DeviceStore extends EventEmitter<{ removed: [id: string] }> {
   }
 
   get(id: string): StoredDevice | undefined {
-    const device = this.store.get(id);
+    const device = this.ended.has(id) ? undefined : this.store.get(id);
     return device && Date.now() - Date.parse(device.lastUsed) < IDLE_MS ? device : undefined;
   }
 
@@ -145,9 +147,8 @@ export class DeviceStore extends EventEmitter<{ removed: [id: string] }> {
           },
           { silent: true },
         )
-        .catch(() => {})
-        .finally(() => this.pending.delete(write));
-      this.pending.add(write);
+        .catch(() => {});
+      this.track(write);
     }
     return device;
   }
@@ -187,7 +188,15 @@ export class DeviceStore extends EventEmitter<{ removed: [id: string] }> {
 
   // false if there is none
   remove(id: string): Promise<boolean> {
-    return this.store.change((devices) => devices.delete(id));
+    this.ended.add(id);
+    const removal = this.store.change((devices) => devices.delete(id));
+    this.track(removal.catch(() => {}));
+    return removal;
+  }
+
+  private track(write: Promise<unknown>): void {
+    this.pending.add(write);
+    void write.finally(() => this.pending.delete(write));
   }
 }
 

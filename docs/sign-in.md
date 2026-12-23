@@ -43,6 +43,7 @@ use, so that nobody presses a button that will be refused.
 | `src/server/tokens.ts`, `tokens_cli.ts` | The access tokens this server gave hubs (`tokens.json`, SHA-256 only), `tassello tokens ...` |
 | `src/server/hub_link.ts` | A hub's link (`/hub-link`): the commands of a hub's buttons, for an administrator's token only |
 | `src/server/hub.ts`, `robots.ts`, `robot_link.ts`, `pairing.ts` | A hub's side (`--hub`): its robots (`robots.json`), what it relays to them, adding them |
+| `src/server/devices.ts` | The phones' keys (`devices.json`, SHA-256 only) and the codes that add them: see [mobile.md](mobile.md) |
 | `src/client/auth.ts`, `src/client/account/` | Who is signed in, the sign-in page, the account menu, the users dialog |
 
 **Panels say who sees them.** Each panel has a `minRole`, chosen by administrators in edit mode
@@ -117,6 +118,12 @@ token's**:
 A hub's own users reach every robot their role reaches (each robot's *Who reaches it*), on its
 own ROS domain and those of the hub's panels they see; the hub checks it before relaying.
 
+**Phones.** With a native app, a phone reaches the robot with a key of its own, given for its
+user's password or for a code shown on the page (account menu, *Phones…*), in the same
+`Authorization: Bearer` header. It acts as its user, with their role, but manages no users, tokens
+nor other phones, and ends as their sessions do, or after 90 days unused. See
+[mobile.md](mobile.md#keys).
+
 **Files never read for a page.** The sign-in folder is never read for a page, whatever the
 role: not by the File Manager, its downloads (folders are archived without it), or the behavior
 tree readers. A symbolic link to it counts as the folder itself. An operator can read the robot's
@@ -130,6 +137,8 @@ files but not the password hashes, which could be cracked offline into an admin 
 ├── sessions.json                  0600: SHA-256 of the session tokens, who, when, from where
 ├── tokens.json                    0600: SHA-256 of the access tokens given hubs, their roles
 ├── robots.json                    0600, a hub's: its robots, their addresses and tokens
+├── devices.json                   0600: SHA-256 of the phones' keys, whose they are
+├── identity.json                  0600: the robot's id, for the phones that keep it
 └── initial-admin-password         0600: admin's first password, until it is changed
 ```
 
