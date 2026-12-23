@@ -25,9 +25,11 @@ import rclnodejs from 'rclnodejs';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import { roleAtLeast, type AuthUser, type Role } from '../shared/auth.ts';
+import { MOBILE_CONTRACT, type RobotIdentity } from '../shared/mobile.ts';
 import { isDomainId, MAX_DOMAIN_ID } from '../shared/panel.ts';
 import { PROTOCOL_VERSION, type ServerInfo } from '../shared/protocol.ts';
 import { LOCAL_ROBOT } from '../shared/robots.ts';
+import { Announcement } from './announce.ts';
 import { ACTING_USER_HEADER, Auth, type Identity } from './auth.ts';
 import { BehaviorTreeFiles } from './behavior_tree_files.ts';
 import { CommandRunner } from './commands.ts';
@@ -36,6 +38,7 @@ import { createRequestHandler } from './http.ts';
 import { Hub, type Ending } from './hub.ts';
 import { ForwardRegistry } from './forward.ts';
 import { HubLinkSession } from './hub_link.ts';
+import { robotId } from './identity.ts';
 import { makeMessageCode } from './message_code.ts';
 import { Networking } from './networking.ts';
 import { HttpError, mayUseTarget, PanelRoles, PanelStore, seesPanel } from './panels.ts';
@@ -87,6 +90,10 @@ export interface ServerOptions {
   // A hub's ports its robots reach at their own 127.0.0.1, through its links
   // (forward.ts): port, and the host of the hub's side it goes to
   forwards?: { port: number; host: string }[];
+  // The robot's name for the phones, the computer's if not given
+  name?: string;
+  // Told the phones of the robot's networks (announce.ts)
+  announce: boolean;
 }
 
 // Resolves once the server listens; the process exits when it stops
@@ -176,6 +183,13 @@ export async function startServer(options: ServerOptions): Promise<void> {
   await auth.init();
   // The password hashes: never in a page, whatever reads files for one
   keepSecret(authDir);
+  const robot: RobotIdentity = {
+    id: await robotId(authDir, logger),
+    name: options.name ?? os.hostname(),
+    contract: MOBILE_CONTRACT,
+    auth: options.auth,
+    hub: isHub,
+  };
   if (auth.enabled) {
     logger.info(`Users in ${authDir}`);
     if (options.anonymousRole === 'viewer') {
@@ -317,6 +331,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
     frameAncestors: options.frameAncestors,
     uploadsDir,
     info,
+    robot,
     hub: hub ?? undefined,
     topics: async (user, domain) =>
       (await domainFor(user, domain)).node
@@ -467,6 +482,10 @@ export async function startServer(options: ServerOptions): Promise<void> {
   // The tokens the command line changed (tassello tokens): told as 'token'
   const stopTokensWatch = auth.tokens.watch(2000, (e) => logger.warn(`Access tokens: ${errorMessage(e)}`));
 
+  const announcement = options.announce
+    ? new Announcement({ robot, port, host: options.host, tls: options.tls !== undefined, logger })
+    : null;
+
   let stopping = false;
   function shutdown(code: number): void {
     if (stopping) {
@@ -502,6 +521,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
       host.shutdown(logger),
       ...domains.all().map((domain) => domain.services.rosbags.stopAll()),
       auth.stop(),
+      announcement?.stop(),
       new Promise((resolve) => setTimeout(resolve, 200)),
     ]).finally(() => {
       domains.destroyOthers();
@@ -520,4 +540,5 @@ export async function startServer(options: ServerOptions): Promise<void> {
   node.spin();
   await new Promise<void>((resolve) => server.listen(port, options.host, resolve));
   logger.info(`Dashboard at ${options.tls ? 'https' : 'http'}://${os.hostname()}:${port}`);
+  announcement?.start();
 }

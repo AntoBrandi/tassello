@@ -19,6 +19,8 @@
 //   GET    /api/uploads/<name>          an uploaded file
 //   GET    /api/plugins                 [PluginInfo] of the plugins loaded
 //   GET    /api/info                    ServerInfo: what this server runs, for hubs
+//   GET    /api/identity                RobotIdentity: which robot this is, for phones
+//          (src/shared/mobile.ts)
 //   /api/robots/...                     a hub's robots: see hub.ts
 //   /robots/<id>/api/...                relayed to a hub's robot: see hub.ts
 //   /api/fs/...                         the file manager's: any file of the
@@ -38,8 +40,8 @@
 //   GET    /plugins/<name>/<path>       a file of the plugin's client folder
 //   /api/auth/...                       signing in and the users: see auth.ts
 //
-// With sign-in on, everything but the page itself and /api/auth needs a
-// session: watching (GET) a viewer's, the robot's folders and files an
+// With sign-in on, everything but the page itself, /api/identity and /api/auth
+// needs a session: watching (GET) a viewer's, the robot's folders and files an
 // operator's, changing the panels and the files an administrator's.
 
 import { spawn } from 'node:child_process';
@@ -53,6 +55,7 @@ import sharp from 'sharp';
 
 import type { AuthUser, Role } from '../shared/auth.ts';
 import type { FsConflict, FsResult } from '../shared/file_manager.ts';
+import type { RobotIdentity } from '../shared/mobile.ts';
 import { maySeePanel, type TopicInfo } from '../shared/panel.ts';
 import { DASHBOARD_CLIENT_HEADER, type ServerInfo } from '../shared/protocol.ts';
 import type { Auth, Identity } from './auth.ts';
@@ -117,6 +120,8 @@ export interface HttpServices {
   logger: Logger;
   // What this server runs (GET /api/info), for the hubs reaching it
   info?: () => ServerInfo;
+  // Which robot this is (GET /api/identity), told anyone
+  robot?: RobotIdentity;
   // A hub's (tassello --hub): its robots (/api/robots) and what it relays to
   // them (/robots/<id>/...)
   hub?: HubHttp;
@@ -218,6 +223,11 @@ async function handle(services: HttpServices, req: IncomingMessage, res: ServerR
     await services.hub.relay(req, res, pathname);
   } else if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) {
     await services.auth.handle(req, res, pathname.split('/').slice(3).map(decodeURIComponent));
+  } else if (pathname === '/api/identity' && services.robot) {
+    if (req.method !== 'GET') {
+      throw new HttpError(405, `${req.method} not allowed on ${req.url}`);
+    }
+    sendJson(res, 200, services.robot);
   } else if (pathname === '/api' || pathname.startsWith('/api/')) {
     await api(services, req, res, pathname.split('/').slice(2).map(decodeURIComponent));
   } else if (pathname.startsWith('/plugins/')) {

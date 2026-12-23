@@ -71,6 +71,7 @@
     "prepack": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
+    "@homebridge/ciao": "^1.4.2",
     "@xterm/addon-serialize": "^0.14.0",
     "@xterm/headless": "^6.0.0",
     "rclnodejs": "^2.3.0",

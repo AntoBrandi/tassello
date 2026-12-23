@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { robotNameProblem } from '../shared/mobile.ts';
 import { DEFAULT_IDLE_HOURS } from './auth.ts';
 import { createPlugin } from './create_plugin.ts';
 import { parseForward } from './forward.ts';
@@ -69,6 +70,9 @@ Options:
                             127.0.0.1:<port>, through the hub's link, for
                             robots the network does not let reach the hub.
                             Repeatable
+      --name <name>         the robot's name on phones (the computer's)
+      --no-announce         does not announce the robot on its networks, where
+                            phones find it by itself (mDNS, _tassello._tcp)
   -v, --version
   -h, --help
 
@@ -135,6 +139,8 @@ async function main(argv: string[]): Promise<void> {
       'frame-ancestors': { type: 'string', default: DEFAULT_FRAME_ANCESTORS },
       hub: { type: 'boolean', default: false },
       forward: { type: 'string', multiple: true, default: [] },
+      name: { type: 'string' },
+      'no-announce': { type: 'boolean', default: false },
       version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -159,6 +165,7 @@ async function main(argv: string[]): Promise<void> {
     process.exitCode = 2;
     return;
   }
+  const wrongName = values.name === undefined ? null : robotNameProblem(values.name);
   const problem =
     positionals.length > 0
       ? `Unexpected argument "${positionals[0]}"`
@@ -170,7 +177,9 @@ async function main(argv: string[]): Promise<void> {
             ? '--tls-cert and --tls-key go together'
             : anonymous !== 'viewer' && anonymous !== 'none'
               ? `Invalid --anonymous-role "${anonymous}": viewer or none`
-              : null;
+              : wrongName
+                ? `Invalid --name "${values.name}": ${wrongName}`
+                : null;
   if (problem) {
     console.error(problem);
     console.error(USAGE);
@@ -198,6 +207,8 @@ async function main(argv: string[]): Promise<void> {
     frameAncestors,
     hub: values.hub,
     forwards: values.forward.map(parseForward),
+    name: values.name?.trim(),
+    announce: !values['no-announce'],
     tls:
       values['tls-cert'] && values['tls-key']
         ? { cert: path.resolve(values['tls-cert']), key: path.resolve(values['tls-key']) }

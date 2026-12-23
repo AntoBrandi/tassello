@@ -18,6 +18,8 @@ import { UserStore } from './users.ts';
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 const PASSWORD = 'a long enough passphrase';
 
+const ROBOT = { id: 'AAAAAAAAAAAAAAAAAAAAAA', name: 'Warehouse 1', contract: 1, auth: true, hub: false };
+
 test('apiRole: watching is a viewer’s, the files an operator’s, changes an administrator’s', () => {
   assert.equal(apiRole('GET', ['panels']), 'viewer');
   assert.equal(apiRole('GET', ['panels', 'drive']), 'viewer');
@@ -55,7 +57,7 @@ test('the server: its page for anyone, the API for its users by role, never fram
   await users.add({ username: 'vic', role: 'viewer', password: PASSWORD });
   const plugins = { info: () => [], clientDir: () => null } as unknown as PluginHost;
   const server = createServer(
-    createRequestHandler({ store, wwwDir: www, topics: async () => [], uploadsDir: path.join(dir, 'images'), plugins, auth, tls: false, logger: silent }),
+    createRequestHandler({ store, wwwDir: www, topics: async () => [], uploadsDir: path.join(dir, 'images'), plugins, auth, tls: false, logger: silent, robot: ROBOT }),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -72,6 +74,12 @@ test('the server: its page for anyone, the API for its users by role, never fram
     fetch(`${url}/api/panels/drive`, { method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(panel) });
 
   try {
+    // Which robot it is, for a phone that has not signed in
+    const identity = await fetch(`${url}/api/identity`);
+    assert.equal(identity.status, 200);
+    assert.deepEqual(await identity.json(), ROBOT);
+    assert.equal((await fetch(`${url}/api/identity`, { method: 'POST' })).status, 405);
+
     const page = await fetch(url);
     assert.equal(page.status, 200);
     assert.equal(page.headers.get('x-frame-options'), 'DENY');
