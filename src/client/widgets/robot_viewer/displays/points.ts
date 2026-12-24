@@ -39,10 +39,11 @@ export class PointsLayer {
     this.object.visible = false;
   }
 
-  // pixelRatio: the context's, points being sized in device pixels
-  setStyle(style: PointsStyle, pixelRatio: number): void {
+  // Sized in CSS pixels: three.js makes them device pixels itself. _pixelRatio:
+  // what plugins gave when it was thought not to.
+  setStyle(style: PointsStyle, _pixelRatio?: number): void {
     this.style = style;
-    this.material.size = style.size * pixelRatio;
+    this.material.size = style.size;
     this.recolor();
   }
 

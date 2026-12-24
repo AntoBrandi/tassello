@@ -63,6 +63,15 @@ export interface CommandWidget {
   fallback?: string;
 }
 
+// How the robot is, for the phones' lists of robots. null: the robot does not
+// know. What is left out is as the server finds it (docs/mobile.md).
+export interface RobotStatusFields {
+  // 0 to 100
+  battery?: number | null;
+  charging?: boolean | null;
+  emergencyStop?: boolean | null;
+}
+
 export interface PluginContext {
   // The plugin's package name: what its widgets address it by
   readonly name: string;
@@ -92,6 +101,12 @@ export interface PluginContext {
   // administrator's; its status says whether it does (RobotStatus.forwards).
   // A server that is not a hub keeps it, and forwards nothing.
   forwardToRobots(port: number, options?: { host?: string }): () => void;
+  // Says how the robot is where the server does not find it by itself, or
+  // finds it wrong (it reads the battery of a sensor_msgs/msg/BatteryState
+  // topic): read is called at most once a second while a phone lists the
+  // robot, and has a second to answer. Of several plugins, the first loaded to
+  // say something is believed.
+  provideStatus(read: () => RobotStatusFields | Promise<RobotStatusFields>): void;
   // Called when the server stops, before the node is destroyed
   onShutdown(callback: () => void | Promise<void>): void;
 }

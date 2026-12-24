@@ -5,39 +5,27 @@
 // the same way (dragNew), and dropped off the nodes go by the nearest one
 // that takes them. Pan, zoom and pinch as in the inspector.
 
-import { memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { memo, useEffect, useImperativeHandle, type Ref } from 'react';
 
 import { TreeIcon } from '../../icons.tsx';
-import { GAPS, Links, measure } from './BehaviorTreeGraph.tsx';
-import { dropTarget, newNodeTarget, type DropTarget, type EditorGraph as Graph, type GraphNode } from './editor_model.ts';
-import { layoutTree, type Box, type Direction } from './layout.ts';
+import { Links, nodeTextWidth } from './BehaviorTreeGraph.tsx';
+import { useEditorFocus, useEditorGraph, type EditorCard, type EditorGraphProps } from './editor_graph.ts';
+import type { DropTarget, GraphNode } from './editor_model.ts';
 import { usePanZoom, type Point } from './pan_zoom.ts';
 import { KindIcon, kindLabel } from './parts.tsx';
-
-// The empty tree's slot, where its first node goes
-const SLOT = -1;
-const SLOT_SIZE = { width: 150, height: 40 };
-const DOUBLE_TAP_MS = 400;
-// The problems' mark, and its gap (.bte-problem)
-const PROBLEM_PX = 22;
 
 export interface EditorGraphHandle {
   // Shows where a node of the palette dragged at the point of the page would
   // go, and returns it (null: nowhere); a null point ends the drag
   dragNew: (client: Point | null) => DropTarget | null;
+  // Double clicked on the properties, which came over the node clicked
+  tapAgain: () => void;
 }
 
-interface CardProps {
-  index: number;
+interface CardProps extends EditorCard {
   node: GraphNode;
-  box: Box;
-  selected: boolean;
   showPorts: boolean;
   vertical: boolean;
-  // Its children: -1 none, 0 shown, else folded away, how many nodes they are
-  folded: number;
-  dropInto: boolean;
-  dragged: boolean;
 }
 
 const Card = memo(function Card({ index, node, box, selected, showPorts, vertical, folded, dropInto, dragged }: CardProps) {
@@ -47,7 +35,7 @@ const Card = memo(function Card({ index, node, box, selected, showPorts, vertica
   const name = tree ? node.name || 'Unnamed' : node.name !== node.type ? node.name : '';
   const title = [
     tree ? `The tree ${node.name}` : `${kindLabel(node)}: ${node.type}${name ? ` “${name}”` : ''}`,
-    !tree && !node.model && 'Not in the node libraries',
+    node.from === null && 'Not in the node libraries',
     ...node.problems,
   ]
     .filter(Boolean)
@@ -56,7 +44,7 @@ const Card = memo(function Card({ index, node, box, selected, showPorts, vertica
     <div
       data-node={index}
       className={`bt-node bte-node${tree ? ' tree' : ''}${selected ? ' selected' : ''}${node.problems.length > 0 ? ' problem' : ''}${
-        !tree && !node.model ? ' unknown' : ''
+        node.from === null ? ' unknown' : ''
       }${dropInto ? ' drop-into' : ''}${dragged ? ' dragged' : ''}`}
       style={{ left: box.x, top: box.y, width: box.width, height: box.height }}
       title={title}
@@ -96,118 +84,22 @@ const Card = memo(function Card({ index, node, box, selected, showPorts, vertica
   );
 });
 
-export interface EditorGraphProps {
-  graph: Graph;
-  // Of the tree shown: another, a first view again
-  version: unknown;
-  direction: Direction;
-  showPorts: boolean;
-  // By key
-  folded: ReadonlySet<number>;
-  selected: number | null;
-  readOnly: boolean;
-  // Brings the node of the key into view, whenever seq changes
-  focus: { key: number; seq: number } | null;
-  // Fits the whole tree, whenever it changes
-  fitRequest: number;
-  // Of the right side, what the properties cover
-  covered: number;
-  onSelect: (key: number | null) => void;
-  // Double clicked
-  onOpen: (key: number) => void;
-  onFold: (key: number) => void;
-  onMove: (key: number, target: DropTarget) => void;
-  ref?: Ref<EditorGraphHandle>;
+// What is under the pointer: a node, or its fold's mark
+function touchedIn(target: Element): { node: number; fold: boolean } | null {
+  const mark = target.closest('[data-fold]');
+  const card = target.closest('[data-node]');
+  if (mark) {
+    return { node: Number(mark.getAttribute('data-fold')), fold: true };
+  }
+  return card && { node: Number(card.getAttribute('data-node')), fold: false };
 }
 
-export function EditorGraph({
-  graph,
-  version,
-  direction,
-  showPorts,
-  folded,
-  selected,
-  readOnly,
-  focus,
-  fitRequest,
-  covered,
-  onSelect,
-  onOpen,
-  onFold,
-  onMove,
-  ref,
-}: EditorGraphProps) {
+export function EditorGraph({ ref, ...props }: EditorGraphProps & { ref?: Ref<EditorGraphHandle> }) {
+  const { graph, version, direction, showPorts, covered } = props;
   const vertical = direction === 'vertical';
-  const { nodes, children } = graph;
-  const empty = children[0].length === 0;
-  // Room for the problems' mark
-  const sizes = useMemo(
-    () => measure(nodes, showPorts).map((size, index) => (nodes[index].problems.length > 0 ? { ...size, width: size.width + PROBLEM_PX } : size)),
-    [nodes, showPorts],
-  );
-  const layout = useMemo(
-    () =>
-      layoutTree(
-        [0],
-        (node) => (node === 0 && empty ? [SLOT] : node >= 0 && folded.has(nodes[node].key) ? [] : (children[node] ?? [])),
-        (node) => (node === SLOT ? SLOT_SIZE : sizes[node]),
-        direction,
-        GAPS,
-      ),
-    [nodes, children, empty, folded, sizes, direction],
-  );
-  // The nodes' boxes, without the slot
-  const boxes = useMemo(() => new Map([...layout.boxes].filter(([node]) => node !== SLOT)), [layout]);
-  const indices = useMemo(() => new Map(nodes.map((node, index) => [node.key, index])), [nodes]);
-  const subtreeSizes = useMemo(() => {
-    const counts = new Array<number>(nodes.length).fill(1);
-    for (let index = nodes.length - 1; index > 0; index--) {
-      counts[nodes[index].parent] += counts[index];
-    }
-    return counts;
-  }, [nodes]);
-
-  // What is dragged (the node moved, or -1 a new one), where it would go, and
-  // where it is
-  const [drag, setDrag] = useState<{ node: number; target: DropTarget | null; at: Point | null } | null>(null);
-  const lastTap = useRef<{ node: number; time: number } | null>(null);
-  const selectedIndex = selected === null ? null : (indices.get(selected) ?? null);
-
-  // Where a node dragged at the point would go: a node moved, only on a node;
-  // a new one (moved null), also by the nearest node off them
-  const targetAt = (point: Point, moved: number | null): DropTarget | null => {
-    const slot = layout.boxes.get(SLOT);
-    if (slot && (moved === null || (point.x >= slot.x && point.x <= slot.x + slot.width && point.y >= slot.y && point.y <= slot.y + slot.height))) {
-      return { parent: 0, index: 0, mode: 'into', node: 0 };
-    }
-    return moved === null ? newNodeTarget(graph, boxes, point, vertical) : dropTarget(graph, boxes, point, moved, vertical);
-  };
-
-  const keepRef = useRef<(node: number) => void>(() => {});
-  const onTap = (target: Element) => {
-    const toggle = target.closest('[data-fold]');
-    const card = target.closest('[data-node]');
-    if (toggle) {
-      const node = Number(toggle.getAttribute('data-fold'));
-      keepRef.current(node);
-      onFold(nodes[node].key);
-      return;
-    }
-    if (!card) {
-      lastTap.current = null;
-      onSelect(null);
-      return;
-    }
-    const node = Number(card.getAttribute('data-node'));
-    const now = performance.now();
-    if (lastTap.current?.node === node && now - lastTap.current.time < DOUBLE_TAP_MS) {
-      lastTap.current = null;
-      onOpen(nodes[node].key);
-    } else {
-      lastTap.current = { node, time: now };
-      onSelect(nodes[node].key);
-    }
-  };
+  const { nodes } = graph;
+  const shown = useEditorGraph(props, nodeTextWidth);
+  const { layout, slot, bar, ghost, dragging } = shown;
 
   const view = usePanZoom({
     layout,
@@ -215,131 +107,55 @@ export function EditorGraph({
     vertical,
     covered,
     version,
-    onTap,
+    onTap: (target, at) => shown.tap(view.graph, touchedIn(target), at),
     onPan: () => {},
-    onDragStart: (target) => {
-      const card = target.closest('[data-node]');
-      const node = card ? Number(card.getAttribute('data-node')) : 0;
-      if (readOnly || node <= 0) {
-        return false;
-      }
-      setDrag({ node, target: null, at: null });
-      return true;
-    },
-    onDragMove: (point) => setDrag((current) => current && { ...current, target: targetAt(point, current.node), at: point }),
-    onDragEnd: (point) => {
-      const moved = drag?.node;
-      setDrag(null);
-      const target = point && moved !== undefined ? targetAt(point, moved) : null;
-      if (moved !== undefined && target) {
-        onMove(nodes[moved].key, target);
-      }
-    },
+    onDragStart: (target) => shown.startDrag(touchedIn(target)?.node ?? null),
+    onDragMove: shown.dragTo,
+    onDragEnd: shown.drop,
   });
-  keepRef.current = view.keepInPlace;
+  useEditorFocus(view.graph, shown, props);
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      dragNew: (client) => {
-        const point = client && view.toLayout(client);
-        const target = point ? targetAt(point, null) : null;
-        setDrag(client ? { node: -1, target, at: null } : null);
-        return target;
-      },
-    }),
-    [view.toLayout, graph, boxes, layout, vertical],
-  );
+  useImperativeHandle(ref, () => ({
+    dragNew: (client) => shown.dragNew(client && view.toLayout(client), client !== null),
+    tapAgain: shown.tapAgain,
+  }));
 
   useEffect(() => {
-    if (!drag) {
+    if (!dragging) {
       return;
     }
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && (view.cancelDrag(), setDrag(null));
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        view.graph.cancelDrag();
+        shown.drop(null);
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drag !== null, view.cancelDrag]);
-
-  // Only when asked, not when the functions change
-  useEffect(() => {
-    const node = focus && indices.get(focus.key);
-    if (node !== undefined && node !== null) {
-      view.reveal([shownAs(node)], false);
-    }
-  }, [focus]);
-
-  useEffect(() => {
-    if (selectedIndex !== null && covered > 0) {
-      view.reveal([shownAs(selectedIndex)], false);
-    }
-  }, [selectedIndex, covered]);
-
-  useEffect(() => {
-    if (fitRequest > 0) {
-      view.fit(true);
-    }
-  }, [fitRequest]);
-
-  // The node shown for each: itself, or the outermost folded one above it
-  function shownAs(node: number): number {
-    let shown = node;
-    for (let parent = nodes[node].parent; parent >= 0; parent = nodes[parent].parent) {
-      if (folded.has(nodes[parent].key)) {
-        shown = parent;
-      }
-    }
-    return shown;
-  }
-
-  const target = drag?.target ?? null;
-  // Beside a node: a bar in the gap
-  let bar: Box | null = null;
-  if (target && target.mode !== 'into') {
-    const box = layout.boxes.get(target.node)!;
-    const gap = GAPS.siblings / 2;
-    bar = vertical
-      ? { x: target.mode === 'before' ? box.x - gap - 2 : box.x + box.width + gap - 2, y: box.y, width: 4, height: box.height }
-      : { x: box.x, y: target.mode === 'before' ? box.y - gap - 2 : box.y + box.height + gap - 2, width: box.width, height: 4 };
-  }
-  const slot = layout.boxes.get(SLOT);
-  const ghost = drag && drag.node > 0 && drag.at ? layout.boxes.get(drag.node) : undefined;
+  }, [dragging, view.graph]);
 
   return (
-    <div ref={view.viewportRef} className={`bt-graph bte-graph${drag ? ' dragging' : ''}`} {...view.handlers}>
+    <div ref={view.viewportRef} className={`bt-graph bte-graph${dragging ? ' dragging' : ''}`} {...view.handlers}>
       <div ref={view.layerRef} className="bt-layer" style={{ width: layout.width, height: layout.height }}>
-        <Links links={layout.links.filter((link) => link.child !== SLOT)} running="" width={layout.width} height={layout.height} />
+        <Links links={shown.links} running="" width={layout.width} height={layout.height} />
         {slot && (
-          <div
-            className={`bte-slot${target?.node === 0 ? ' drop-into' : ''}`}
-            style={{ left: slot.x, top: slot.y, width: slot.width, height: slot.height }}
-          >
-            {readOnly ? 'Empty' : 'Add a node from the palette'}
+          <div className={`bte-slot${shown.dropIntoSlot ? ' drop-into' : ''}`} style={{ left: slot.x, top: slot.y, width: slot.width, height: slot.height }}>
+            Add a node from the palette
           </div>
         )}
-        {[...boxes].map(([index, box]) => (
-          <Card
-            key={nodes[index].key}
-            index={index}
-            node={nodes[index]}
-            box={box}
-            selected={selectedIndex === index}
-            showPorts={showPorts}
-            vertical={vertical}
-            folded={children[index].length === 0 || index === 0 ? -1 : folded.has(nodes[index].key) ? subtreeSizes[index] - 1 : 0}
-            dropInto={target?.mode === 'into' && target.node === index && index !== 0}
-            dragged={drag?.node === index}
-          />
+        {shown.cards.map((card) => (
+          <Card key={nodes[card.index].key} {...card} node={nodes[card.index]} showPorts={showPorts} vertical={vertical} />
         ))}
         {bar && <div className="bte-drop-bar" style={{ left: bar.x, top: bar.y, width: bar.width, height: bar.height }} />}
-        {ghost && drag?.at && (
+        {ghost && (
           <div
-            className={`bt-node bte-ghost${target ? '' : ' nowhere'}`}
-            style={{ left: drag.at.x - ghost.width / 2, top: drag.at.y - ghost.height / 2, width: ghost.width, height: ghost.height }}
+            className={`bt-node bte-ghost${ghost.goes ? '' : ' nowhere'}`}
+            style={{ left: ghost.box.x, top: ghost.box.y, width: ghost.box.width, height: ghost.box.height }}
           >
             <div className="bt-node-head">
-              <KindIcon node={nodes[drag.node]} />
+              <KindIcon node={nodes[ghost.index]} />
               <div className="bt-node-labels">
-                <span className="bt-node-type">{nodes[drag.node].type}</span>
+                <span className="bt-node-type">{nodes[ghost.index].type}</span>
               </div>
             </div>
           </div>

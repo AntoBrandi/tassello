@@ -9,7 +9,6 @@
 
 import {
   forwardRef,
-  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -22,22 +21,20 @@ import {
 } from 'react';
 
 import { ArrowDownToLineIcon, CloseIcon } from '../../icons.tsx';
-import { notify } from '../../notifications.tsx';
-import { commentOf, tokenizeLine, type Language } from './highlight.ts';
-import type { FileManagerAction, TextTab } from './session.ts';
+import { firstMatchFrom, Highlighter, linePieces, TAB_SIZE, visualColumn, type Piece } from './code_view.ts';
+import type { ReadTab } from './documents.ts';
+import { FIND_OPTIONS, useFind, type Finder } from './find.ts';
+import { commentOf } from './highlight.ts';
+import type { FileManagerAction } from './session.ts';
 import {
   diffText,
-  findMatches,
   indentLines,
   indentText,
   lineAt,
   lineStarts,
   newLine,
-  replaceAll,
-  replacementAt,
   toggleComment,
   type EditKind,
-  type SearchOptions,
   type Selection,
 } from './text_edit.ts';
 
@@ -45,12 +42,8 @@ import {
 const LINE_PX = 20;
 const PAD_Y = 6;
 const PAD_X = 10;
-const TAB_SIZE = 4;
 // Lines drawn beyond those in sight, above and below
 const OVERSCAN = 30;
-// Files longer than this are not highlighted: every change would read them
-// again from the line changed
-const MAX_HIGHLIGHTED_LINES = 50_000;
 
 export interface TextEditorHandle {
   focus: () => void;
@@ -59,141 +52,25 @@ export interface TextEditorHandle {
   find: (replace: boolean) => void;
 }
 
-interface Find {
-  open: boolean;
-  replace: boolean;
-  query: string;
-  replacement: string;
-  options: SearchOptions;
+function pieceView({ at, text, token, match, current }: Piece): ReactNode {
+  const className = `${token ? `fm-t-${token}` : ''}${match ? ` fm-match${current ? ' current' : ''}` : ''}`;
+  return className ? (
+    <span key={at} className={className}>
+      {text}
+    </span>
+  ) : (
+    text
+  );
 }
 
-// Kept across the files and their tabs: what was searched last
-let lastFind: Find = {
-  open: false,
-  replace: false,
-  query: '',
-  replacement: '',
-  options: { caseSensitive: false, regex: false, wholeWord: false },
-};
-
-// The states of the lines' starts, computed up to where they were needed,
-// again from the first line changed
-interface Highlighting {
-  language: Language;
-  lines: string[];
-  states: number[];
-}
-
-function statesUpTo(cache: Highlighting, language: Language, lines: string[], last: number): number[] {
-  if (language === 'plain') {
-    // No construct over lines
-    cache.language = language;
-    return [];
-  }
-  if (cache.language !== language) {
-    cache.language = language;
-    cache.states = [0];
-  } else if (cache.lines !== lines) {
-    const known = Math.min(cache.lines.length, lines.length, cache.states.length - 1);
-    let same = 0;
-    while (same < known && cache.lines[same] === lines[same]) {
-      same++;
-    }
-    cache.states.length = same + 1;
-  }
-  cache.lines = lines;
-  for (let index = cache.states.length - 1; index < Math.min(last, lines.length); index++) {
-    cache.states.push(tokenizeLine(language, lines[index], cache.states[index]).state);
-  }
-  return cache.states;
-}
-
-// The column of an offset into a line, tabs expanded
-function visualColumn(line: string, offset: number): number {
-  let column = 0;
-  for (let index = 0; index < offset && index < line.length; index++) {
-    column = line[index] === '\t' ? (Math.floor(column / TAB_SIZE) + 1) * TAB_SIZE : column + 1;
-  }
-  return column;
-}
-
-// A line, its tokens' colours and the matches marked
-function renderLine(
-  line: string,
-  start: number,
-  spans: [number, string][],
-  matches: [number, number][],
-  current: number,
-  firstMatch: number,
-): ReactNode[] {
-  const parts: ReactNode[] = [];
-  let at = 0;
-  let match = firstMatch;
-  for (const [length, token] of spans) {
-    const end = at + length;
-    // Cut where the matches start and end
-    while (at < end) {
-      while (match < matches.length && matches[match][1] - start <= at) {
-        match++;
-      }
-      const marked = match < matches.length && matches[match][0] - start <= at;
-      const until = marked
-        ? Math.min(end, matches[match][1] - start)
-        : Math.min(end, match < matches.length ? Math.max(at + 1, matches[match][0] - start) : end);
-      const className = `${token ? `fm-t-${token}` : ''}${marked ? ` fm-match${match === current ? ' current' : ''}` : ''}`;
-      const text = line.slice(at, until);
-      parts.push(className ? (
-        <span key={at} className={className}>
-          {text}
-        </span>
-      ) : (
-        text
-      ));
-      at = until;
-    }
-  }
-  return parts;
-}
-
-function FindBar({
-  find,
-  count,
-  current,
-  capped,
-  error,
-  readOnly,
-  inputRef,
-  onChange,
-  onStep,
-  onReplace,
-  onReplaceAll,
-  onClose,
-}: {
-  find: Find;
-  count: number;
-  current: number;
-  capped: boolean;
-  error: string | null;
+function FindBar({ finder, readOnly, inputRef, onClose }: {
+  finder: Finder;
   readOnly: boolean;
   inputRef: RefObject<HTMLInputElement | null>;
-  onChange: (find: Find) => void;
-  onStep: (step: 1 | -1) => void;
-  onReplace: () => void;
-  onReplaceAll: () => void;
   onClose: () => void;
 }) {
-  const option = (key: keyof SearchOptions, label: string, title: string) => (
-    <button
-      type="button"
-      className="overlay-button fm-find-option"
-      aria-pressed={find.options[key]}
-      title={title}
-      aria-label={title}
-      onClick={() => onChange({ ...find, options: { ...find.options, [key]: !find.options[key] } })}
-    >
-      {label}
-    </button>
-  );
+  const { find, setFind: onChange, matches, error, status, step: onStep, replaceOne: onReplace, replaceEvery: onReplaceAll } = finder;
+  const count = matches.length;
   const keys = (event: KeyboardEvent<HTMLInputElement>, replacing: boolean) => {
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -211,13 +88,6 @@ function FindBar({
       onClose();
     }
   };
-  const status = error
-    ? 'Invalid'
-    : !find.query
-      ? ''
-      : count === 0
-        ? 'Not found'
-        : `${current >= 0 ? `${(current + 1).toLocaleString()} of ` : ''}${count.toLocaleString()}${capped ? '+' : ''}`;
   return (
     <div className="fm-find" role="search">
       <div className="fm-find-row">
@@ -234,9 +104,19 @@ function FindBar({
           />
           <span className="fm-find-count">{status}</span>
         </label>
-        {option('caseSensitive', 'Aa', 'Match case')}
-        {option('wholeWord', 'W', 'Whole words')}
-        {option('regex', '.*', 'Regular expression')}
+        {FIND_OPTIONS.map(({ key, label, title }) => (
+          <button
+            key={key}
+            type="button"
+            className="overlay-button fm-find-option"
+            aria-pressed={find.options[key]}
+            title={title}
+            aria-label={title}
+            onClick={() => onChange({ ...find, options: { ...find.options, [key]: !find.options[key] } })}
+          >
+            {label}
+          </button>
+        ))}
         <button type="button" className="overlay-button" title="Previous (Shift+Enter)" aria-label="Previous" disabled={count === 0} onClick={() => onStep(-1)}>
           <ArrowDownToLineIcon width={16} height={16} style={{ transform: 'scaleY(-1)' }} />
         </button>
@@ -285,7 +165,7 @@ function FindBar({
 }
 
 interface Props {
-  tab: TextTab & { text: string };
+  tab: ReadTab;
   wrap: boolean;
   readOnly: boolean;
   dispatch: (action: FileManagerAction) => void;
@@ -310,23 +190,12 @@ export const TextEditor = forwardRef<TextEditorHandle, Props>(function TextEdito
   const scroll = useRef(tab.scroll);
   const selection = useRef(tab.selection);
   const charWidth = useRef(7.8);
-  const highlighting = useRef<Highlighting>({ language, lines: [], states: [0] });
+  const [highlighter] = useState(() => new Highlighter());
   const frame = useRef(0);
   const [range, setRange] = useState({ first: 0, last: 60 });
-  const [find, setFind] = useState<Find>({ ...lastFind, open: false });
-  const [current, setCurrent] = useState(-1);
 
   const lines = useMemo(() => text.split('\n'), [text]);
   const starts = useMemo(() => lineStarts(text), [text]);
-  const search = useMemo(
-    () => (find.open && find.query ? findMatches(text, find.query, find.options) : { matches: [], error: null, capped: false }),
-    [find.open, find.query, find.options, text],
-  );
-  const { matches } = search;
-
-  useEffect(() => {
-    lastFind = find;
-  }, [find]);
 
   // Where the view is: the overlay and the gutter follow the textarea, and
   // the lines drawn are those in sight
@@ -477,11 +346,12 @@ export const TextEditor = forwardRef<TextEditorHandle, Props>(function TextEdito
     edit(text.slice(0, start) + inserted + text.slice(end), { start: at, end: at }, kind);
   };
 
+  const finder = useFind({ text, readOnly, selection: () => selection.current, select: programSelect, reveal, edit });
+  const { find, matches, current } = finder;
+
   const openFind = (replace: boolean) => {
     const area = areaRef.current;
-    const chosen = area ? text.slice(area.selectionStart, area.selectionEnd) : '';
-    const query = chosen && !chosen.includes('\n') ? (find.options.regex ? chosen.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : chosen) : find.query;
-    setFind({ ...find, open: true, replace: replace || (find.open && find.replace), query });
+    finder.start(area ? text.slice(area.selectionStart, area.selectionEnd) : '', replace);
     requestAnimationFrame(() => {
       findRef.current?.focus();
       findRef.current?.select();
@@ -489,71 +359,8 @@ export const TextEditor = forwardRef<TextEditorHandle, Props>(function TextEdito
   };
 
   const closeFind = () => {
-    setFind({ ...find, open: false });
-    setCurrent(-1);
+    finder.stop();
     areaRef.current?.focus({ preventScroll: true });
-  };
-
-  // The match after (or before) the caret, selected
-  const step = (direction: 1 | -1) => {
-    if (matches.length === 0) {
-      return;
-    }
-    const caret = direction > 0 ? selection.current.end : selection.current.start;
-    let index: number;
-    if (current >= 0 && matches[current][0] === selection.current.start && matches[current][1] === selection.current.end) {
-      index = (current + direction + matches.length) % matches.length;
-    } else if (direction > 0) {
-      index = matches.findIndex(([start]) => start >= caret);
-      index = index < 0 ? 0 : index;
-    } else {
-      index = matches.findLastIndex(([, end]) => end <= caret);
-      index = index < 0 ? matches.length - 1 : index;
-    }
-    setCurrent(index);
-    programSelect({ start: matches[index][0], end: matches[index][1] });
-  };
-
-  // The query typed: the first match from the caret
-  useEffect(() => {
-    if (!find.open || matches.length === 0) {
-      setCurrent(-1);
-      return;
-    }
-    const index = matches.findIndex(([start]) => start >= selection.current.start);
-    const chosen = index < 0 ? 0 : index;
-    setCurrent(chosen);
-    reveal(matches[chosen][0]);
-  }, [find.query, find.options, find.open]);
-
-  const replaceOne = () => {
-    const match = matches[current];
-    if (!match || readOnly) {
-      step(1);
-      return;
-    }
-    const replacement = replacementAt(text, match[0], find.query, find.replacement, find.options);
-    if (replacement === null) {
-      return;
-    }
-    const at = match[0] + replacement.length;
-    edit(text.slice(0, match[0]) + replacement + text.slice(match[1]), { start: at, end: at });
-  };
-
-  const replaceEvery = () => {
-    if (readOnly) {
-      return;
-    }
-    try {
-      const result = replaceAll(text, find.query, find.replacement, find.options);
-      if (result.count > 0) {
-        const at = Math.min(selection.current.start, result.text.length);
-        edit(result.text, { start: at, end: at });
-        notify(`Replaced ${result.count.toLocaleString()} ${result.count === 1 ? 'match' : 'matches'}`);
-      }
-    } catch (e) {
-      notify(`Not replaced: ${e instanceof Error ? e.message : e}`, 'error');
-    }
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -575,7 +382,7 @@ export const TextEditor = forwardRef<TextEditorHandle, Props>(function TextEdito
     } else if (mod && key === 'h') {
       run(() => openFind(true));
     } else if ((mod && key === 'g') || event.key === 'F3') {
-      run(() => (find.open && find.query ? step(event.shiftKey ? -1 : 1) : openFind(false)));
+      run(() => (find.open && find.query ? finder.step(event.shiftKey ? -1 : 1) : openFind(false)));
     } else if (mod && key === 'i') {
       run(onGoToLine);
     } else if (event.key === 'Escape' && find.open) {
@@ -643,36 +450,22 @@ export const TextEditor = forwardRef<TextEditorHandle, Props>(function TextEdito
     frame.current = requestAnimationFrame(() => dispatch({ type: 'view', id, selection: selection.current }));
   };
 
-  const highlighted = lines.length <= MAX_HIGHLIGHTED_LINES ? language : 'plain';
   const caretLine = lineAt(starts, tab.selection.end);
   const first = Math.min(range.first, lines.length);
   const last = Math.min(range.last, lines.length);
-  const states = wrap ? [] : statesUpTo(highlighting.current, highlighted, lines, last);
   const lineViews: ReactNode[] = [];
   const numbers: ReactNode[] = [];
   if (!wrap) {
-    // The first match that may be on the first line drawn
-    let low = 0;
-    let high = matches.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (matches[middle][1] <= starts[first]) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    let match = low;
+    let match = firstMatchFrom(matches, starts[first]);
     for (let index = first; index < last; index++) {
       const line = lines[index];
       const start = starts[index];
       while (match < matches.length && matches[match][1] <= start) {
         match++;
       }
-      const { spans } = tokenizeLine(highlighted, line, states[index] ?? 0);
       lineViews.push(
         <div key={index} className="fm-line" style={{ top: PAD_Y + index * LINE_PX }}>
-          {renderLine(line, start, spans, matches, current, match)}
+          {linePieces(line, start, highlighter.spans(language, lines, index), matches, current, match).map(pieceView)}
         </div>,
       );
       numbers.push(
@@ -696,22 +489,7 @@ export const TextEditor = forwardRef<TextEditorHandle, Props>(function TextEdito
 
   return (
     <div className="fm-editor">
-      {find.open && (
-        <FindBar
-          find={find}
-          count={matches.length}
-          current={current}
-          capped={search.capped}
-          error={search.error}
-          readOnly={readOnly}
-          inputRef={findRef}
-          onChange={setFind}
-          onStep={step}
-          onReplace={replaceOne}
-          onReplaceAll={replaceEvery}
-          onClose={closeFind}
-        />
-      )}
+      {find.open && <FindBar finder={finder} readOnly={readOnly} inputRef={findRef} onClose={closeFind} />}
       <div
         className={`fm-text${wrap ? ' wrap' : ''}`}
         style={{ '--fm-gutter': `${String(lines.length).length + 2}ch`, '--fm-tab': TAB_SIZE } as CSSProperties}

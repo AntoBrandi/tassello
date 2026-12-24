@@ -5,6 +5,7 @@
 
 import { builtinModels, EXPLICIT, guessKind, readModels, type BtNodeModel, type ModelElement } from '../../../shared/bt_nodes.ts';
 import type { BtNodeKind, BtNodeLibrary } from '../../../shared/protocol.ts';
+import { baseName } from '../rosbags/model.ts';
 import type { Box } from './layout.ts';
 import {
   createNode,
@@ -136,6 +137,8 @@ export interface GraphNode {
   parent: number;
   ports: Record<string, string>;
   model: CatalogEntry | null;
+  // What knows it: a library, or the file of a subtree's tree. null: nothing does
+  from: string | null;
   // How many children it takes
   capacity: number;
   // What is wrong with it
@@ -157,6 +160,12 @@ const KIND_NAMES: Record<BtNodeKind, string> = {
   subtree: 'A subtree',
 };
 
+// Which file a tree is in
+export function treeSource({ treeFiles }: Catalog, id: string): string {
+  const file = treeFiles.get(id);
+  return file ? baseName(file) : 'This file';
+}
+
 // The tree's nodes, depth first from the tree itself
 export function treeGraph(tree: XmlNode, catalog: Catalog): EditorGraph {
   const nodes: GraphNode[] = [];
@@ -173,6 +182,7 @@ export function treeGraph(tree: XmlNode, catalog: Catalog): EditorGraph {
       parent,
       ports: {},
       model: null,
+      from: 'This file',
       capacity: 1,
       problems: [],
     };
@@ -180,18 +190,19 @@ export function treeGraph(tree: XmlNode, catalog: Catalog): EditorGraph {
       const type = nodeType(node);
       const model = catalog.byId.get(type) ?? null;
       const explicit = EXPLICIT[node.name];
+      const { ID: id } = node.attributes;
       const kind = explicit === 'subtree' ? 'subtree' : (model?.model.kind ?? explicit ?? guessKind(type, kids.length));
       Object.assign(graphNode, {
         type,
-        name: node.attributes.name ?? (kind === 'subtree' ? (node.attributes.ID ?? type) : type),
+        name: node.attributes.name ?? (kind === 'subtree' ? (id ?? type) : type),
         kind,
         ports: nodePorts(node),
         model,
+        from: model?.library ?? (kind === 'subtree' && id && catalog.trees.includes(id) ? treeSource(catalog, id) : null),
         // What it is not known: as many as it has, if any
         capacity: !model && !explicit && kids.length > 0 ? Infinity : kind === 'control' ? Infinity : kind === 'decorator' ? 1 : 0,
       });
       if (kind === 'subtree') {
-        const id = node.attributes.ID;
         if (!id) {
           graphNode.problems.push('No subtree: set its ID');
         } else if (!catalog.trees.includes(id)) {

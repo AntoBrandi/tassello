@@ -46,11 +46,11 @@ export function freeSpot(widgets: WidgetInstance[], size: { w: number; h: number
 }
 
 // CSS position of a rect on the board, of cells of that size
-export function place(rect: Rect, cell = CELL): { left: number; top: number; width: number; height: number } {
+export function place(rect: Rect, cell = CELL, row = cell): { left: number; top: number; width: number; height: number } {
   return {
     left: rect.x * cell + GAP / 2,
-    top: rect.y * cell + GAP / 2,
+    top: rect.y * row + GAP / 2,
     width: rect.w * cell - GAP,
-    height: rect.h * cell - GAP,
+    height: rect.h * row - GAP,
   };
 }

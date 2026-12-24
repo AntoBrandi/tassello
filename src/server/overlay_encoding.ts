@@ -5,12 +5,13 @@
 // where it looks.
 
 import { transformPoint, type Transform } from './transforms.ts';
+import type { Stamp } from './util.ts';
 
 // Denser scans are thinned out: a page draws them, it does not measure them
 export const MAX_SCAN_POINTS = 1440;
 
 export interface LaserScanMessage {
-  header: { frame_id: string };
+  header: { frame_id: string; stamp?: Stamp };
   angle_min: number;
   angle_increment: number;
   range_min: number;
@@ -19,7 +20,7 @@ export interface LaserScanMessage {
 }
 
 export interface PolygonMessage {
-  header: { frame_id: string };
+  header: { frame_id: string; stamp?: Stamp };
   polygon: { points: { x: number; y: number; z: number }[] };
 }
 

@@ -273,11 +273,11 @@ Notes on some of them:
 
   The laser scan (`sensor_msgs/LaserScan`, `/scan`) is the quickest check of the localization:
   its points fall on the map's walls when the robot is where the map frame says. Each scan is put
-  in the map frame by TF as it arrives, on the server, in 3D (a lidar mounted upside down or
-  tilted lands where it looks), its points without a return left out, at most 5 a second; a scan
+  in the map frame by TF as it was when the scan was taken, on the server, in 3D (a lidar mounted
+  upside down or tilted lands where it looks), its points without a return left out, at most 5 a second; a scan
   no longer coming turns gray after 1.5 s. The robot is drawn with the footprint Nav2's costmaps
   use (`geometry_msgs/PolygonStamped`, `/local_costmap/published_footprint`), put in the robot's
-  frame as it arrives and drawn where the robot is now, so that it moves with it; a circle
+  frame as it was then and drawn where the robot is now, so that it moves with it; a circle
   without it, or zoomed out too far to see it. What cannot be shown, e.g. a scan whose frame TF
   does not connect to the map, is said above the robot's pose.
 - **Robot Viewer** loads the meshes of the description from the robot's ROS packages
@@ -717,9 +717,9 @@ Plugins are found:
   Tassello (e.g. both with `npm install -g`) or in the working directory's `node_modules`.
 
 A plugin can also add status widgets to the status bar (a battery's charge, a robot's mode),
-displays to the Robot Viewer (a robot's own messages in 3D, as RViz's display plugins), give
-Tassello's widgets and displays new defaults (a robot's topic names and speed limits) and ship
-example panels.
+displays to the Robot Viewer (a robot's own messages in 3D, as RViz's display plugins), draw its
+widgets natively on phones, give Tassello's widgets and displays new defaults (a robot's topic
+names and speed limits) and ship example panels.
 See **[docs/plugins.md](docs/plugins.md)**.
 
 ## Security
@@ -760,6 +760,13 @@ of which it keeps only a hash, as of the sessions. A hub's users act on the robo
 refused, even with `--anonymous-role viewer`, and removing a token, or lowering its role, closes
 its hubs' connections. A hub's buttons run their commands on a robot only with an administrator's
 token of it.
+
+**Phones** may keep a key of their own instead of signing in: added with a code shown on the page
+(the account menu, *Phones…*), each acts as its user until it is removed there, the user's password
+changes, or it is not used for 90 days. It is for a
+[native app](https://github.com/AntoBrandi/tassello-mobile), in the making: see
+[docs/mobile.md](docs/mobile.md). The robot announces itself to phones on its network (mDNS,
+`_tassello._tcp`), under `--name` or the computer's name; `--no-announce` turns that off.
 
 How it is protected:
 
@@ -892,8 +899,8 @@ Safety and bandwidth are the server's concern:
 
 ```bash
 git clone https://github.com/AntoBrandi/tassello && cd tassello
-npm install
-npm run build        # the page (dist/www), the server and the plugin API (dist/)
+npm install && npm install --prefix mobile
+npm run build        # the page (dist/www), phones' widgets (dist/mobile), the server and the plugin API (dist/)
 npm run server       # the server from its sources, with ROS sourced: http://localhost:8080
 npm run dev          # the page, reloaded on every change, at http://localhost:5173
 npm run typecheck
@@ -911,6 +918,8 @@ by default: point it at a robot to work on the page against the real thing.
   `tassello/server`.
 - `src/shared/`: what both sides agree on: the panels and the WebSocket protocol (`protocol.ts`).
 - `src/vite/`: the Vite plugin that builds plugins, `tassello/vite`.
+- `mobile/`: the panels and widgets of the app for phones, which the robot gives it
+  ([docs/mobile.md](docs/mobile.md)). A package of its own, for React Native's types.
 - `template/`: what `tassello create-plugin` copies.
 
 To add a widget to Tassello itself, write it in `src/client/widgets/` like `ButtonWidget.tsx` and

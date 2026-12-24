@@ -6,6 +6,7 @@
 
 import type { PointsChannel } from '../shared/protocol.ts';
 import type { LaserScanMessage } from './overlay_encoding.ts';
+import type { Stamp } from './util.ts';
 
 export interface ScanMessage extends LaserScanMessage {
   intensities?: ArrayLike<number>;
@@ -19,7 +20,7 @@ export interface PointFieldMessage {
 }
 
 export interface PointCloud2Message {
-  header: { frame_id: string };
+  header: { frame_id: string; stamp?: Stamp };
   height: number;
   width: number;
   fields: PointFieldMessage[];

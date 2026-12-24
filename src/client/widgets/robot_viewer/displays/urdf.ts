@@ -7,6 +7,7 @@
 import {
   ConeGeometry,
   CylinderGeometry,
+  FileLoader,
   Group,
   LoadingManager,
   Mesh,
@@ -17,10 +18,11 @@ import {
 } from 'three';
 import { ColladaLoader } from 'three/examples/jsm/loaders/ColladaLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
-import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import URDFLoader, { type URDFJoint, type URDFLink, type URDFRobot } from 'urdf-loader';
 
 import type { TargetApi } from '../../../api.ts';
+import { inTurns, measure, readStl } from './mesh_files.ts';
 
 // Without one given, the API of the shown panel's target (shownApi): for the
 // plugins' displays of before, which do not give their viewer's (a display's
@@ -43,45 +45,67 @@ export function resourceUrl(url: string, api: TargetApi): string {
 
 // A mesh, from the robot's packages: STL and OBJ of the material given,
 // Collada with its own. Rejects if it cannot be loaded.
-export function loadMeshResource(url: string, material: Material, api: TargetApi): Promise<Object3D> {
-  return new Promise((resolve, reject) => {
-    loadMesh(resourceUrl(url, api), new LoadingManager(), material, (mesh, error) =>
-      error ? reject(error) : resolve(mesh),
-    );
-  });
+export async function loadMeshResource(url: string, material: Material, api: TargetApi): Promise<Object3D> {
+  return (await readMesh(resourceUrl(url, api), new LoadingManager()))(material);
 }
 
-type MeshDone = (mesh: Object3D, error?: Error) => void;
+// What a mesh's file gives: a mesh of the material, unless it has its own. All
+// those made share the file's geometries.
+type MeshFile = (material: Material) => Object3D;
 
-function loadMesh(url: string, manager: LoadingManager, material: Material, done: MeshDone): void {
-  const fail = (error: unknown) => done(null as unknown as Object3D, error instanceof Error ? error : new Error(String(error)));
+async function readMesh(url: string, manager: LoadingManager): Promise<MeshFile> {
   const extension = url.split('?')[0].split('.').pop()?.toLowerCase();
   if (extension === 'stl') {
-    new STLLoader(manager).load(url, (geometry) => done(new Mesh(geometry, material)), undefined, fail);
-  } else if (extension === 'dae') {
-    // Collada meshes carry their own materials
-    new ColladaLoader(manager).load(
-      url,
-      (collada) => (collada ? done(collada.scene) : fail(new Error(`Invalid Collada file ${url}`))),
-      undefined,
-      fail,
-    );
-  } else if (extension === 'obj') {
-    new OBJLoader(manager).load(
-      url,
-      (group) => {
-        group.traverse((child) => {
-          if (child instanceof Mesh) {
-            child.material = material;
-          }
-        });
-        done(group);
-      },
-      undefined,
-      fail,
-    );
-  } else {
-    fail(new Error(`No loader for ${url}`));
+    const data = await new FileLoader(manager).setResponseType('arraybuffer').loadAsync(url);
+    const geometry = await inTurns(readStl(data as ArrayBuffer));
+    return (material) => new Mesh(geometry, material);
+  }
+  if (extension === 'dae') {
+    const collada = await new ColladaLoader(manager).loadAsync(url);
+    if (!collada) {
+      throw new Error(`Invalid Collada file ${url}`);
+    }
+    await measured(collada.scene);
+    return copiesOf(collada.scene);
+  }
+  if (extension === 'obj') {
+    const group = await new OBJLoader(manager).loadAsync(url);
+    await measured(group);
+    const copy = copiesOf(group);
+    return (material) => {
+      const object = copy();
+      for (const mesh of meshesOf(object)) {
+        mesh.material = material;
+      }
+      return object;
+    };
+  }
+  throw new Error(`No loader for ${url}`);
+}
+
+function meshesOf(object: Object3D): Mesh[] {
+  const meshes: Mesh[] = [];
+  object.traverse((child) => {
+    if (child instanceof Mesh) {
+      meshes.push(child);
+    }
+  });
+  return meshes;
+}
+
+// The object itself, then copies
+function copiesOf(object: Object3D): () => Object3D {
+  let given = false;
+  return () => {
+    const copy = given ? clone(object) : object;
+    given = true;
+    return copy;
+  };
+}
+
+async function measured(object: Object3D): Promise<void> {
+  for (const { geometry } of meshesOf(object)) {
+    await inTurns(measure(geometry));
   }
 }
 
@@ -127,16 +151,26 @@ export function loadRobot(
   // A package's folder: its files' URLs without their path
   loader.packages = (name: string) => api.packageUrl(name, '').replace(/\/$/, '');
   const failed: string[] = [];
+  // By URL: a robot's wheels are often one file
+  const files = new Map<string, Promise<MeshFile>>();
   let meshes = 0;
-  loader.loadMeshCb = (url, meshManager, material, done) => {
+  let loaded = 0;
+  loader.loadMeshCb = async (url, _manager, material, done) => {
+    const from = meshUrl(url, api);
     meshes++;
-    loadMesh(meshUrl(url, api), meshManager, material, (mesh, error) => {
-      if (error) {
-        failed.push(url);
-      }
-      done(mesh, error);
-      onMesh();
-    });
+    // Until it is in the robot: the manager knows of its file only
+    manager.itemStart(url);
+    try {
+      const file = files.get(from) ?? readMesh(from, manager);
+      files.set(from, file);
+      done((await file)(material));
+    } catch (e) {
+      failed.push(url);
+      done(null as unknown as Object3D, e instanceof Error ? e : new Error(String(e)));
+    }
+    onMesh();
+    onProgress(++loaded, meshes);
+    manager.itemEnd(url);
   };
   const robot = loader.parse(resolveMaterials(urdf));
   if (Object.keys(robot.links).length === 0) {
@@ -148,11 +182,7 @@ export function loadRobot(
   return {
     robot,
     meshes: new Promise((resolve) => {
-      manager.onProgress = (_url, loaded, total) => onProgress(loaded, total);
       manager.onLoad = () => resolve(failed);
-      manager.onError = () => {
-        // Reported by the mesh's own callback; onLoad still comes
-      };
     }),
   };
 }

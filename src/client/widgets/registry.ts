@@ -23,7 +23,7 @@ import { fleetWidget } from './fleet/FleetWidget.tsx';
 import { imageWidget } from './ImageWidget.tsx';
 import { logsWidget } from './logs/LogsWidget.tsx';
 import { monitorWidget } from './monitor/MonitorWidget.tsx';
-import { navigationWidget } from './NavigationWidget.tsx';
+import { navigationWidget } from './navigation/NavigationWidget.tsx';
 import { networkingWidget } from './networking/NetworkingWidget.tsx';
 import { parametersWidget } from './parameters/ParametersWidget.tsx';
 import { plotWidget } from './plot/PlotWidget.tsx';

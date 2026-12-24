@@ -1,0 +1,19 @@
+{
+  // Type checking only: Vite builds it. The page's modules it shares know the
+  // browser's types.
+  "compilerOptions": {
+    "target": "es2022",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "types": ["node"],
+    "paths": { "tassello/host": ["./src/host.d.ts"], "tassello/gl": ["./src/gl.d.ts"] },
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "demo", "vite.config.ts", "vite.demo.config.ts"]
+}

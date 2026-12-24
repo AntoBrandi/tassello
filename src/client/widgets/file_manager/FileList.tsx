@@ -18,8 +18,9 @@ import {
 } from 'react';
 
 import type { FsEntry } from '../../../shared/file_manager.ts';
-import { ArchiveIcon, CodeIcon, FileIcon, FileTextIcon, FilmIcon, FolderIcon, ImageIcon, LinkIcon, MoreIcon, TerminalIcon } from '../../icons.tsx';
-import { fileType, formatDate, formatSize, typeLabel, type FileType, type Row, type Sort, type SortKey } from './model.ts';
+import { LinkIcon, MoreIcon } from '../../icons.tsx';
+import { entryIcon } from './entry_icon.ts';
+import { formatDate, formatSize, SORTS, typeLabel, type Row, type Sort, type SortKey } from './model.ts';
 
 // Of a row, as the stylesheet has it
 export const ROW_PX = 28;
@@ -27,20 +28,8 @@ const INDENT_PX = 16;
 // Drawn beyond those in sight, above and below
 const OVERSCAN = 10;
 
-const ICONS: Record<FileType, typeof FileIcon> = {
-  folder: FolderIcon,
-  bag: FilmIcon,
-  text: FileTextIcon,
-  image: ImageIcon,
-  archive: ArchiveIcon,
-  media: FilmIcon,
-  program: TerminalIcon,
-  other: FileIcon,
-};
-
 export function EntryIcon({ entry, size = 16 }: { entry: Pick<FsEntry, 'name' | 'kind' | 'bag' | 'mode' | 'link'>; size?: number }) {
-  const type = entry.kind === 'other' ? 'other' : fileType(entry);
-  const Icon = type === 'text' && /\.(py|cpp|hpp|h|c|cc|js|ts|sh)$/i.test(entry.name) ? CodeIcon : ICONS[type];
+  const { icon: Icon, type } = entryIcon(entry);
   return <Icon className={`fm-icon ${type}`} width={size} height={size} />;
 }
 
@@ -216,11 +205,7 @@ export interface FileListProps {
   onSort: (key: SortKey) => void;
 }
 
-const COLUMNS: { key: SortKey; label: string; className: string }[] = [
-  { key: 'name', label: 'Name', className: 'fm-head-name' },
-  { key: 'size', label: 'Size', className: 'fm-size' },
-  { key: 'modified', label: 'Modified', className: 'fm-date' },
-];
+const COLUMNS: Record<SortKey, string> = { name: 'fm-head-name', size: 'fm-size', modified: 'fm-date' };
 
 export function FileList({
   rows,
@@ -303,11 +288,11 @@ export function FileList({
   return (
     <div className="fm-list-box">
       <div className="fm-head" role="row">
-        {COLUMNS.map(({ key, label, className }) => (
+        {SORTS.map(({ key, label }) => (
           <button
             key={key}
             type="button"
-            className={className}
+            className={COLUMNS[key]}
             aria-sort={sort.key === key ? (sort.descending ? 'descending' : 'ascending') : undefined}
             title={`By ${label.toLowerCase()}`}
             onClick={() => onSort(key)}

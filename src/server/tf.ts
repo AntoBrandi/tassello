@@ -1,13 +1,13 @@
 // TF for the widgets: where a frame is in another, e.g. the robot in the map,
 // sent to the page at a fixed rate. /tf and /tf_static are only subscribed
-// while a page watches a transform, or something placed by TF (overlays.ts):
+// while a page watches a transform, or something placed by TF (placement.ts):
 // the robot's /tf is busy.
 
 import rclnodejs from 'rclnodejs';
 
 import type { Pose3D, TfFrame, Transform2D } from '../shared/protocol.ts';
 import { normalizeFrame, TfTree, yawOf, type Transform } from './transforms.ts';
-import { errorMessage, type Logger } from './util.ts';
+import { errorMessage, milliseconds, type Logger, type Stamp } from './util.ts';
 
 const TF_MESSAGE = 'tf2_msgs/msg/TFMessage';
 // TF's topics are subscribed to with the first watcher: frames it cannot find
@@ -48,7 +48,7 @@ export interface TfResult {
 }
 
 interface TfMessage {
-  transforms: { header: { frame_id: string }; child_frame_id: string; transform: Transform }[];
+  transforms: { header: { frame_id: string; stamp: Stamp }; child_frame_id: string; transform: Transform }[];
 }
 
 export class Tf {
@@ -76,10 +76,10 @@ export class Tf {
     };
   }
 
-  // The pose of source in target now, in 3D, and the age of the oldest
-  // dynamic transform it is made of. Throws if they are not connected.
-  lookupTransform(target: string, source: string): { transform: Transform; ageMs: number } {
-    return this.tree.lookup(target, source, Date.now());
+  // The pose of source in target, in 3D, now or at a stamp (in ms of the
+  // robot's clock), as TfTree's lookup(). Throws if they are not connected.
+  lookupTransform(target: string, source: string, stamp: number | null = null): { transform: Transform; ageMs: number; behindMs: number } {
+    return this.tree.lookup(target, source, Date.now(), stamp);
   }
 
   // Calls back with the pose of source in target `rate` times a second, until
@@ -158,7 +158,7 @@ export class Tf {
     const store = (isStatic: boolean) => (msg: unknown) => {
       const now = Date.now();
       for (const t of (msg as TfMessage).transforms) {
-        this.tree.set(t.header.frame_id, t.child_frame_id, t.transform, isStatic ? null : now);
+        this.tree.set(t.header.frame_id, t.child_frame_id, t.transform, isStatic ? null : now, milliseconds(t.header.stamp));
       }
     };
     try {

@@ -24,6 +24,10 @@
 // gave it (tokens.ts), in an Authorization: Bearer header, on behalf of one of
 // its users, whom it names in the X-Tassello-Acting-* headers: that user
 // (<user>@<token name>) has their own role, but never above the token's.
+//
+// A phone reaches it with a key of its own (devices.ts), in the same header, as
+// its user: given for their password, or for a code shown on their page. It
+// does what they do, but for the accounts: no users, tokens nor other phones.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -40,10 +44,14 @@ import {
   USERNAME_PATTERN,
   type AuthStatus,
   type AuthUser,
+  type NewDevice,
   type NewToken,
+  type PairingInvite,
   type Role,
 } from '../shared/auth.ts';
+import { NONCE_PATTERN, robotLink, type RobotIdentity } from '../shared/mobile.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
+import { CODE_MS, deviceProof, isDeviceKey, PairingCodes, type DeviceStore, type StoredDevice } from './devices.ts';
 import { readJsonObject, sendJson } from './http_json.ts';
 import { HttpError } from './panels.ts';
 import { hashPassword, needsRehash, verifyNothing, verifyPassword } from './passwords.ts';
@@ -85,6 +93,8 @@ export interface Identity {
   session: string | null;
   // The id of the access token a hub came with, null if none
   token: string | null;
+  // The id of the phone whose key it is, null if none
+  device: string | null;
   // Their password was made for them: they can only change it
   mustChangePassword: boolean;
 }
@@ -117,8 +127,20 @@ export interface AuthOptions {
   anonymousRole?: 'viewer' | null;
   // The access tokens given hubs
   tokens: TokenStore;
+  // The phones' keys
+  devices: DeviceStore;
+  // What the phones are told of this robot
+  robot: PhoneRobot;
   // This server is a hub (tassello --hub): told the pages
   hub?: boolean;
+}
+
+export interface PhoneRobot {
+  identity: RobotIdentity;
+  // The SHA-256 of the certificate it serves, base64url; null over HTTP
+  fingerprint: string | null;
+  // Where a phone may reach it, for a code shown on the page of the request
+  addresses: (req: IncomingMessage) => string[];
 }
 
 // ── Failed attempts ──
@@ -167,6 +189,9 @@ export class Throttle {
   }
 }
 
+// Its key is easier to lose than a session
+const NOT_FROM_A_PHONE = 'Not from a phone: sign in on the robot’s page';
+
 // ── Cookies ──
 
 export function parseCookies(header: string | undefined): Map<string, string> {
@@ -203,12 +228,15 @@ function clientAddress(req: IncomingMessage): string {
 
 // Emits 'changed' (username) when what a user may do changed, or their
 // sessions ended: their pages connect again, as who they are now; 'token' (id)
-// when an access token changed or was removed: its hubs' connections too
-export class Auth extends EventEmitter<{ changed: [username: string]; token: [id: string] }> {
+// when an access token changed or was removed: its hubs' connections too;
+// 'device' (id) when a phone was removed: its own
+export class Auth extends EventEmitter<{ changed: [username: string]; token: [id: string]; device: [id: string] }> {
   readonly enabled: boolean;
   private readonly options: AuthOptions;
   private readonly users: UserStore;
   readonly tokens: TokenStore;
+  private readonly devices: DeviceStore;
+  private readonly codes = new PairingCodes();
   private readonly cookieName: string;
   private readonly sessionsFile: string;
   private readonly idleMs: number;
@@ -225,10 +253,15 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     this.users = options.users;
     this.tokens = options.tokens;
     this.tokens.on('changed', (id) => this.emit('token', id));
+    this.devices = options.devices;
+    this.devices.on('removed', (id) => this.emit('device', id));
     this.cookieName = `tassello_session_${options.port}`;
     this.sessionsFile = path.join(options.dir, 'sessions.json');
     this.idleMs = options.idleHours * 3600_000;
-    this.users.on('changed', (username) => this.emit('changed', username));
+    this.users.on('changed', (username) => {
+      this.forgetPhones(username);
+      this.emit('changed', username);
+    });
   }
 
   async init(): Promise<void> {
@@ -238,6 +271,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       return;
     }
     await this.users.load();
+    await this.devices.load();
     try {
       const data = JSON.parse(await fs.readFile(this.sessionsFile, 'utf8')) as Record<string, StoredSession>;
       const now = Date.now();
@@ -297,7 +331,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     if (this.saveTimer) {
       clearInterval(this.saveTimer);
     }
-    await Promise.all([this.save(), this.tokens.flush()]);
+    await Promise.all([this.save(), this.tokens.flush(), this.devices.flush()]);
   }
 
   // ── Who it is ──
@@ -306,22 +340,67 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
   async identify(req: IncomingMessage): Promise<Identity | null> {
     // First: a wrong token is refused, never taken for who has not signed in
     const bearer = bearerToken(req.headers.authorization);
-    if (bearer !== undefined) {
+    if (bearer !== undefined && !isDeviceKey(bearer)) {
       return this.hubIdentity(req, bearer);
     }
     if (!this.enabled) {
-      return { user: ANONYMOUS, session: null, token: null, mustChangePassword: false };
+      // A phone too, whose key is of before sign-in was turned off
+      return { user: ANONYMOUS, session: null, token: null, device: null, mustChangePassword: false };
+    }
+    if (bearer !== undefined) {
+      return this.deviceIdentity(req, bearer);
     }
     const token = parseCookies(req.headers.cookie).get(this.cookieName);
     const key = token && token.length <= 128 ? tokenKey(token) : null;
     const user = key && (await this.sessionUser(key));
     if (!key || !user) {
       return this.options.anonymousRole === 'viewer'
-        ? { user: GUEST, session: null, token: null, mustChangePassword: false }
+        ? { user: GUEST, session: null, token: null, device: null, mustChangePassword: false }
         : null;
     }
     this.touch(key);
-    return { user: authUser(user), session: key, token: null, mustChangePassword: user.mustChangePassword };
+    return { user: authUser(user), session: key, token: null, device: null, mustChangePassword: user.mustChangePassword };
+  }
+
+  // A phone, with its key: its user
+  private async deviceIdentity(req: IncomingMessage, key: string): Promise<Identity | null> {
+    const device = await this.devices.verify(key).catch(() => null);
+    const user = device && (await this.deviceOwner(device));
+    if (!device || !user) {
+      this.options.logger.warn(`Phone's key refused, from ${clientAddress(req)}`);
+      return null;
+    }
+    return { user: authUser(user), session: null, token: null, device: device.id, mustChangePassword: user.mustChangePassword };
+  }
+
+  // The user of a phone, if its key still acts as them; forgets it otherwise
+  private async deviceOwner(device: StoredDevice): Promise<StoredUser | null> {
+    await this.users.reload().catch((e: unknown) => this.options.logger.error(`Users: ${errorMessage(e)}`));
+    if (this.ownerOf(device)) {
+      return this.users.get(device.username) ?? null;
+    }
+    await this.devices.remove(device.id);
+    return null;
+  }
+
+  private ownerOf(device: StoredDevice): boolean {
+    const user = this.users.get(device.username);
+    return user !== undefined && !user.disabled && user.passwordChanged === device.passwordChanged;
+  }
+
+  // Whose keys ended with a new password, or with their user: for good, even if
+  // the user is enabled again, hence told apart at once
+  private forgetPhones(username: string): void {
+    for (const device of this.devices.list(username).filter((each) => !this.ownerOf(each))) {
+      this.devices.remove(device.id).catch((e: unknown) => this.options.logger.error(`Phones: ${errorMessage(e)}`));
+    }
+  }
+
+  // The user a phone acts as now; null if its key ended
+  async deviceUser(id: string): Promise<AuthUser | null> {
+    const device = this.devices.get(id);
+    const user = device && (await this.deviceOwner(device));
+    return user ? authUser(user) : null;
   }
 
   // A hub, with a token of this server's, acting for one of its users (or
@@ -350,7 +429,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       role: isRole(actingRole) ? minRole(actingRole, token.role) : token.role,
       provider: 'hub',
     };
-    return { user, session: null, token: token.id, mustChangePassword: false };
+    return { user, session: null, token: token.id, device: null, mustChangePassword: false };
   }
 
   // The role a hub's token gives now, at most; null if it was removed
@@ -438,8 +517,14 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     if (resource === 'tokens' && rest.length === 0) {
       return this.manageTokens(req, res, method, name);
     }
+    if (resource === 'pairing' && name === undefined && method === 'POST') {
+      return this.invite(req, res);
+    }
     if (!this.enabled) {
       throw new HttpError(404, 'Sign-in is turned off (--no-auth)');
+    }
+    if (resource === 'devices') {
+      return this.manageDevices(req, res, method, name, rest);
     }
     if (resource === 'login' && name === undefined && method === 'POST') {
       return this.login(req, res);
@@ -451,7 +536,10 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
       return this.changeOwnPassword(req, res);
     }
     if (resource === 'users' && rest.length === 0) {
-      const { user } = await this.require(req, 'admin');
+      const { user, device } = await this.require(req, 'admin');
+      if (device) {
+        throw new HttpError(403, NOT_FROM_A_PHONE);
+      }
       return this.manageUsers(req, res, method, name, user);
     }
     throw new HttpError(404, `No API at ${req.url}`);
@@ -462,7 +550,7 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     return {
       enabled: this.enabled,
       user: identity?.user ?? null,
-      anonymous: this.enabled && identity !== null && identity.session === null && identity.token === null,
+      anonymous: this.enabled && identity !== null && identity.session === null && identity.token === null && identity.device === null,
       mustChangePassword: identity?.mustChangePassword ?? false,
       hostname: this.options.hostname,
       minPasswordLength: MIN_PASSWORD_LENGTH,
@@ -493,6 +581,9 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     if (identity.token) {
       throw new HttpError(403, 'An access token cannot manage the access tokens: sign in');
     }
+    if (identity.device) {
+      throw new HttpError(403, NOT_FROM_A_PHONE);
+    }
     if (identity.mustChangePassword) {
       throw new HttpError(403, 'Choose a new password first: sign in on this robot’s own page');
     }
@@ -521,8 +612,129 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     throw new HttpError(405, `${method} not allowed on ${req.url}`);
   }
 
-  private async login(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  // A code for a phone to scan on the page: signs the user of the page in on it,
+  // or another one's phone, if they are an administrator
+  private async invite(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const { robot } = this.options;
+    const link = (code: string | null) => robotLink({ ...robot.identity, addresses: robot.addresses(req), fingerprint: robot.fingerprint, code });
+    if (!this.enabled) {
+      return sendJson(res, 201, { link: link(null), username: null, seconds: 0 } satisfies PairingInvite);
+    }
+    const identity = await this.require(req, 'viewer');
+    if (identity.device) {
+      // Not 401, which tells a phone that its key ended
+      throw new HttpError(403, NOT_FROM_A_PHONE);
+    }
+    if (!identity.session) {
+      throw new HttpError(401, 'Sign in on the robot’s page first');
+    }
     const body = await readJsonObject(req, MAX_BODY_BYTES);
+    const username = body.username === undefined ? identity.user.username : checkUsername(body.username);
+    if (username !== identity.user.username && identity.user.role !== 'admin') {
+      throw new HttpError(403, 'Only administrators add other users’ phones');
+    }
+    const user = this.users.get(username);
+    if (!user) {
+      throw new HttpError(404, `No user ${username}`);
+    }
+    if (user.disabled || user.mustChangePassword) {
+      throw new HttpError(409, user.disabled ? `${username} is disabled` : `${username} must sign in and choose a password first`);
+    }
+    const code = this.codes.add(user);
+    this.options.logger.info(`Code to add a phone of ${username}, shown to ${identity.user.username}`);
+    sendJson(res, 201, { link: link(code), username, seconds: CODE_MS / 1000 } satisfies PairingInvite);
+  }
+
+  // The phones: added by themselves, with their user's password or a code
+  // shown on the page; listed and removed on the page, by their users and the
+  // administrators; a phone removes itself (self) when it forgets the robot
+  private async manageDevices(
+    req: IncomingMessage,
+    res: ServerResponse,
+    method: string,
+    id: string | undefined,
+    rest: string[],
+  ): Promise<void> {
+    const { logger, robot } = this.options;
+    if (id === undefined && method === 'POST') {
+      const body = await readJsonObject(req, MAX_BODY_BYTES);
+      const user = typeof body.code === 'string' ? await this.redeem(req, body.code) : await this.checkSignIn(req, body);
+      if (user.mustChangePassword) {
+        throw new HttpError(403, 'Choose a new password first: sign in on the robot’s page');
+      }
+      const { info, key } = await this.devices.add(body.name, user, (device) => this.ownerOf(device));
+      logger.info(`Phone added: ${JSON.stringify(info.name)} of ${user.username} (${user.role}), from ${clientAddress(req)}`);
+      return sendJson(res, 201, { info, key, user: authUser(user), robot: robot.identity } satisfies NewDevice);
+    }
+    if (id !== undefined && rest.length === 1 && rest[0] === 'proof' && method === 'POST') {
+      const { nonce } = await readJsonObject(req, MAX_BODY_BYTES);
+      if (typeof nonce !== 'string' || !NONCE_PATTERN.test(nonce)) {
+        throw new HttpError(400, 'nonce must be 22 to 128 characters of base64url');
+      }
+      const device = this.devices.get(id);
+      if (!device) {
+        throw new HttpError(404, 'No such phone');
+      }
+      return sendJson(res, 200, { proof: deviceProof(device, robot.identity.id, nonce, robot.fingerprint) });
+    }
+    if (rest.length > 0) {
+      throw new HttpError(404, `No API at ${req.url}`);
+    }
+    const identity = await this.identify(req);
+    if (id === 'self' && method === 'DELETE') {
+      if (!identity?.device) {
+        throw new HttpError(401, 'Only with a phone’s key');
+      }
+      await this.devices.remove(identity.device);
+      logger.info(`Phone removed by itself, of ${identity.user.username}`);
+      res.writeHead(204).end();
+      return;
+    }
+    const { user, session } = await this.require(req, 'viewer');
+    if (!session) {
+      throw new HttpError(403, NOT_FROM_A_PHONE);
+    }
+    const mine = user.role === 'admin' ? null : user.username;
+    if (id === undefined && method === 'GET') {
+      const devices = this.devices.list(mine).filter((device) => this.ownerOf(device));
+      return sendJson(res, 200, devices.map((device) => this.devices.public(device)));
+    }
+    if (id !== undefined && method === 'DELETE') {
+      const device = this.devices.get(id);
+      if (!device || (mine !== null && device.username !== mine)) {
+        throw new HttpError(404, 'No such phone');
+      }
+      await this.devices.remove(id);
+      logger.info(`Phone removed by ${user.username}: ${JSON.stringify(device.name)} of ${device.username}`);
+      res.writeHead(204).end();
+      return;
+    }
+    throw new HttpError(405, `${method} not allowed on ${req.url}`);
+  }
+
+  // The user of a code shown on a page, once
+  private async redeem(req: IncomingMessage, code: string): Promise<StoredUser> {
+    const address = clientAddress(req);
+    this.checkThrottle(null, address);
+    await this.users.reload();
+    const shown = this.codes.take(code);
+    const user = shown && this.users.get(shown.username);
+    if (!user || user.disabled || user.passwordChanged !== shown.passwordChanged) {
+      this.byAddress.fail(address);
+      this.options.logger.warn(`Phone refused: its code is not one, or no longer, from ${address}`);
+      throw new HttpError(401, 'This code was used already, or is too old: show another on the robot’s page');
+    }
+    return user;
+  }
+
+  private async login(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const user = await this.checkSignIn(req, await readJsonObject(req, MAX_BODY_BYTES));
+    this.startSession(req, res, user);
+    sendJson(res, 200, this.statusFor(user));
+  }
+
+  // The user whose username and password the body has
+  private async checkSignIn(req: IncomingMessage, body: Record<string, unknown>): Promise<StoredUser> {
     const password = typeof body.password === 'string' ? body.password : '';
     let username: string;
     try {
@@ -549,12 +761,11 @@ export class Auth extends EventEmitter<{ changed: [username: string]; token: [id
     this.byAddress.succeed(address);
     await this.users.recordLogin(user.username, needsRehash(user.password) ? await hashPassword(password) : null);
     this.options.logger.info(`Signed in: ${user.username} (${user.role}) from ${address}`);
-    this.startSession(req, res, this.users.get(user.username) ?? user);
-    sendJson(res, 200, this.statusFor(this.users.get(user.username) ?? user));
+    return this.users.get(user.username) ?? user;
   }
 
-  private checkThrottle(username: string, address: string): void {
-    const wait = Math.max(this.byUser.waitMs(username), this.byAddress.waitMs(address));
+  private checkThrottle(username: string | null, address: string): void {
+    const wait = Math.max(username === null ? 0 : this.byUser.waitMs(username), this.byAddress.waitMs(address));
     if (wait > 0) {
       const seconds = Math.ceil(wait / 1000);
       throw new HttpError(429, `Too many failed attempts: try again in ${seconds} s`, { 'Retry-After': String(seconds) });

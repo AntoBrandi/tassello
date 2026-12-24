@@ -4,7 +4,56 @@ Tassello follows [semantic versioning](https://semver.org): before 1.0, a new mi
 change the plugin API (`tassello/sdk`, `tassello/viewer`, `tassello/server`, `tassello/vite`), as
 noted here.
 
-## Unreleased
+## 2.1.0
+
+- **For a native app on phones**, [in the making](https://github.com/AntoBrandi/tassello-mobile) (see
+  [docs/mobile.md](docs/mobile.md)):
+  - The robot **announces itself on its network** (mDNS, `_tassello._tcp`), as `--name` or the
+    computer's name, with an id of its own. **On by default**: `--no-announce` turns it off.
+  - **Phones** have a key of their own, given for a password or for a code shown on the page
+    (account menu, **Phones…**), where they are listed and removed.
+  - `GET /api/status` says how the robot is: battery, charging, emergency stop, the worst of the
+    diagnostics. A plugin says what the server does not find with `ctx.provideStatus()`
+    (`tassello/server`).
+  - `GET /api/mobile` serves the widgets' code for phones: Tassello's, and that of plugins with a
+    `mobile` module in their `package.json`.
+  - **Plugins' widgets on phones**: written with `tassello/native`, built with `tasselloMobile()`
+    of `tassello/vite`, in `tassello create-plugin`'s template (see
+    [docs/plugins.md](docs/plugins.md#on-phones)).
+  - A **demo robot** for the app to hold, simulated (`dist/demo`), for who has none at hand.
+
+- **Laser scans and point clouds stay on the walls while the robot turns** (Navigation, Robot
+  Viewer): each is placed where its sensor was when it was taken, not where it is when it comes.
+
+- **Robot Viewer**: the points of scans and clouds are of the size asked for on high-density
+  screens too, where they were twice as large. A robot's meshes load faster, and without holding up
+  the rest of the panel: each file is read once, however many links show it, and STL files a little
+  at a time.
+
+- **File Manager**: an entry stays selected once it is renamed, or moved, where the selection was
+  lost.
+
+- **Arm Teleop**: joints that slide (a gripper, a lift) read in millimetres, where they read as if
+  they turned; long names lose what they all start with, where they were all cut to it.
+
+- **Terminal**: a full screen program (htop, tmux) is found as it was once the page is reloaded,
+  where it no longer followed the mouse, and showed the cursor it had hidden; a terminal restarted
+  from one has its cursor back.
+
+- **Networking**: its Share dialog’s button to show the password is an icon, where its word was
+  written down the dialog.
+
+- **Behavior Tree Inspector**: following the running nodes, the view stays on those that keep
+  running, where a planner ticked every second moved it back and forth.
+
+- **Behavior Tree Editor**: a double click on a node at the graph's edge opens it, where the first
+  click brought its properties over it and the second fell on them; a subtree of a tree the file
+  has is no longer drawn as a node in no library, and says which file it is in.
+
+- `tassello/vite` builds plugins right whatever `NODE_ENV` is: not `production`, their widgets
+  failed in the page.
+
+## Up to 2.0.0
 
 - **ROS 2 Lyrical**: checked on it, with CycloneDDS and Fast DDS, as on Humble and Jazzy; the
   tests now run on Humble, Jazzy, Kilted and Lyrical.

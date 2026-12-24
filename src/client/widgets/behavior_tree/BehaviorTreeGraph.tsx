@@ -6,24 +6,14 @@
 // The view moves the layer of nodes as a whole: a node renders again only
 // when its state changes.
 
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import { memo, useEffect, useRef } from 'react';
 
 import type { BtNode, BtNodeState } from '../../../shared/protocol.ts';
-import { layoutTree, type Box, type Direction, type Link, type Size } from './layout.ts';
-import { activeNodes, statusLabel, toneOf, type Model, type Tone } from './model.ts';
+import type { Box, Link } from './layout.ts';
+import { isEntry, statusLabel, tonesOf, type Tone } from './model.ts';
 import { reducedMotion, usePanZoom } from './pan_zoom.ts';
 import { KindIcon, kindLabel } from './parts.tsx';
-
-// Their CSS's (.bt-node in styles.css)
-const NODE_HEIGHT = 40;
-const PORT_HEIGHT = 15;
-const PORTS_PADDING = 11;
-// Around the labels: padding, icon and gap, border
-const LABEL_EXTRA = 45;
-const MIN_WIDTH = 88;
-const MAX_WIDTH = 240;
-const MAX_PORTS_WIDTH = 320;
-export const GAPS = { siblings: 18, levels: 46 };
+import { useGraphFocus, useTreeGraph, type GraphNode, type GraphProps, type TextWidth } from './tree_graph.ts';
 
 let measuring: CanvasRenderingContext2D | null = null;
 
@@ -36,27 +26,16 @@ function textWidth(text: string, font: string): number {
   return measuring.measureText(text).width;
 }
 
-// Each node's size: its labels, and its ports if shown
-export function measure(nodes: Pick<BtNode, 'name' | 'type' | 'ports'>[], showPorts: boolean): Size[] {
-  const style = getComputedStyle(document.documentElement);
-  const font = getComputedStyle(document.body).fontFamily;
-  const mono = style.getPropertyValue('--mono').trim() || 'monospace';
-  return nodes.map((node) => {
-    const label = Math.max(
-      textWidth(node.type, `650 12px ${font}`),
-      node.name === node.type ? 0 : textWidth(node.name, `11px ${font}`),
-    );
-    let width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(label + LABEL_EXTRA)));
-    let height = NODE_HEIGHT;
-    const ports = showPorts ? Object.entries(node.ports) : [];
-    if (ports.length > 0) {
-      const widest = Math.max(...ports.map(([key, value]) => textWidth(`${key}  ${value}`, `10.5px ${mono}`)));
-      width = Math.max(width, Math.min(MAX_PORTS_WIDTH, Math.ceil(widest + 24)));
-      height += ports.length * PORT_HEIGHT + PORTS_PADDING;
-    }
-    return { width, height };
-  });
-}
+const FONTS = { type: '650 12px', name: '11px', ports: '10.5px' };
+
+// In the page's fonts, as the nodes' text (.bt-node in styles.css)
+export const nodeTextWidth: TextWidth = (text, of) => {
+  const font =
+    of === 'ports'
+      ? getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'monospace'
+      : getComputedStyle(document.body).fontFamily;
+  return textWidth(text, `${FONTS[of]} ${font}`);
+};
 
 // A ring for every change, in the colour of what the node became (those of
 // styles.css): the nodes that change all the time ripple all the time
@@ -68,18 +47,13 @@ const RING: Record<Tone, string> = {
   idle: '139 149 167',
 };
 
-interface NodeCardProps {
-  index: number;
+interface NodeCardProps extends GraphNode {
   node: BtNode;
   box: Box;
   state: BtNodeState | undefined;
   selected: boolean;
   showPorts: boolean;
   vertical: boolean;
-  // Its children: -1 none, 0 shown, else folded away, how many nodes they are
-  folded: number;
-  // Folded away, one of its children runs
-  foldedRunning: boolean;
 }
 
 const NodeCard = memo(function NodeCard({
@@ -96,8 +70,7 @@ const NodeCard = memo(function NodeCard({
   const ref = useRef<HTMLDivElement>(null);
   const changes = state?.changes ?? 0;
   const seen = useRef(changes);
-  const tone = toneOf(state?.status);
-  const result = tone === 'idle' && state?.result ? toneOf(state.result) : null;
+  const { tone, result } = tonesOf(state);
   // Even a change undone before the update came: a condition ticked
   useEffect(() => {
     if (changes !== seen.current) {
@@ -135,7 +108,7 @@ const NodeCard = memo(function NodeCard({
           {ports.map(([key, value]) => (
             <div key={key}>
               <dt>{key}</dt>
-              <dd className={/^\{.*\}$/.test(value) ? 'entry' : undefined}>{value}</dd>
+              <dd className={isEntry(value) ? 'entry' : undefined}>{value}</dd>
             </div>
           ))}
         </dl>
@@ -166,143 +139,49 @@ export const Links = memo(function Links({ links, running, width, height }: { li
   );
 });
 
-export interface GraphProps {
-  model: Model;
-  direction: Direction;
-  showPorts: boolean;
-  folded: ReadonlySet<number>;
-  selected: number | null;
-  follow: boolean;
-  // Brings the node into view, whenever seq changes
-  focus: { node: number; seq: number } | null;
-  // Fits the whole tree, whenever it changes
-  fitRequest: number;
-  // Of the right side, what the details cover: nodes are brought beside them
-  covered: number;
-  onSelect: (node: number | null) => void;
-  onFold: (node: number) => void;
-  // The user moved the view
-  onPan: () => void;
-}
-
-export function BehaviorTreeGraph({
-  model,
-  direction,
-  showPorts,
-  folded,
-  selected,
-  follow,
-  focus,
-  fitRequest,
-  covered,
-  onSelect,
-  onFold,
-  onPan,
-}: GraphProps) {
+export function BehaviorTreeGraph(props: GraphProps) {
+  const { model, direction, showPorts, selected, covered, onSelect, onFold, onPan } = props;
   const vertical = direction === 'vertical';
-  const { nodes, treeSize, children, states } = model;
-  const roots = useMemo(() => nodes.slice(0, treeSize).flatMap((node, index) => (node.parent < 0 ? [index] : [])), [nodes, treeSize]);
-  const sizes = useMemo(() => measure(nodes.slice(0, treeSize), showPorts), [nodes, treeSize, showPorts]);
-  const layout = useMemo(
-    () => layoutTree(roots, (node) => (folded.has(node) ? [] : children[node]), (node) => sizes[node], direction, GAPS),
-    [roots, children, folded, sizes, direction],
-  );
-  // Nodes below each, itself included: parents come before their children
-  const subtreeSizes = useMemo(() => {
-    const counts = new Array<number>(treeSize).fill(1);
-    for (let index = treeSize - 1; index > 0; index--) {
-      const parent = nodes[index].parent;
-      if (parent >= 0) {
-        counts[parent] += counts[index];
-      }
-    }
-    return counts;
-  }, [nodes, treeSize]);
-
-  // The node shown for each: itself, or the outermost folded one above it
-  const shownAs = useCallback(
-    (node: number) => {
-      let shown = node;
-      for (let parent = nodes[node].parent; parent >= 0; parent = nodes[parent].parent) {
-        if (folded.has(parent)) {
-          shown = parent;
-        }
-      }
-      return shown;
-    },
-    [nodes, folded],
-  );
-  const active = activeNodes(model, shownAs).filter((node) => node < treeSize);
-  const activeKey = active.join(',');
-  const running = states.flatMap((state, node) => (state?.status === 'RUNNING' && node < treeSize ? [node] : [])).join(',');
+  const tree = useTreeGraph(props, nodeTextWidth);
+  const { layout } = tree;
 
   // Tapped: the fold toggle, a node, or nothing
-  const keepRef = useRef<(node: number) => void>(() => {});
   const onTap = (target: Element) => {
     const toggle = target.closest('[data-fold]');
     const card = target.closest('[data-node]');
     if (toggle) {
       const node = Number(toggle.getAttribute('data-fold'));
-      keepRef.current(node);
+      graph.keepInPlace(node);
       onFold(node);
     } else {
       onSelect(card ? Number(card.getAttribute('data-node')) : null);
     }
   };
-  const { viewportRef, layerRef, handlers, fit, reveal, keepInPlace } = usePanZoom({
+  const { graph, viewportRef, layerRef, handlers } = usePanZoom({
     layout,
-    root: roots[0],
+    root: tree.root,
     vertical,
     covered,
     version: model.version,
     onTap,
     onPan,
   });
-  keepRef.current = keepInPlace;
-
-  // Followed, the view is the user's: a new layout keeps it
-  useEffect(() => {
-    if (follow && activeKey) {
-      reveal(activeKey.split(',').map(Number), false);
-    }
-  }, [follow, activeKey, reveal]);
-
-  // Only when asked, not when the functions change
-  useEffect(() => {
-    if (focus) {
-      reveal([shownAs(focus.node)], true);
-    }
-  }, [focus]);
-
-  // Selected here, maybe where its details come
-  useEffect(() => {
-    if (selected !== null && covered > 0) {
-      reveal([shownAs(selected)], false);
-    }
-  }, [selected, covered]);
-
-  useEffect(() => {
-    if (fitRequest > 0) {
-      fit(true);
-    }
-  }, [fitRequest]);
+  useGraphFocus(graph, tree, props);
 
   return (
     <div ref={viewportRef} className="bt-graph" {...handlers}>
       <div ref={layerRef} className="bt-layer" style={{ width: layout.width, height: layout.height }}>
-        <Links links={layout.links} running={running} width={layout.width} height={layout.height} />
-        {[...layout.boxes].map(([index, box]) => (
+        <Links links={layout.links} running={tree.running} width={layout.width} height={layout.height} />
+        {tree.nodes.map((each) => (
           <NodeCard
-            key={index}
-            index={index}
-            node={nodes[index]}
-            box={box}
-            state={states[index]}
-            selected={selected === index}
+            key={each.index}
+            {...each}
+            node={model.nodes[each.index]}
+            box={layout.boxes.get(each.index)!}
+            state={model.states[each.index]}
+            selected={selected === each.index}
             showPorts={showPorts}
             vertical={vertical}
-            folded={children[index].length === 0 ? -1 : folded.has(index) ? subtreeSizes[index] - 1 : 0}
-            foldedRunning={folded.has(index) && children[index].some((child) => states[child]?.status === 'RUNNING')}
           />
         ))}
       </div>

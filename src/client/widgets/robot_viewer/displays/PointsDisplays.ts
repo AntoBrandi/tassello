@@ -40,7 +40,7 @@ export abstract class PointsDisplay<C extends PointsConfig> extends Display<C> {
 
   configure(config: C, previous: C | null): void {
     this.config = config;
-    this.layer.setStyle({ coloring: config.colorBy, color: config.color, size: config.size }, this.context.pixelRatio);
+    this.layer.setStyle({ coloring: config.colorBy, color: config.color, size: config.size });
     if (
       !previous ||
       config.topic !== previous.topic ||

@@ -1,33 +1,15 @@
 // What the rosbags' views share, the Rosbags widget's and the behavior tree
 // inspector's: the controls of a playback, the field of a new bag's folder,
-// and ros2 bag record's options, remembered by the page for the next
-// recording.
+// and ros2 bag record's options
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
-import {
-  DEFAULT_RECORD_OPTIONS,
-  STORAGE_PRESETS,
-  type BagCapabilities,
-  type CompressionMode,
-  type RecordOptions,
-} from '../../../shared/rosbag.ts';
+import type { BagCapabilities, CompressionMode, RecordOptions } from '../../../shared/rosbag.ts';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import { PauseIcon, PlayIcon } from '../../icons.tsx';
-import { baseName, DURATION_UNITS, elapsed, inUnit, SIZE_UNITS, storageLabel } from './model.ts';
-
-const RATES = [0.1, 0.25, 0.5, 1, 2, 4, 8, 16];
-// Seeks sent while the slider is dragged, at most this often
-const SEEK_MS = 120;
-const OPTIONS_KEY = 'tassello.rosbags.recordOptions';
-
-// What the robot's rosbag2 offers, until it says
-export const FALLBACK_CAPABILITIES: BagCapabilities = {
-  storages: ['mcap', 'sqlite3'],
-  compressors: ['zstd'],
-  defaultStorage: 'mcap',
-  distro: '',
-};
+import { baseName, DURATION_UNITS, elapsed, SIZE_UNITS, storageLabel } from './model.ts';
+import { useAmount, useRecordOptions } from './options.ts';
+import { ratesWith, useSeek } from './playback.ts';
 
 // Play and pause, where it is (dragged to seek), its rate; then the
 // children, e.g. a close button
@@ -58,48 +40,7 @@ export function PlaybackControls({
   onRate: (rate: number) => void;
   children?: ReactNode;
 }) {
-  // Where the slider is dragged, and the seek to send
-  const [draft, setDraft] = useState<number | null>(null);
-  const pending = useRef<number | null>(null);
-  const lastSeek = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (timer.current) {
-        clearTimeout(timer.current);
-      }
-    },
-    [],
-  );
-
-  const send = () => {
-    if (timer.current) {
-      clearTimeout(timer.current);
-      timer.current = null;
-    }
-    if (pending.current !== null) {
-      lastSeek.current = Date.now();
-      onSeek(pending.current);
-      pending.current = null;
-    }
-  };
-  const seek = (time: number) => {
-    setDraft(time);
-    pending.current = time;
-    const wait = lastSeek.current + SEEK_MS - Date.now();
-    if (wait <= 0) {
-      send();
-    } else {
-      timer.current ??= setTimeout(send, wait);
-    }
-  };
-  const release = () => {
-    send();
-    setDraft(null);
-  };
-
-  const shown = draft ?? position;
-  const rates = RATES.includes(rate) ? RATES : [...RATES, rate].sort((a, b) => a - b);
+  const { shown, dragged, seek, release } = useSeek(position, onSeek);
   return (
     <div className={`bag-controls ${className}`}>
       <button
@@ -129,13 +70,13 @@ export function PlaybackControls({
             onChange={(e) => seek(Number(e.target.value))}
             onPointerUp={release}
             onKeyUp={release}
-            onBlur={() => draft !== null && release()}
+            onBlur={() => dragged && release()}
           />
           <span className="bag-controls-time">
             {elapsed(shown)} / {elapsed(duration)}
           </span>
           <select aria-label="Rate" title="Rate" value={rate} disabled={disabled} onChange={(e) => onRate(Number(e.target.value))}>
-            {rates.map((r) => (
+            {ratesWith(rate).map((r) => (
               <option key={r} value={r}>
                 {r}×
               </option>
@@ -180,24 +121,6 @@ export function BagPathField({ path, onChange, error }: { path: string; onChange
   );
 }
 
-// The options of the last recording on this device
-export function loadRecordOptions(): RecordOptions {
-  try {
-    const saved = JSON.parse(localStorage.getItem(OPTIONS_KEY) ?? 'null') as Partial<RecordOptions> | null;
-    return { ...DEFAULT_RECORD_OPTIONS, ...(saved && typeof saved === 'object' ? saved : {}) };
-  } catch {
-    return { ...DEFAULT_RECORD_OPTIONS };
-  }
-}
-
-export function saveRecordOptions(options: RecordOptions): void {
-  try {
-    localStorage.setItem(OPTIONS_KEY, JSON.stringify(options));
-  } catch {
-    // Not kept
-  }
-}
-
 // A number in a unit: 0 for none
 function AmountField({
   label,
@@ -214,23 +137,7 @@ function AmountField({
   units: readonly { label: string; factor: number }[];
   onChange: (value: number) => void;
 }) {
-  const initial = inUnit(value, units);
-  const [factor, setFactor] = useState(initial.factor);
-  const [text, setText] = useState(value > 0 ? String(initial.amount) : '');
-  useEffect(() => {
-    // Set elsewhere (reset): follow it
-    if (Math.round((Number(text) || 0) * factor) !== Math.round(value)) {
-      const next = inUnit(value, units);
-      setFactor(next.factor);
-      setText(value > 0 ? String(next.amount) : '');
-    }
-  }, [value]);
-  const commit = (nextText: string, nextFactor: number) => {
-    setText(nextText);
-    setFactor(nextFactor);
-    const amount = Number(nextText);
-    onChange(Number.isFinite(amount) && amount > 0 ? amount * nextFactor : 0);
-  };
+  const { text, factor, setText, setFactor } = useAmount(value, units, onChange);
   return (
     <span className="bag-amount">
       <input
@@ -241,9 +148,9 @@ function AmountField({
         placeholder={placeholder}
         aria-label={label}
         value={text}
-        onChange={(e) => commit(e.target.value, factor)}
+        onChange={(e) => setText(e.target.value)}
       />
-      <select aria-label={`${label}: unit`} value={factor} onChange={(e) => commit(text, Number(e.target.value))}>
+      <select aria-label={`${label}: unit`} value={factor} onChange={(e) => setFactor(Number(e.target.value))}>
         {units.map((unit) => (
           <option key={unit.label} value={unit.factor}>
             {unit.label}
@@ -266,24 +173,7 @@ export function RecordOptionsFields({
   onChange: (options: RecordOptions) => void;
 }) {
   const id = useId();
-  const known = capabilities ?? FALLBACK_CAPABILITIES;
-  const storage = options.storage || known.defaultStorage;
-  const presets = STORAGE_PRESETS[storage] ?? [];
-  const storages = known.storages.includes(options.storage) || !options.storage ? known.storages : [...known.storages, options.storage];
-  const compressors = known.compressors.includes(options.compressionFormat) ? known.compressors : [...known.compressors, options.compressionFormat];
-  const mcap = storage === 'mcap';
-  const set = (changes: Partial<RecordOptions>) => {
-    const next = { ...options, ...changes };
-    const nextStorage = next.storage || known.defaultStorage;
-    // What the storage chosen does not take
-    if (next.preset && STORAGE_PRESETS[nextStorage] && !STORAGE_PRESETS[nextStorage].includes(next.preset)) {
-      next.preset = '';
-    }
-    if (nextStorage === 'mcap' && next.compressionMode === 'message') {
-      next.compressionMode = 'none';
-    }
-    onChange(next);
-  };
+  const { known, mcap, presets, storages, compressors, help, set } = useRecordOptions(options, capabilities, onChange);
 
   return (
     <div className="bag-options">
@@ -350,12 +240,7 @@ export function RecordOptionsFields({
           ))}
         </select>
       </div>
-      {mcap && options.compressionMode === 'none' && !options.preset.startsWith('zstd') && (
-        <p className="field-help bag-option-help">MCAP compresses its chunks with the zstd_fast or zstd_small preset.</p>
-      )}
-      {options.compressionMode === 'file' && (
-        <p className="field-help bag-option-help">Each file is compressed once complete: rosbag2 decompresses it to play it.</p>
-      )}
+      {help && <p className="field-help bag-option-help">{help}</p>}
 
       <span className="bag-option-label">Cache</span>
       <div className="bag-option">

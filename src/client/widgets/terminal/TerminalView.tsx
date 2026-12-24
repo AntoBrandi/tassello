@@ -1,6 +1,4 @@
-// The terminal widget's view: xterm.js, on a terminal of the robot (see
-// src/server/terminals.ts) that outlives the page: reloaded, reconnected, or
-// shown again after another panel, it shows what it was showing.
+// The terminal widget's view: xterm.js, on a terminal of the robot (link.ts)
 //
 // On touch screens, the extra keys (ExtraKeys.tsx) are under it, and while
 // typing it fills the screen above the on-screen keyboard, the keys right
@@ -11,10 +9,10 @@ import '@xterm/xterm/css/xterm.css';
 
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { Terminal, type ITheme } from '@xterm/xterm';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { Terminal } from '@xterm/xterm';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 
-import { TERMINAL_SCROLLBACK, type StreamStatus } from '../../../shared/protocol.ts';
+import { TERMINAL_SCROLLBACK } from '../../../shared/protocol.ts';
 import { scopedKey } from '../../../shared/robots.ts';
 import { Modal } from '../../dialogs.tsx';
 import {
@@ -26,101 +24,18 @@ import {
   TextLargerIcon,
   TextSmallerIcon,
 } from '../../icons.tsx';
-import { useConnection, useConnectionStatus, useTarget } from '../../target.tsx';
-import { ExtraKeys, type ModifierState } from './ExtraKeys.tsx';
-import { keySequence, parseKeys, withModifiers, type ExtraKey, type Modifier, type Modifiers } from './keys.ts';
-import type { TerminalConfig } from './TerminalWidget.tsx';
+import { useConnection, useTarget } from '../../target.tsx';
+import { DARK, LIGHT } from './colours.ts';
+import { ExtraKeys } from './ExtraKeys.tsx';
+import { keySequence, parseKeys, type ExtraKey } from './keys.ts';
+import { ending, headline } from './link.ts';
+import { useModifiers } from './modifiers.ts';
+import type { TerminalConfig } from './terminal.ts';
+import { TEXT_SIZES, useTextSize } from './text_size.ts';
+import { useTerminalLink } from './use_link.ts';
 
-const FONT_SIZES = { min: 7, max: 32 };
 // The on-screen keyboard is open when it takes this much of the window
 const KEYBOARD_MIN_PX = 120;
-// Tapped twice within this: a modifier stays
-const DOUBLE_TAP_MS = 350;
-// The terminal's size goes to the robot at most this often while it changes
-const RESIZE_MS = 100;
-// Written between the output of a program and another's: the normal screen
-// (not ?1049l, which would put the cursor back where it was saved last), the
-// modes the old program set reset, its screen scrolled into the scrollback,
-// and a line to say so
-function newSession(rows: number): string {
-  const modes = '\x1b[?47l\x1b[!p\x1b[?25h\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l';
-  return `${modes}\x1b[999;1H${'\n'.repeat(rows)}\x1b[H\x1b[2m── new session ──\x1b[0m\r\n`;
-}
-// ESC c: a full reset, in turn with the output before it
-const RESET = '\x1bc';
-
-const DARK: ITheme = {
-  background: '#0b0e14',
-  foreground: '#d5dae3',
-  cursor: '#4f8cff',
-  cursorAccent: '#0b0e14',
-  selectionBackground: 'rgba(79, 140, 255, 0.35)',
-  black: '#1c212b',
-  red: '#f0676b',
-  green: '#4fc98a',
-  yellow: '#e8b94f',
-  blue: '#5b9bff',
-  magenta: '#c57ff0',
-  cyan: '#4cc3d6',
-  white: '#c9d0db',
-  brightBlack: '#5d6879',
-  brightRed: '#ff8a8d',
-  brightGreen: '#79e0a8',
-  brightYellow: '#f5d27a',
-  brightBlue: '#8bb8ff',
-  brightMagenta: '#dba6f7',
-  brightCyan: '#7fdced',
-  brightWhite: '#f2f4f8',
-};
-
-const LIGHT: ITheme = {
-  background: '#ffffff',
-  foreground: '#1f2733',
-  cursor: '#2f6fed',
-  cursorAccent: '#ffffff',
-  selectionBackground: 'rgba(47, 111, 237, 0.25)',
-  black: '#1f2733',
-  red: '#c92a2a',
-  green: '#2b8a3e',
-  yellow: '#9c6500',
-  blue: '#1f5ad6',
-  magenta: '#9327c4',
-  cyan: '#0c7c8c',
-  white: '#8b95a7',
-  brightBlack: '#5d6879',
-  brightRed: '#e03131',
-  brightGreen: '#37b24d',
-  brightYellow: '#b57900',
-  brightBlue: '#2f6fed',
-  brightMagenta: '#ae3ec9',
-  brightCyan: '#1098ad',
-  brightWhite: '#c3cad5',
-};
-
-// The name of the widget's terminal on the robot: kept for as long as the
-// browser's tab, so that the tab finds its terminal again after a reload. One
-// for each target it reaches (scopedKey), as a terminal opened by its name on
-// another ROS domain would start again on it.
-function terminalName(key: string): string {
-  try {
-    const known = sessionStorage.getItem(key);
-    if (known && /^[\w-]{1,64}$/.test(known)) {
-      return known;
-    }
-  } catch {
-    // Storage disabled: a terminal per page
-  }
-  // Not crypto.randomUUID: for secure pages only, and the dashboard is mostly
-  // served over http
-  const bytes = crypto.getRandomValues(new Uint8Array(12));
-  const name = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  try {
-    sessionStorage.setItem(key, name);
-  } catch {
-    // As above
-  }
-  return name;
-}
 
 function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
@@ -168,34 +83,6 @@ function useVisualViewport(active: boolean) {
   return rect;
 }
 
-// The size of the text on this device, from the widget's until changed here
-function useFontSize(panelId: string, widgetId: string, base: number) {
-  const key = `tassello.terminal.fontSize:${panelId}/${widgetId}`;
-  const read = () => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(key) ?? 'null') as { base: number; size: number } | null;
-      return saved?.base === base ? saved.size : base;
-    } catch {
-      return base;
-    }
-  };
-  const [size, setSize] = useState(read);
-  useEffect(() => setSize(read()), [key, base]);
-  const change = useCallback(
-    (next: number) => {
-      const clamped = Math.min(FONT_SIZES.max, Math.max(FONT_SIZES.min, Math.round(next)));
-      setSize(clamped);
-      try {
-        localStorage.setItem(key, JSON.stringify({ base, size: clamped }));
-      } catch {
-        // Not kept
-      }
-    },
-    [key, base],
-  );
-  return [size, change] as const;
-}
-
 // navigator.clipboard is for secure pages only (https, localhost)
 function canReadClipboard(): boolean {
   return window.isSecureContext && typeof navigator.clipboard?.readText === 'function';
@@ -241,14 +128,6 @@ function PasteDialog({ onPaste, onClose }: { onPaste: (text: string, enter: bool
   );
 }
 
-type ModifierStates = Record<Modifier, ModifierState>;
-
-const NO_STATES: ModifierStates = { ctrl: 'off', alt: 'off', shift: 'off' };
-
-function held(states: ModifierStates): Modifiers {
-  return { ctrl: states.ctrl !== 'off', alt: states.alt !== 'off', shift: states.shift !== 'off' };
-}
-
 export default function TerminalView({
   config,
   panelId,
@@ -260,36 +139,21 @@ export default function TerminalView({
   widgetId: string;
   editing: boolean;
 }) {
-  const connection = useConnection();
-  const key = scopedKey(`tassello.terminal:${panelId}/${widgetId}`, useTarget(), 'target');
-  const name = useMemo(() => terminalName(key), [key]);
+  const { hostname } = useConnection();
+  const { link, state, connected } = useTerminalLink(scopedKey(`tassello.terminal:${panelId}/${widgetId}`, useTarget(), 'target'));
+  // The latest, for the terminal
+  const linkRef = useRef(link);
+  linkRef.current = link;
   const screenRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
-  // The subscription's id, while subscribed
-  const idRef = useRef<number | null>(null);
-  // The output shown: its program, and how far it goes
-  const shownRef = useRef<{ started: number | null; offset: number | null }>({ started: null, offset: null });
-  // Restarted from here: the new program's output on a clean screen
-  const restartingRef = useRef(false);
-  const exitedRef = useRef(false);
   // Sent by the extra keys: as they are
   const bypassRef = useRef(false);
-  const [status, setStatus] = useState<{ state: StreamStatus['state']; message: string }>({
-    state: 'waiting',
-    message: '',
-  });
-  // undefined while the program runs
-  const [exitCode, setExitCode] = useState<number | null | undefined>(undefined);
-  const [title, setTitle] = useState('');
-  const [modifiers, setModifiers] = useState(NO_STATES);
-  const modifiersRef = useRef(modifiers);
-  const lastTap = useRef<Record<Modifier, number>>({ ctrl: 0, alt: 0, shift: 0 });
-  const [fontSize, setFontSize] = useFontSize(panelId, widgetId, config.fontSize);
+  const { modifiers, states } = useModifiers();
+  const [fontSize, setFontSize] = useTextSize(panelId, widgetId, config.fontSize);
   const [maximized, setMaximized] = useState(false);
   const [focused, setFocused] = useState(false);
   const [pasting, setPasting] = useState(false);
-  const connected = useConnectionStatus() === 'open';
   const touch = useMediaQuery('(pointer: coarse)');
   const light = useMediaQuery('(prefers-color-scheme: light)');
   const theme = config.theme === 'light' || (config.theme === 'auto' && light) ? LIGHT : DARK;
@@ -298,50 +162,6 @@ export default function TerminalView({
   const typing = touch && focused && config.fullScreenTyping && !editing;
   const viewport = useVisualViewport(maximized || typing);
   const filled = maximized || (typing && viewport?.keyboard === true);
-
-  const updateModifiers = useCallback((change: (states: ModifierStates) => ModifierStates) => {
-    const next = change(modifiersRef.current);
-    if (next !== modifiersRef.current) {
-      modifiersRef.current = next;
-      setModifiers(next);
-    }
-  }, []);
-
-  // A key typed: those held once are let go
-  const releaseModifiers = useCallback(
-    () =>
-      updateModifiers((states) => {
-        if (!Object.values(states).includes('once')) {
-          return states;
-        }
-        const release = (state: ModifierState): ModifierState => (state === 'once' ? 'off' : state);
-        return { ctrl: release(states.ctrl), alt: release(states.alt), shift: release(states.shift) };
-      }),
-    [updateModifiers],
-  );
-
-  const restart = useCallback(() => {
-    if (idRef.current !== null && connection.restartTerminal(idRef.current)) {
-      restartingRef.current = true;
-    }
-  }, [connection]);
-
-  const send = useCallback(
-    (data: string) => {
-      if (idRef.current === null) {
-        return;
-      }
-      if (exitedRef.current) {
-        // Enter starts it again
-        if (data === '\r') {
-          restart();
-        }
-        return;
-      }
-      connection.terminalInput(idRef.current, data);
-    },
-    [connection, restart],
-  );
 
   // The terminal, for the widget's life
   useEffect(() => {
@@ -361,18 +181,8 @@ export default function TerminalView({
     termRef.current = term;
     fitRef.current = fit;
 
-    term.onData((data) => {
-      if (bypassRef.current) {
-        send(data);
-        return;
-      }
-      const modified = withModifiers(data, held(modifiersRef.current));
-      if (modified !== null) {
-        releaseModifiers();
-      }
-      send(modified ?? data);
-    });
-    term.onTitleChange(setTitle);
+    term.onData((data) => linkRef.current.send(bypassRef.current ? data : modifiers.apply(data)));
+    term.onTitleChange((title) => linkRef.current.retitle(title));
     // Copy: Ctrl+C with text selected (else it interrupts), Ctrl+Shift+C;
     // paste: Ctrl+Shift+V, the browser's. Ctrl+V stays the shell's.
     term.attachCustomKeyEventHandler((event) => {
@@ -392,15 +202,7 @@ export default function TerminalView({
       return !(key === 'v' && event.shiftKey);
     });
 
-    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
-    term.onResize(() => {
-      resizeTimer ??= setTimeout(() => {
-        resizeTimer = null;
-        if (idRef.current !== null) {
-          connection.resizeTerminal(idRef.current, term.cols, term.rows);
-        }
-      }, RESIZE_MS);
-    });
+    term.onResize(() => linkRef.current.resized(term));
     const textarea = term.textarea;
     const onFocus = () => setFocused(true);
     const onBlur = () => setFocused(false);
@@ -421,9 +223,6 @@ export default function TerminalView({
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
-      if (resizeTimer) {
-        clearTimeout(resizeTimer);
-      }
       textarea?.removeEventListener('focus', onFocus);
       textarea?.removeEventListener('blur', onBlur);
       term.dispose();
@@ -435,48 +234,10 @@ export default function TerminalView({
 
   // The robot's terminal: opened again when the widget's command or folder
   // change, which restarts it
-  useEffect(() => {
-    const term = termRef.current!;
-    setStatus({ state: 'waiting', message: '' });
-    const { id, unsubscribe } = connection.subscribeTerminal(
-      { terminal: name, command: config.command.trim(), folder: config.folder.trim() || '~' },
-      {
-        status: (state, message) => setStatus({ state, message }),
-        output: (output) => {
-          const shown = shownRef.current;
-          let data = output.data;
-          if (output.reset) {
-            data = RESET + data;
-          } else if (output.started !== shown.started && shown.started !== null) {
-            data = (restartingRef.current ? RESET : newSession(term.rows)) + data;
-          }
-          if (output.started !== shown.started) {
-            restartingRef.current = false;
-            exitedRef.current = false;
-            setExitCode(undefined);
-            setTitle('');
-          }
-          if (output.title !== null) {
-            setTitle(output.title);
-          }
-          shownRef.current = { started: output.started, offset: output.offset };
-          term.write(data, () => connection.ackTerminal(id, output.started, output.offset));
-        },
-        exit: (exit) => {
-          if (exit.started === shownRef.current.started) {
-            exitedRef.current = true;
-            setExitCode(exit.exitCode);
-          }
-        },
-        shown: () => ({ cols: term.cols, rows: term.rows, ...shownRef.current }),
-      },
-    );
-    idRef.current = id;
-    return () => {
-      idRef.current = null;
-      unsubscribe();
-    };
-  }, [connection, name, config.command, config.folder]);
+  useEffect(
+    () => link.open({ command: config.command, folder: config.folder }, termRef.current!),
+    [link, config.command, config.folder],
+  );
 
   useEffect(() => {
     const term = termRef.current!;
@@ -613,26 +374,12 @@ export default function TerminalView({
       void paste();
       return;
     }
-    const data = keySequence(key, held(modifiersRef.current), term.modes.applicationCursorKeysMode);
-    releaseModifiers();
+    const data = keySequence(key, modifiers.held, term.modes.applicationCursorKeysMode);
+    modifiers.release();
     if (data) {
       // As typed: the terminal scrolls down to the prompt
       asIs(() => term.input(data, true));
     }
-  };
-
-  const pressModifier = (modifier: Modifier, lock: boolean) => {
-    const now = performance.now();
-    const twice = now - lastTap.current[modifier] < DOUBLE_TAP_MS;
-    lastTap.current[modifier] = now;
-    updateModifiers((states) => {
-      const state = states[modifier];
-      let next: ModifierState = state === 'off' ? 'once' : state === 'once' && twice ? 'locked' : 'off';
-      if (lock) {
-        next = 'locked';
-      }
-      return { ...states, [modifier]: next };
-    });
   };
 
   const toggleKeyboard = () => {
@@ -682,16 +429,9 @@ export default function TerminalView({
     );
   }
 
-  let tone = 'streaming';
-  let line = title || config.command.trim() || connection.hostname || 'Terminal';
-  if (!connected) {
-    tone = 'idle';
-    line = 'Reconnecting to the robot…';
-  } else if (status.state === 'error') {
-    tone = 'error';
-  } else if (exitCode !== undefined) {
-    tone = 'idle';
-  }
+  const { tone, line } = headline(state, { connected, command: config.command, hostname });
+  const ended = ending(state);
+  const failed = state.state === 'error';
 
   return (
     <div className={`terminal-widget${filled ? ' filled' : ''}`} style={style}>
@@ -705,7 +445,7 @@ export default function TerminalView({
           className="overlay-button terminal-font"
           title="Smaller text"
           aria-label="Smaller text"
-          disabled={fontSize <= FONT_SIZES.min}
+          disabled={fontSize <= TEXT_SIZES.min}
           onClick={() => setFontSize(fontSize - 1)}
         >
           <TextSmallerIcon width={17} height={17} />
@@ -715,7 +455,7 @@ export default function TerminalView({
           className="overlay-button terminal-font"
           title="Larger text"
           aria-label="Larger text"
-          disabled={fontSize >= FONT_SIZES.max}
+          disabled={fontSize >= TEXT_SIZES.max}
           onClick={() => setFontSize(fontSize + 1)}
         >
           <TextLargerIcon width={17} height={17} />
@@ -760,26 +500,26 @@ export default function TerminalView({
           title="Restart: hangs up what runs, and starts it again"
           aria-label="Restart"
           disabled={editing || !connected}
-          onClick={restart}
+          onClick={link.restart}
         >
           <RefreshIcon width={16} height={16} />
         </button>
       </div>
       <div ref={screenRef} className="terminal-screen" />
-      {(status.state === 'error' || exitCode !== undefined) && (
-        <div className={`terminal-banner${status.state === 'error' ? ' error' : ''}`} onMouseDown={keepFocus}>
+      {ended !== null && (
+        <div className={`terminal-banner${failed ? ' error' : ''}`} onMouseDown={keepFocus}>
           <span>
-            {status.state === 'error' ? status.message : exitCode === null ? 'Ended' : `Exited with code ${exitCode}`}
-            {status.state !== 'error' && !touch && ': press Enter to start it again'}
+            {ended}
+            {!failed && !touch && ': press Enter to start it again'}
           </span>
-          <button type="button" className="button" disabled={editing || !connected} onClick={restart}>
+          <button type="button" className="button" disabled={editing || !connected} onClick={link.restart}>
             <RefreshIcon width={14} height={14} />
             Restart
           </button>
         </div>
       )}
       {showKeys && (
-        <ExtraKeys rows={rows} modifiers={modifiers} onKey={pressKey} onModifier={pressModifier} />
+        <ExtraKeys rows={rows} modifiers={states} onKey={pressKey} onModifier={modifiers.press} />
       )}
       {pasting && (
         <PasteDialog
@@ -792,7 +532,7 @@ export default function TerminalView({
             const term = termRef.current!;
             asIs(() => term.paste(text));
             if (enter) {
-              send('\r');
+              link.send('\r');
             }
             term.focus();
           }}

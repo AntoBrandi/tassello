@@ -2,20 +2,14 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react';
 
-import { ago, HISTORY_MS, nearest, segments } from './model.ts';
+import { areaPath, CHART_HEIGHT, layOutChart, linePath, type ChartPoint } from './chart.ts';
+import { ago, HISTORY_MS, nearest } from './model.ts';
 
 export interface ChartSeries {
   name: string;
   // A CSS colour: var(--sys-series-1)
   color: string;
 }
-
-export interface ChartPoint {
-  at: number;
-  values: (number | null)[];
-}
-
-const CHART_HEIGHT = 56;
 
 function useWidth<E extends HTMLElement>(): [RefObject<E | null>, number] {
   const ref = useRef<E>(null);
@@ -55,33 +49,13 @@ export function TrendChart({
   const [ref, width] = useWidth<HTMLDivElement>();
   // The time of the point shown: the points are made anew with each sample
   const [hover, setHover] = useState<number | null>(null);
-  const start = end - HISTORY_MS;
-  const shown = points.filter((point) => point.at >= start);
-  const x = (at: number) => ((at - start) / HISTORY_MS) * width;
-  const y = (value: number) => CHART_HEIGHT - 1 - (Math.min(max, Math.max(0, value)) / max) * (CHART_HEIGHT - 2);
+  const { shown, lines, x, y, at: timeAt } = layOutChart(points, series.length, end, max, width);
   // Until it leaves the chart
   const current = hover === null ? null : (shown.find((point) => point.at === hover) ?? null);
 
-  const lines = series.map((_, index) =>
-    segments(shown)
-      .flatMap((run) => {
-        // Unknown values break the line too
-        const parts: ChartPoint[][] = [[]];
-        for (const point of run) {
-          if (point.values[index] === null) {
-            parts.push([]);
-          } else {
-            parts[parts.length - 1].push(point);
-          }
-        }
-        return parts.filter((part) => part.length > 0);
-      })
-      .map((part) => part.map((point) => [x(point.at), y(point.values[index]!)] as const)),
-  );
-
   const pick = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    const at = start + ((event.clientX - box.left) / box.width) * HISTORY_MS;
+    const at = timeAt(event.clientX - box.left);
     const found = nearest(shown, at);
     setHover(found && Math.abs(found.at - at) <= HISTORY_MS / 60 ? found.at : null);
   };
@@ -128,7 +102,7 @@ export function TrendChart({
                   key={`area-${index}`}
                   className="sys-area"
                   style={{ fill: series[0].color }}
-                  d={`M${part[0][0]},${CHART_HEIGHT}${part.map(([px, py]) => `L${px},${py}`).join('')}L${part[part.length - 1][0]},${CHART_HEIGHT}Z`}
+                  d={areaPath(part)}
                 />
               ))}
             {lines.map((parts, index) =>
@@ -137,7 +111,7 @@ export function TrendChart({
                   key={`${index}-${run}`}
                   className="sys-line"
                   style={{ stroke: series[index].color }}
-                  d={part.length === 1 ? `M${part[0][0] - 1},${part[0][1]}h2` : `M${part.map(([px, py]) => `${px},${py}`).join('L')}`}
+                  d={linePath(part)}
                 />
               )),
             )}

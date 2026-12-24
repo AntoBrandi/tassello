@@ -7,11 +7,7 @@ import { useConnection, useConnectionStatus } from '../../target.tsx';
 import { defineStatusWidget, type StatusWidgetProps } from '../types.ts';
 import { domainReading } from './model.ts';
 import { StatusReadout } from './StatusReadout.tsx';
-
-interface RosDomainStatusConfig {
-  label: string;
-  markOther: boolean;
-}
+import { rosDomainStatus, type RosDomainStatusConfig } from './status_widgets.ts';
 
 function RosDomainStatus({ config }: StatusWidgetProps<RosDomainStatusConfig>) {
   // The domain comes with the connection: it changes when it connects again
@@ -30,22 +26,4 @@ function RosDomainStatus({ config }: StatusWidgetProps<RosDomainStatusConfig>) {
   );
 }
 
-export const rosDomainStatusWidget = defineStatusWidget<RosDomainStatusConfig>({
-  type: 'ros-domain-status',
-  name: 'ROS domain',
-  description: 'The ROS_DOMAIN_ID it reaches, its panel’s or its own: another than its robot’s, or its robot’s own.',
-  icon: NodesIcon,
-  defaultWidth: 2,
-  minWidth: 1,
-  component: RosDomainStatus,
-  properties: [
-    { key: 'label', label: 'Label', kind: 'string', default: 'ROS domain', help: 'Next to the number, when the widget is wide enough' },
-    {
-      key: 'markOther',
-      label: 'Mark another domain',
-      kind: 'boolean',
-      default: false,
-      help: 'In yellow when the panel is not on the server’s domain',
-    },
-  ],
-});
+export const rosDomainStatusWidget = defineStatusWidget<RosDomainStatusConfig>({ ...rosDomainStatus, component: RosDomainStatus });

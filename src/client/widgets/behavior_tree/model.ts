@@ -7,6 +7,7 @@ import type {
   BtNode,
   BtNodeState,
   BtTransition,
+  StreamStatus,
 } from '../../../shared/protocol.ts';
 
 // Transitions kept, for the log
@@ -160,6 +161,165 @@ export function activeNodes(model: Model, visible: (node: number) => number = (n
 // "Type" or "Type · name"
 export function nodeLabel(node: BtNode): string {
   return node.name === node.type ? node.type : `${node.type} · ${node.name}`;
+}
+
+// The node shown for each: itself, or the outermost folded one above it
+export function shownAs({ nodes }: Pick<Model, 'nodes'>, folded: ReadonlySet<number>, node: number): number {
+  let shown = node;
+  for (let parent = nodes[node].parent; parent >= 0; parent = nodes[parent].parent) {
+    if (folded.has(parent)) {
+      shown = parent;
+    }
+  }
+  return shown;
+}
+
+// Of the tree's nodes: how many there are below each, itself included
+export function subtreeSizes({ nodes, treeSize }: Pick<Model, 'nodes' | 'treeSize'>): number[] {
+  const sizes = new Array<number>(nodes.length).fill(1);
+  // Parents come before their children
+  for (let index = treeSize - 1; index > 0; index--) {
+    const { parent } = nodes[index];
+    if (parent >= 0) {
+      sizes[parent] += sizes[index];
+    }
+  }
+  return sizes;
+}
+
+export interface ListRow {
+  index: number;
+  // Its children: -1 none, 0 shown, else folded away, how many nodes they are
+  folded: number;
+}
+
+// The nodes in order, those under a folded one left out
+export function listRows(model: Pick<Model, 'nodes' | 'treeSize' | 'children'>, folded: ReadonlySet<number>): ListRow[] {
+  const sizes = subtreeSizes(model);
+  const rows: ListRow[] = [];
+  for (let index = 0; index < model.nodes.length; ) {
+    const hidden = folded.has(index) ? sizes[index] - 1 : 0;
+    rows.push({ index, folded: model.children[index].length === 0 ? -1 : hidden });
+    index += hidden + 1;
+  }
+  return rows;
+}
+
+// A blackboard entry, of a port's value: {goal}
+export function isEntry(value: string): boolean {
+  return /^\{.*\}$/.test(value);
+}
+
+// What it does now; idle again, how it last ended
+export function tonesOf(state: BtNodeState | undefined): { tone: Tone; result: Tone | null } {
+  const tone = toneOf(state?.status);
+  return { tone, result: tone === 'idle' && state?.result ? toneOf(state.result) : null };
+}
+
+// Of a row of the list
+export function rowStatus(state: BtNodeState | undefined, now: number): string {
+  if (!state?.status) {
+    return '';
+  }
+  const { tone, result } = tonesOf(state);
+  const text = statusLabel(state.status);
+  if (tone === 'running' && state.since && now) {
+    return `${text} · ${duration(now - state.since)}`;
+  }
+  return result ? `${text} · was ${state.result!.toLowerCase()}` : text;
+}
+
+// Shown in the details, of the node's
+const NODE_TRANSITIONS = 8;
+
+export interface NodeDetails {
+  node: BtNode;
+  state: BtNodeState | undefined;
+  // From the root down
+  ancestors: number[];
+  since: string;
+  ports: [string, string][];
+  // The latest first
+  recent: LoggedTransition[];
+}
+
+export function nodeDetails(model: Model, index: number, now: number): NodeDetails {
+  const node = model.nodes[index];
+  const state = model.states[index];
+  const ancestors: number[] = [];
+  for (let { parent } = node; parent >= 0; parent = model.nodes[parent].parent) {
+    ancestors.unshift(parent);
+  }
+  return {
+    node,
+    state,
+    ancestors,
+    since: state?.since ? `for ${duration(now - state.since)}` : state?.status ? 'since before this page' : 'not seen changing',
+    ports: Object.entries(node.ports),
+    recent: model.transitions.filter((t) => t.node === index).slice(-NODE_TRANSITIONS).reverse(),
+  };
+}
+
+export interface TreeLine {
+  text: string;
+  tone: 'error' | Tone;
+}
+
+// What the tree is doing, in a line
+export function treeSummary(model: Model, status: { state: StreamStatus['state']; message: string }, now: number): TreeLine {
+  if (status.state === 'error') {
+    return { text: status.message, tone: 'error' };
+  }
+  // What it does first, actions and conditions, then what waits for them
+  const rank = (node: number) => (['action', 'condition'].includes(model.nodes[node].kind ?? '') ? 0 : 1);
+  const active = activeNodes(model).sort((a, b) => rank(a) - rank(b));
+  if (active.length > 0) {
+    const names = active.slice(0, 2).map((node) => model.nodes[node].name);
+    const since = model.states[active[0]]?.since;
+    return {
+      text: `Running ${names.join(', ')}${active.length > 2 ? ` and ${active.length - 2} more` : ''}${
+        since ? ` · ${duration(now - since)}` : ''
+      }`,
+      tone: 'running',
+    };
+  }
+  const root = model.treeSize > 0 ? model.states[0] : undefined;
+  if (root?.status === 'SUCCESS' || root?.status === 'FAILURE') {
+    return { text: root.status === 'SUCCESS' ? 'Succeeded' : 'Failed', tone: toneOf(root.status) };
+  }
+  if (root?.result) {
+    return {
+      text: `Idle · its last run ${root.result === 'SUCCESS' ? 'succeeded' : 'failed'}${root.since ? `, ${duration(now - root.since)} ago` : ''}`,
+      tone: 'idle',
+    };
+  }
+  return { text: status.state === 'waiting' ? status.message : 'Idle', tone: 'idle' };
+}
+
+export interface TreeBanner {
+  text: string;
+  // All of it, if there is more
+  title?: string;
+  tone: 'error' | 'warning';
+}
+
+// What is wrong with the tree's file, or between it and the log
+export function treeBanners({ error, mismatch, warnings }: Pick<Model, 'error' | 'mismatch' | 'warnings'>): TreeBanner[] {
+  const banners: TreeBanner[] = [];
+  if (error) {
+    banners.push({ text: `${error}. The nodes are the log’s`, tone: 'error' });
+  }
+  if (mismatch) {
+    banners.push({ text: mismatch, tone: 'warning' });
+  }
+  if (warnings.length > 0) {
+    banners.push({
+      text: warnings[0] + (warnings.length > 1 ? ` (and ${warnings.length - 1} more)` : ''),
+      title: warnings.join('\n'),
+      tone: 'warning',
+    });
+  }
+  return banners;
 }
 
 export function duration(ms: number): string {

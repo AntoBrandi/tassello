@@ -35,7 +35,8 @@ async function withDir(run: (dir: string) => Promise<void>): Promise<void> {
   try {
     await run(dir);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    // Again if a last save lands meanwhile
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 }
 

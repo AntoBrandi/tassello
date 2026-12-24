@@ -18,7 +18,7 @@ import type { StreamState } from './frame_stream.ts';
 import type { Interfaces } from './interfaces.ts';
 import { missingCodeHint } from './message_code.ts';
 import { echoJson, parseType } from './message_format.ts';
-import { absoluteTopic, errorMessage, type Logger } from './util.ts';
+import { absoluteTopic, errorMessage, milliseconds, type Logger, type Stamp } from './util.ts';
 
 const STATUS_TYPE = 'action_msgs/msg/GoalStatusArray';
 const CANCEL_TYPE = 'action_msgs/srv/CancelGoal';
@@ -43,11 +43,6 @@ export interface ActionWatcher {
 
 interface Uuid {
   uuid: ArrayLike<number>;
-}
-
-interface Stamp {
-  sec: number;
-  nanosec: number;
 }
 
 // action_msgs/msg/GoalStatusArray
@@ -79,10 +74,6 @@ export function uuidBytes(text: string): number[] {
     throw new Error(`"${text}" is not a goal's UUID`);
   }
   return Array.from({ length: 16 }, (_, i) => parseInt(hex.slice(i * 2, i * 2 + 2), 16));
-}
-
-function milliseconds(stamp: Stamp): number {
-  return stamp.sec * 1000 + stamp.nanosec / 1e6;
 }
 
 class FollowedAction {

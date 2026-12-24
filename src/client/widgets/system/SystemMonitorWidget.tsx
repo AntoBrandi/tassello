@@ -6,64 +6,31 @@
 // traffic; with charts of the last minutes. The server reads them every
 // second while a page watches (see src/server/system.ts).
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
-import type { FsDisk } from '../../../shared/file_manager.ts';
-import type { SystemUpdate } from '../../../shared/protocol.ts';
-import {
-  hottest,
-  mainRail,
-  throttlingFlags,
-  trendPoint,
-  type Gpu,
-  type SystemInfo,
-  type SystemSample,
-  type TrendPoint,
-} from '../../../shared/system.ts';
-import { ChipIcon } from '../../icons.tsx';
-import { useConnection } from '../../target.tsx';
+import type { Gpu, SystemInfo, SystemSample, TrendPoint } from '../../../shared/system.ts';
 import { formatSize } from '../file_manager/model.ts';
 import { UsageBar } from '../file_manager/parts.tsx';
-import { interfaceFilter } from '../networking/model.ts';
 import { defineWidget, type WidgetProps } from '../types.ts';
+import { chipName, formatCelsius, formatRate, formatWatts, percent, temperatureLimits, temperatureTone } from './model.ts';
+import { Card, Legend, Meter, TrendChart, type ChartSeries } from './parts.tsx';
 import {
-  chipName,
-  formatCelsius,
-  formatMhz,
-  formatRate,
-  formatUptime,
-  formatWatts,
-  HISTORY_MS,
-  niceMax,
-  percent,
-  shownNetworks,
-  sumSeries,
-  temperatureGroups,
-  temperatureLimits,
-  temperatureTone,
-} from './model.ts';
-import { Card, Legend, Meter, TrendChart, type ChartPoint, type ChartSeries } from './parts.tsx';
-
-interface SystemConfig {
-  cpu: boolean;
-  memory: boolean;
-  temperatures: boolean;
-  gpu: boolean;
-  power: boolean;
-  disks: boolean;
-  network: boolean;
-  interfaces: string;
-}
-
-interface State {
-  info: SystemInfo | null;
-  space: FsDisk[] | null;
-  history: TrendPoint[];
-  sample: SystemSample | null;
-  error: string | null;
-}
-
-const EMPTY: State = { info: null, space: null, history: [], sample: null, error: null };
+  aboutComputer,
+  chartPoints,
+  coreText,
+  cpuDetail,
+  gpuFacts,
+  memoryDetail,
+  powerHead,
+  railDetail,
+  rates,
+  systemMonitor,
+  temperatureHead,
+  temperatureRows,
+  throttling,
+  useSystem,
+  type SystemConfig,
+} from './system.ts';
 
 const ONE: ChartSeries[] = [{ name: 'Value', color: 'var(--sys-series-1)' }];
 const DISK_SERIES: ChartSeries[] = [
@@ -74,52 +41,18 @@ const NETWORK_SERIES: ChartSeries[] = [
   { name: 'Received', color: 'var(--sys-series-1)' },
   { name: 'Sent', color: 'var(--sys-series-2)' },
 ];
-// The rate charts' least top: idle traffic stays at the bottom
-const RATE_FLOOR = 10_000;
-
-function update(state: State, message: SystemUpdate): State {
-  let { history } = state;
-  if (message.history) {
-    history = message.history;
-  }
-  if (message.sample) {
-    const since = message.sample.at - HISTORY_MS;
-    history = [...history.filter((point) => point.at >= since && point.at < message.sample!.at), trendPoint(message.sample)];
-  }
-  return {
-    info: message.info ?? state.info,
-    space: message.space ?? state.space,
-    history,
-    sample: message.sample ?? state.sample,
-    error: message.error ?? state.error,
-  };
-}
-
-function chartPoints(history: TrendPoint[], value: (point: TrendPoint) => number | null): ChartPoint[] {
-  return history.map((point) => ({ at: point.at, values: [value(point)] }));
-}
-
 function CpuCard({ info, sample, history }: { info: SystemInfo; sample: SystemSample; history: TrendPoint[] }) {
-  const online = sample.cores.filter((share) => share !== null).length;
-  const known = sample.mhz.filter((mhz): mhz is number => mhz !== null);
   const labelled = sample.cores.length <= 12;
   return (
     <Card
       title="CPU"
       figure={percent(sample.cpu)}
-      detail={[
-        online < info.cores ? `${online} of ${info.cores} cores online` : `${info.cores} ${info.cores === 1 ? 'core' : 'cores'}`,
-        known.length > 0 ? `${formatMhz(known.reduce((sum, mhz) => sum + mhz, 0) / known.length)} on average` : null,
-        `load ${sample.load.map((load) => load.toFixed(2)).join(' ')}`,
-      ]
-        .filter(Boolean)
-        .join(' · ')}
+      detail={cpuDetail(info, sample)}
     >
       <TrendChart label="CPU" series={ONE} points={chartPoints(history, (point) => point.cpu)} end={sample.at} max={1} format={percent} />
       <ul className={`sys-cores${labelled ? ' labelled' : ''}`} aria-label="Cores">
         {sample.cores.map((share, core) => {
-          const mhz = sample.mhz[core];
-          const text = share === null ? `Core ${core}: offline` : `Core ${core}: ${percent(share)}${mhz ? ` at ${formatMhz(mhz)}` : ''}`;
+          const text = coreText(sample, core);
           return (
             <li key={core} className={`sys-core${share === null ? ' off' : ''}`} title={text} aria-label={text}>
               <span className="sys-core-bar">
@@ -135,24 +68,19 @@ function CpuCard({ info, sample, history }: { info: SystemInfo; sample: SystemSa
 }
 
 function ThrottlingCard({ bits }: { bits: number }) {
-  const flags = throttlingFlags(bits);
-  const now = flags.filter((flag) => flag.now);
-  const occurred = flags.filter((flag) => flag.occurred);
-  const tone = now.length > 0 ? 'hot' : occurred.length > 0 ? 'warn' : 'ok';
+  const { tone, figure, detail, flags } = throttling(bits);
   return (
     <Card
       title="Throttling"
       className={tone}
-      figure={<span className={`sys-state ${tone}`}>{now.length > 0 ? now[0].label : occurred.length > 0 ? 'Since boot' : 'None'}</span>}
-      detail={`The Raspberry Pi’s firmware: 0x${bits.toString(16)}`}
+      figure={<span className={`sys-state ${tone}`}>{figure}</span>}
+      detail={detail}
     >
       <ul className="sys-rows">
         {flags.map((flag) => (
           <li key={flag.label} className="sys-row sys-flag" title={flag.help}>
             <span className="sys-row-name">{flag.label}</span>
-            <span className={`sys-state ${flag.now ? 'hot' : flag.occurred ? 'warn' : 'ok'}`}>
-              {flag.now ? 'Now' : flag.occurred ? 'Since boot' : 'Never'}
-            </span>
+            <span className={`sys-state ${flag.tone}`}>{flag.when}</span>
           </li>
         ))}
       </ul>
@@ -166,7 +94,7 @@ function MemoryCard({ sample, history }: { sample: SystemSample; history: TrendP
     <Card
       title="Memory"
       figure={percent(total > 0 ? used / total : 0)}
-      detail={`${formatSize(used)} used of ${formatSize(total)} · ${formatSize(cached)} of cache`}
+      detail={memoryDetail(sample)}
     >
       <Meter share={total > 0 ? used / total : 0} extra={total > 0 ? cached / total : 0} label="Memory used, then cache" />
       <TrendChart
@@ -192,9 +120,7 @@ function MemoryCard({ sample, history }: { sample: SystemSample; history: TrendP
 
 function TemperaturesCard({ sample, history }: { sample: SystemSample; history: TrendPoint[] }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const groups = temperatureGroups(sample.temperatures);
-  const top = hottest(sample.temperatures);
-  const highest = Math.max(0, ...history.map((point) => point.temperature ?? 0));
+  const { figure, detail, max } = temperatureHead(sample, history);
   const toggle = (sensor: string) =>
     setOpen((current) => {
       const next = new Set(current);
@@ -203,70 +129,43 @@ function TemperaturesCard({ sample, history }: { sample: SystemSample; history: 
       }
       return next;
     });
-  // A sensor, or a chip's hottest with its others to unfold
-  const row = (
-    key: string,
-    name: string,
-    source: string | null,
-    temperature: SystemSample['temperatures'][number],
-    group?: { sensor: string; count: number },
-    nested = false,
-  ) => {
-    const { critical } = temperatureLimits(temperature);
-    const tone = temperatureTone(temperature);
-    return (
-      <li key={key} className={`sys-row sys-temperature${nested ? ' nested' : ''}`}>
-        {group ? (
-          <button type="button" className="sys-row-name sys-disclosure" aria-expanded={open.has(group.sensor)} onClick={() => toggle(group.sensor)}>
-            {name}
-            <span className="sys-muted">{group.count} sensors</span>
-          </button>
-        ) : (
-          <span className="sys-row-name" title={source ?? undefined}>
-            {name}
-            {source && <span className="sys-muted">{source}</span>}
-          </span>
-        )}
-        <Meter share={temperature.celsius / critical} tone={tone} label={`${name}: ${formatCelsius(temperature.celsius)} of ${formatCelsius(critical)} critical`} />
-        <span className={`sys-row-value ${tone}`}>{formatCelsius(temperature.celsius)}</span>
-      </li>
-    );
-  };
   return (
     <Card
       title="Temperatures"
-      figure={top ? formatCelsius(top.celsius) : '–'}
-      detail={top ? `Hottest: ${top.label ?? chipName(top.sensor)}${top.label ? ` (${chipName(top.sensor)})` : ''}` : 'No sensor'}
+      figure={figure}
+      detail={detail}
     >
-      {top && (
+      {max !== null && (
         <TrendChart
           label="Hottest temperature"
           series={ONE}
           points={chartPoints(history, (point) => point.temperature)}
           end={sample.at}
-          max={Math.max(100, Math.ceil(highest / 20) * 20)}
+          max={max}
           format={formatCelsius}
         />
       )}
       <ul className="sys-rows">
-        {groups.flatMap((group) => {
-          if (group.temperatures.length === 1) {
-            const [temperature] = group.temperatures;
-            // Its label first (edge, Composite), else the chip's name, then
-            // the chip's own if it says more
-            const labelled = temperature.label !== null && group.sensor !== 'GPU';
-            const name = labelled ? temperature.label! : group.name;
-            const source = labelled ? group.name : group.name !== group.sensor && group.sensor !== 'GPU' ? group.sensor : null;
-            return [row(group.sensor, name, source, temperature)];
-          }
-          return [
-            row(group.sensor, group.name, null, group.hottest, { sensor: group.sensor, count: group.temperatures.length }),
-            ...(open.has(group.sensor)
-              ? group.temperatures.map((temperature, index) =>
-                  row(`${group.sensor}-${index}`, temperature.label ?? `${group.name} ${index + 1}`, null, temperature, undefined, true),
-                )
-              : []),
-          ];
+        {temperatureRows(sample.temperatures, open).map(({ key, name, source, temperature, group, nested }) => {
+          const { critical } = temperatureLimits(temperature);
+          const tone = temperatureTone(temperature);
+          return (
+            <li key={key} className={`sys-row sys-temperature${nested ? ' nested' : ''}`}>
+              {group ? (
+                <button type="button" className="sys-row-name sys-disclosure" aria-expanded={open.has(group.sensor)} onClick={() => toggle(group.sensor)}>
+                  {name}
+                  <span className="sys-muted">{group.count} sensors</span>
+                </button>
+              ) : (
+                <span className="sys-row-name" title={source ?? undefined}>
+                  {name}
+                  {source && <span className="sys-muted">{source}</span>}
+                </span>
+              )}
+              <Meter share={temperature.celsius / critical} tone={tone} label={`${name}: ${formatCelsius(temperature.celsius)} of ${formatCelsius(critical)} critical`} />
+              <span className={`sys-row-value ${tone}`}>{formatCelsius(temperature.celsius)}</span>
+            </li>
+          );
         })}
       </ul>
       {sample.fans.length > 0 && (
@@ -284,11 +183,7 @@ function TemperaturesCard({ sample, history }: { sample: SystemSample; history: 
 }
 
 function GpuCard({ gpu, index, sample, history }: { gpu: Gpu; index: number; sample: SystemSample; history: TrendPoint[] }) {
-  const facts = [
-    gpu.mhz !== null && ['Clock', formatMhz(gpu.mhz)],
-    gpu.celsius !== null && ['Temperature', formatCelsius(gpu.celsius)],
-    gpu.watts !== null && ['Power', formatWatts(gpu.watts)],
-  ].filter((fact): fact is [string, string] => !!fact);
+  const facts = gpuFacts(gpu);
   return (
     <Card title="GPU" figure={gpu.load === null ? '–' : percent(gpu.load)} detail={gpu.name}>
       {gpu.load !== null && (
@@ -318,20 +213,17 @@ function GpuCard({ gpu, index, sample, history }: { gpu: Gpu; index: number; sam
 }
 
 function PowerCard({ sample, history }: { sample: SystemSample; history: TrendPoint[] }) {
-  const main = mainRail(sample.power);
-  const highest = Math.max(0, ...history.map((point) => point.watts ?? 0));
+  const { rail: main, figure, detail, max } = powerHead(sample, history);
   return (
-    <Card title="Power" figure={main ? formatWatts(main.watts) : undefined} detail={main ? `Through ${main.name}` : 'By rail'}>
+    <Card title="Power" figure={figure} detail={detail}>
       {main && (
-        <TrendChart label={`Power through ${main.name}`} series={ONE} points={chartPoints(history, (point) => point.watts)} end={sample.at} max={niceMax(highest, 1)} format={formatWatts} />
+        <TrendChart label={`Power through ${main}`} series={ONE} points={chartPoints(history, (point) => point.watts)} end={sample.at} max={max} format={formatWatts} />
       )}
       <ul className="sys-rows">
         {sample.power.map((rail) => (
           <li key={rail.name} className="sys-row">
             <span className="sys-row-name">{rail.name}</span>
-            <span className="sys-muted sys-row-extra">
-              {[rail.volts !== null && `${rail.volts.toFixed(2)} V`, rail.amps !== null && `${rail.amps.toFixed(2)} A`].filter(Boolean).join(' · ')}
-            </span>
+            <span className="sys-muted sys-row-extra">{railDetail(rail)}</span>
             <span className="sys-row-value">{formatWatts(rail.watts)}</span>
           </li>
         ))}
@@ -358,27 +250,17 @@ function RatesCard({
   sample: SystemSample;
   children: ReactNode;
 }) {
-  const points = sumSeries(history, kind, names);
-  const latest = points[points.length - 1]?.values ?? [0, 0];
-  const highest = Math.max(0, ...points.flatMap((point) => point.values));
+  const { points, latest, max } = rates(history, kind, names);
   return (
     <Card title={title} detail={<Legend series={series} values={latest} format={formatRate} />}>
-      <TrendChart label={title} series={series} points={points} end={sample.at} max={niceMax(highest, RATE_FLOOR)} format={formatRate} />
+      <TrendChart label={title} series={series} points={points} end={sample.at} max={max} format={formatRate} />
       {children}
     </Card>
   );
 }
 
 function SystemMonitorWidget({ config }: WidgetProps<SystemConfig>) {
-  const connection = useConnection();
-  const [state, setState] = useState<State>(EMPTY);
-  useEffect(() => {
-    setState(EMPTY);
-    return connection.subscribeSystem((message) => setState((current) => update(current, message)));
-  }, [connection]);
-  const filter = useMemo(() => (config.interfaces.trim() ? interfaceFilter(config.interfaces) : null), [config.interfaces]);
-
-  const { info, space, history, sample, error } = state;
+  const { info, space, history, sample, error, networks, noNetwork } = useSystem(config);
   if (error || !info || !sample) {
     return (
       <div className="sys">
@@ -387,7 +269,6 @@ function SystemMonitorWidget({ config }: WidgetProps<SystemConfig>) {
     );
   }
 
-  const networks = shownNetworks(sample.networks, filter);
   const cards = [
     config.cpu && <CpuCard key="cpu" info={info} sample={sample} history={history} />,
     config.power && sample.throttled !== null && <ThrottlingCard key="throttling" bits={sample.throttled} />,
@@ -452,7 +333,7 @@ function SystemMonitorWidget({ config }: WidgetProps<SystemConfig>) {
               </span>
             </li>
           ))}
-          {networks.length === 0 && <li className="sys-row sys-muted">No interface{filter ? ' matches' : ''}</li>}
+          {networks.length === 0 && <li className="sys-row sys-muted">{noNetwork}</li>}
         </ul>
       </RatesCard>
     ),
@@ -465,50 +346,18 @@ function SystemMonitorWidget({ config }: WidgetProps<SystemConfig>) {
   ]
     .filter(Boolean)
     .join('\n');
+  const { model, parts } = aboutComputer(info, sample);
   return (
     <div className="sys">
       <p className="sys-about" title={about}>
-        <strong>{info.model ?? info.hostname}</strong>
-        {[info.jetson?.powerMode && `${info.jetson.powerMode} mode`, info.os, `up ${formatUptime(sample.at - info.boot)}`]
-          .filter(Boolean)
-          .map((part) => (
-            <span key={part as string}> · {part}</span>
-          ))}
+        <strong>{model}</strong>
+        {parts.map((part) => (
+          <span key={part}> · {part}</span>
+        ))}
       </p>
       <div className="sys-cards">{cards}</div>
     </div>
   );
 }
 
-export const systemMonitorWidget = defineWidget<SystemConfig>({
-  type: 'system-monitor',
-  name: 'System Monitor',
-  description: 'The robot’s computer: CPU per core, memory, temperatures, a Raspberry Pi’s throttling, GPUs, power, disks and networks.',
-  icon: ChipIcon,
-  defaultSize: { w: 8, h: 8 },
-  minSize: { w: 3, h: 3 },
-  component: SystemMonitorWidget,
-  properties: [
-    { key: 'cpu', label: 'CPU', kind: 'boolean', default: true, help: 'Its load, of each core, and their frequencies' },
-    { key: 'memory', label: 'Memory', kind: 'boolean', default: true },
-    { key: 'temperatures', label: 'Temperatures and fans', kind: 'boolean', default: true },
-    { key: 'gpu', label: 'GPUs', kind: 'boolean', default: true, help: 'A Jetson’s, NVIDIA’s (nvidia-smi), AMD’s' },
-    {
-      key: 'power',
-      label: 'Power and throttling',
-      kind: 'boolean',
-      default: true,
-      help: 'Power rails (a Jetson’s), a CPU package’s when readable, a Raspberry Pi’s throttling',
-    },
-    { key: 'disks', label: 'Disks', kind: 'boolean', default: true, help: 'Their traffic and the file systems’ space' },
-    { key: 'network', label: 'Networks', kind: 'boolean', default: true },
-    {
-      key: 'interfaces',
-      label: 'Interfaces',
-      kind: 'string',
-      default: '',
-      placeholder: 'wlan0, eth*',
-      help: 'Names or globs, separated by commas or spaces: the device’s own (not docker’s, VPNs’) if none',
-    },
-  ],
-});
+export const systemMonitorWidget = defineWidget<SystemConfig>({ ...systemMonitor, component: SystemMonitorWidget });

@@ -40,8 +40,12 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+export function useNotifications(): Notification[] {
+  return useSyncExternalStore(subscribe, () => notifications);
+}
+
 export function Notifications() {
-  const list = useSyncExternalStore(subscribe, () => notifications);
+  const list = useNotifications();
   return (
     <div className="notifications" role="status" aria-live="polite">
       {list.map((n) => (

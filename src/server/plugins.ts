@@ -7,6 +7,9 @@
 //                                     tassello/sdk. Its folder is served at
 //                                     /plugins/<name>/, for its chunks and assets.
 //     "styles": ["dist/client.css"],  stylesheets of the page, in that folder
+//     "mobile": "dist/mobile/index.js",
+//                                     its widgets for phones: one file of plain
+//                                     JavaScript (mobile_code.ts)
 //     "server": "dist/server.js",     the server's side: an ES module whose default
 //                                     export is a TasselloPlugin (api.ts)
 //     "panels": "panels"              example panels, copied with the others into
@@ -37,6 +40,7 @@ import type {
   PluginContext,
   PluginSession,
   RequestHandler,
+  RobotStatusFields,
   StreamHandler,
   TasselloPlugin,
 } from './api.ts';
@@ -62,6 +66,8 @@ export interface Plugin {
   clientDir: string | null;
   client: string | null;
   styles: string[];
+  // The phones' module
+  mobile: string | null;
   server: string | null;
   panelsDir: string | null;
   // Why its server side did not start, if it did not
@@ -204,6 +210,7 @@ export async function readPlugin(location: PluginLocation): Promise<Plugin> {
     clientDir: null,
     client: null,
     styles: [],
+    mobile: null,
     server: null,
     panelsDir: null,
     error: null,
@@ -227,6 +234,9 @@ export async function readPlugin(location: PluginLocation): Promise<Plugin> {
       });
     } else if (manifest.styles !== undefined) {
       throw new Error(`"${MANIFEST_KEY}.styles" needs a client`);
+    }
+    if (manifest.mobile !== undefined) {
+      plugin.mobile = within(dir, manifest.mobile, 'mobile');
     }
     if (manifest.server !== undefined) {
       plugin.server = within(dir, manifest.server, 'server');
@@ -280,6 +290,8 @@ export class PluginHost {
   readonly plugins: Plugin[];
   private readonly handlers = new Map<string, { handler: RequestHandler; role: Role }>();
   private readonly streams = new Map<string, { handler: StreamHandler; role: Role }>();
+  // By plugin, in the order they are loaded
+  readonly statusProviders: { name: string; read: () => RobotStatusFields | Promise<RobotStatusFields> }[] = [];
   private readonly shutdownCallbacks: (() => void | Promise<void>)[] = [];
 
   constructor(plugins: Plugin[]) {
@@ -314,6 +326,7 @@ export class PluginHost {
           }
           return stop;
         },
+        provideStatus: (read) => this.statusProviders.push({ name: plugin.name, read }),
         onShutdown: (callback) => this.shutdownCallbacks.push(callback),
       };
       try {

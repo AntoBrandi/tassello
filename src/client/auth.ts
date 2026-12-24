@@ -2,7 +2,7 @@
 // src/shared/auth.ts). Read once when the page loads: signing in or out, or a
 // change of role, loads the page again.
 
-import type { AuthStatus, AuthUser, NewToken, Role, TokenInfo, UserInfo } from '../shared/auth.ts';
+import type { AuthStatus, AuthUser, DeviceInfo, NewToken, PairingInvite, Role, TokenInfo, UserInfo } from '../shared/auth.ts';
 import { roleAtLeast } from '../shared/auth.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 
@@ -100,6 +100,12 @@ export const auth = {
   listTokens: () => request<TokenInfo[]>('GET', '/api/auth/tokens'),
   addToken: (name: string, role: Role) => request<NewToken>('POST', '/api/auth/tokens', { name, role }),
   removeToken: (id: string) => request<void>('DELETE', `/api/auth/tokens/${encodeURIComponent(id)}`),
+  // The phones that reach this server by themselves: one's own, everyone's for
+  // administrators
+  listPhones: () => request<DeviceInfo[]>('GET', '/api/auth/devices'),
+  removePhone: (id: string) => request<void>('DELETE', `/api/auth/devices/${encodeURIComponent(id)}`),
+  // A code for a phone to scan, of this user
+  invitePhone: (username: string) => request<PairingInvite>('POST', '/api/auth/pairing', { username }),
 };
 
 let checking = false;

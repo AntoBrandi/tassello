@@ -252,6 +252,18 @@ export function formatSpeed(value: number): string {
   return value < 0 && Number(text) !== 0 ? `−${text}` : text;
 }
 
+export function twistText(twist: number[] | null): string {
+  if (!twist) {
+    return '';
+  }
+  const [x, y, , , , z] = twist;
+  return `vx ${formatSpeed(x)} · vy ${formatSpeed(y)} · ωz ${formatSpeed(z)}`;
+}
+
+export function publishersText(publishers: string[], self: string): string {
+  return publishers.map((node) => (node === self ? `${node} (this dashboard)` : node)).join(', ');
+}
+
 // geometry_msgs/msg/TwistStamped: TwistStamped
 export function shortType(type: string | null): string {
   return type ? type.slice(type.lastIndexOf('/') + 1) : '';

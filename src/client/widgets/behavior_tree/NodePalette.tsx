@@ -7,34 +7,19 @@
 
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
-import type { BtNodeModel } from '../../../shared/bt_nodes.ts';
 import type { BtNodeKind } from '../../../shared/protocol.ts';
 import { CloseIcon, PlusIcon } from '../../icons.tsx';
+import { groupItems, portsText, type PaletteItem } from './palette.ts';
 import type { Point } from './pan_zoom.ts';
 import { KindIcon } from './parts.tsx';
 
-export interface PaletteItem {
-  model: BtNodeModel;
-  // Where it comes from
-  library: string;
-}
-
-const GROUPS: { kind: BtNodeKind; title: string }[] = [
-  { kind: 'control', title: 'Controls' },
-  { kind: 'decorator', title: 'Decorators' },
-  { kind: 'action', title: 'Actions' },
-  { kind: 'condition', title: 'Conditions' },
-  { kind: 'subtree', title: 'Subtrees' },
-];
 // A press moved this far drags
 const DRAG_PX = 5;
 // Its width's step with the arrow keys
 const RESIZE_STEP_PX = 16;
 
-function describe(item: PaletteItem): string {
-  const { model } = item;
-  const ports = model.ports.map((port) => `${port.direction === 'output' ? '→ ' : ''}${port.name}${port.default !== null ? ` = ${port.default}` : ''}`);
-  return [`${model.id} · ${item.library}`, model.description, ports.length > 0 && `Ports: ${ports.join(', ')}`].filter(Boolean).join('\n');
+function describe({ model, library }: PaletteItem): string {
+  return [`${model.id} · ${library}`, model.description, portsText(model)].filter(Boolean).join('\n');
 }
 
 export function NodePalette({
@@ -84,21 +69,7 @@ export function NodePalette({
     return !!rect && client.x >= rect.left && client.x <= rect.right && client.y >= rect.top && client.y <= rect.bottom;
   };
 
-  const groups = useMemo(() => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    const matches = (item: PaletteItem) => {
-      const text = `${item.model.id} ${item.library} ${item.model.description}`.toLowerCase();
-      return words.every((word) => text.includes(word));
-    };
-    // The names starting with what is searched first
-    const rank = (item: PaletteItem) => (words.length > 0 && item.model.id.toLowerCase().startsWith(words[0]) ? 0 : 1);
-    return GROUPS.map((group) => ({
-      ...group,
-      items: items
-        .filter((item) => item.model.kind === group.kind && matches(item))
-        .sort((a, b) => rank(a) - rank(b) || a.model.id.localeCompare(b.model.id)),
-    })).filter((group) => group.items.length > 0);
-  }, [items, query]);
+  const groups = useMemo(() => groupItems(items, query), [items, query]);
 
   const onPointerDown = (item: PaletteItem, event: PointerEvent<HTMLButtonElement>) => {
     // Touch scrolls the list: a tap adds

@@ -15,60 +15,19 @@
 // Imported lazily, as above: tassello/viewer brings three.js, fetched only when
 // a viewer is shown. It reaches what the widget it is in reaches.
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { DisplayInstance } from '../../../shared/panel.ts';
 import { CubeIcon, FitIcon } from '../../icons.tsx';
 import { useApi, useConnection } from '../../target.tsx';
 import { displayDefinition, resolveConfig } from '../registry.ts';
-import type { DisplayNote, ViewMode } from './display.ts';
 import { clampPan, clampZoom, roundPan, roundZoom, wheelZoom, type ViewPan } from './model.ts';
+import { PageScreen } from './page_screen.ts';
+import { frameOptions, viewerWords, type ViewerViewProps } from './view_state.ts';
 import { Viewer, type ViewerDisplay, type ViewerState } from './Viewer.ts';
 
 // A scroll ends when the wheel has been still this long, in ms: its zoom is
 // told then, once, not at each notch
 const ZOOM_SETTLE_MS = 400;
-
-export interface ViewerViewProps {
-  // The frame the view is in; '' for Auto: the robot model's root link, else
-  // the root of the TF tree. A display whose frame is the fixed frame needs no
-  // TF to be shown.
-  fixedFrame: string;
-  view: ViewMode;
-  // In the order they are drawn (later on top), as the Robot Viewer's list
-  displays: DisplayInstance[];
-  // Given: the toolbar has the 3D/2D switch, and the fixed frame's menu
-  onViewChange?: (view: ViewMode) => void;
-  onFixedFrameChange?: (frame: string) => void;
-  // How close the home view is (where the view opens, and Reset goes back
-  // to): 1 (the default) fits what the displays focus on (the robot), 2 is
-  // twice as close, 0.5 twice as far
-  zoom?: number;
-  // Given: scrolling on the view (pinching a touchpad) chooses the zoom, told
-  // when a scroll ends, while the view stays at its home; dragging does not
-  // move it. E.g. while the panel is edited, when the view is not used.
-  onZoomChange?: (zoom: number) => void;
-  // Where the home view is centred: this far from what the displays focus
-  // on (the robot), in metres along the fixed frame's x and y; 0, 0 (the
-  // default) on it
-  pan?: ViewPan;
-  // Given: dragging the view with the right button (or the middle one)
-  // chooses the pan, told when the drag ends, while the view stays at its
-  // home. E.g. while the panel is edited, with onZoomChange.
-  onPanChange?: (pan: ViewPan) => void;
-  // The toolbar's switch and menu greyed out, e.g. while the panel is edited
-  disabled?: boolean;
-  // Said in the middle while there are no displays
-  emptyMessage?: string;
-  // Drawn over the view, e.g. the widget's own controls
-  children?: ReactNode;
-  // The widget's own tools, in the toolbar before Reset (a separator
-  // between): overlay-button buttons, as the Navigation widget's Pose
-  // estimate and Goal
-  tools?: ReactNode;
-  // In the toolbar right after Reset: of the view, as Follow the robot
-  viewTools?: ReactNode;
-}
 
 export function ViewerView({
   fixedFrame,
@@ -118,7 +77,7 @@ export function ViewerView({
   // The connection and the API are the same while it is mounted: another
   // target mounts it anew (TargetProvider)
   useEffect(() => {
-    const created = new Viewer(containerRef.current!, connection, api, setState);
+    const created = new Viewer(new PageScreen(containerRef.current!), connection, api, setState);
     viewer.current = created;
     return () => {
       created.dispose();
@@ -281,31 +240,7 @@ export function ViewerView({
   );
   useEffect(() => viewer.current?.setDisplays(resolved), [resolved]);
 
-  // What hides the view: nothing to show, and why
-  const shown = state?.displays.some((d) => d.level === 'ok' || d.level === 'warn');
-  const blocking = state && !shown ? state.displays.find((d) => d.level === 'waiting' || d.level === 'error') : undefined;
-  const problem = !state
-    ? null
-    : state.displays.length === 0
-      ? { level: 'waiting', message: emptyMessage }
-      : blocking && { level: blocking.level, message: blocking.message };
-
-  const notes: DisplayNote[] = [];
-  if (state?.frameError) {
-    notes.push({ text: state.frameError, tone: 'warn' });
-  }
-  for (const display of state?.displays ?? []) {
-    if (display.level !== 'ok' && display !== blocking) {
-      notes.push({ text: `${display.name}: ${display.message}`, tone: 'warn' });
-    }
-    notes.push(...display.notes);
-  }
-  const info = notes.filter((note) => note.tone === 'info');
-  const listed = [
-    ...notes.filter((note) => note.tone === 'accent'),
-    ...notes.filter((note) => note.tone !== 'accent' && note.tone !== 'info'),
-  ];
-  const frames = state?.frames ?? [];
+  const { problem, info, notes } = viewerWords(state, emptyMessage);
 
   return (
     <div className="robot-model">
@@ -364,11 +299,9 @@ export function ViewerView({
               disabled={disabled}
               onChange={(e) => onFixedFrameChange(e.target.value)}
             >
-              <option value="">{state?.autoFrame ? `Auto (${state.autoFrame})` : 'Auto'}</option>
-              {fixedFrame && !frames.includes(fixedFrame) && <option value={fixedFrame}>{fixedFrame}</option>}
-              {frames.map((frame) => (
-                <option key={frame} value={frame}>
-                  {frame}
+              {frameOptions(state, fixedFrame).map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
                 </option>
               ))}
             </select>
@@ -383,7 +316,7 @@ export function ViewerView({
         </div>
       )}
       <div className="robot-notes">
-        {listed.map((note, i) => (
+        {notes.map((note, i) => (
           <span key={`${i} ${note.text}`} className={note.tone === 'accent' ? 'robot-motion' : 'robot-note'}>
             {note.text}
           </span>

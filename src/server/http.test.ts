@@ -6,8 +6,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import type { MobileCode } from '../shared/mobile.ts';
 import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 import { Auth } from './auth.ts';
+import { DeviceStore } from './devices.ts';
+import { MobileModules } from './mobile_code.ts';
 import { apiRole, createRequestHandler } from './http.ts';
 import { checkFrameAncestors, frameHeaders } from './util.ts';
 import { PanelStore } from './panels.ts';
@@ -17,6 +20,9 @@ import { UserStore } from './users.ts';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 const PASSWORD = 'a long enough passphrase';
+
+const STATUS = { battery: 82, charging: true, emergencyStop: null, diagnostics: null };
+const ROBOT = { id: 'AAAAAAAAAAAAAAAAAAAAAA', name: 'Warehouse 1', contract: 1, auth: true, hub: false };
 
 test('apiRole: watching is a viewer’s, the files an operator’s, changes an administrator’s', () => {
   assert.equal(apiRole('GET', ['panels']), 'viewer');
@@ -49,13 +55,15 @@ test('the server: its page for anyone, the API for its users by role, never fram
     hostname: 'robot',
     logger: silent,
     tokens: new TokenStore(path.join(dir, 'auth', 'tokens.json')),
+    devices: new DeviceStore(path.join(dir, 'auth', 'devices.json')),
+    robot: { identity: ROBOT, fingerprint: null, addresses: () => [] },
   });
   await auth.init();
   await users.add({ username: 'ada', role: 'admin', password: PASSWORD });
   await users.add({ username: 'vic', role: 'viewer', password: PASSWORD });
   const plugins = { info: () => [], clientDir: () => null } as unknown as PluginHost;
   const server = createServer(
-    createRequestHandler({ store, wwwDir: www, topics: async () => [], uploadsDir: path.join(dir, 'images'), plugins, auth, tls: false, logger: silent }),
+    createRequestHandler({ store, wwwDir: www, topics: async () => [], uploadsDir: path.join(dir, 'images'), plugins, auth, tls: false, logger: silent, robot: ROBOT, status: async () => STATUS, mobile: new MobileModules(dir, '1.0.0', [], silent) }),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -72,6 +80,27 @@ test('the server: its page for anyone, the API for its users by role, never fram
     fetch(`${url}/api/panels/drive`, { method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(panel) });
 
   try {
+    // Which robot it is, for a phone that has not signed in
+    const identity = await fetch(`${url}/api/identity`);
+    assert.equal(identity.status, 200);
+    assert.deepEqual(await identity.json(), ROBOT);
+    assert.equal((await fetch(`${url}/api/identity`, { method: 'POST' })).status, 405);
+    // What a phone runs, for those who have signed in
+    await mkdir(path.join(dir, 'dist', 'mobile'), { recursive: true });
+    await writeFile(path.join(dir, 'dist', 'mobile', 'index.js'), 'widgets()');
+    assert.equal((await fetch(`${url}/api/mobile`)).status, 401);
+    const asViewer = { headers: { Cookie: await signIn('vic') } };
+    const { modules } = (await (await fetch(`${url}/api/mobile`, asViewer)).json()) as MobileCode;
+    assert.equal(modules.length, 1);
+    assert.equal((await fetch(url + modules[0].url)).status, 401);
+    const code = await fetch(url + modules[0].url, asViewer);
+    assert.equal(await code.text(), 'widgets()');
+    assert.match(code.headers.get('content-type') ?? '', /javascript/);
+    assert.equal((await fetch(`${url}/api/mobile/${'0'.repeat(64)}.js`, asViewer)).status, 404);
+    // How it is, for those who have
+    assert.equal((await fetch(`${url}/api/status`)).status, 401);
+    assert.deepEqual(await (await fetch(`${url}/api/status`, { headers: { Cookie: await signIn('vic') } })).json(), STATUS);
+
     const page = await fetch(url);
     assert.equal(page.status, 200);
     assert.equal(page.headers.get('x-frame-options'), 'DENY');
@@ -104,7 +133,8 @@ test('the server: its page for anyone, the API for its users by role, never fram
   } finally {
     server.close();
     await auth.stop();
-    await rm(dir, { recursive: true });
+    // Again if a last save lands meanwhile
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
 

@@ -1,0 +1,92 @@
+// The widgets phones draw: Tassello's own, then those of the plugins' modules
+// for phones, whose types are the page's. To add one: its component, and the
+// page's definition of it (a WidgetBase), listed here.
+
+import type { MobilePluginModule } from '../../src/shared/mobile.ts';
+import { CORE_DISPLAYS } from '../../src/client/widgets/robot_viewer/displays/index.ts';
+import type { TasselloClientPlugin } from '../../src/client/widgets/types.ts';
+import { DisplayRegistry, StatusWidgetRegistry, WidgetRegistry } from '../../src/client/widgets/widget_registry.ts';
+import { applicationsWidget } from './widgets/ApplicationsWidget.tsx';
+import { armTeleopWidget } from './widgets/ArmTeleopWidget.tsx';
+import { behaviorTreeEditorWidget } from './widgets/BehaviorTreeEditorWidget.tsx';
+import { behaviorTreeWidget } from './widgets/BehaviorTreeWidget.tsx';
+import { buttonWidget } from './widgets/ButtonWidget.tsx';
+import { cameraWidget } from './widgets/CameraWidget.tsx';
+import { diagnosticsWidget } from './widgets/DiagnosticsWidget.tsx';
+import { fileManagerWidget } from './widgets/FileManagerWidget.tsx';
+import { fleetWidget } from './widgets/FleetWidget.tsx';
+import { imageWidget } from './widgets/ImageWidget.tsx';
+import { logsWidget } from './widgets/LogsWidget.tsx';
+import { monitorWidget } from './widgets/MonitorWidget.tsx';
+import { navigationWidget } from './widgets/NavigationWidget.tsx';
+import { networkingWidget } from './widgets/NetworkingWidget.tsx';
+import { parametersWidget } from './widgets/ParametersWidget.tsx';
+import { plotWidget } from './widgets/PlotWidget.tsx';
+import { robotViewerWidget } from './widgets/RobotViewerWidget.tsx';
+import { rosbagsWidget } from './widgets/RosbagsWidget.tsx';
+import { speedometerWidget } from './widgets/SpeedometerWidget.tsx';
+import { cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget, wifiStatusWidget } from './widgets/status.tsx';
+import { systemMonitorWidget } from './widgets/SystemMonitorWidget.tsx';
+import { teleopWidget } from './widgets/TeleopWidget.tsx';
+import { terminalWidget } from './widgets/TerminalWidget.tsx';
+import { twistMuxWidget } from './widgets/TwistMuxWidget.tsx';
+import { webPageWidget } from './widgets/WebPageWidget.tsx';
+
+const registry = new WidgetRegistry(
+  [
+    teleopWidget,
+    armTeleopWidget,
+    cameraWidget,
+    navigationWidget,
+    speedometerWidget,
+    buttonWidget,
+    diagnosticsWidget,
+    logsWidget,
+    systemMonitorWidget,
+    plotWidget,
+    parametersWidget,
+    monitorWidget,
+    rosbagsWidget,
+    robotViewerWidget,
+    twistMuxWidget,
+    behaviorTreeWidget,
+    behaviorTreeEditorWidget,
+    applicationsWidget,
+    networkingWidget,
+    fileManagerWidget,
+    terminalWidget,
+    imageWidget,
+    fleetWidget,
+    webPageWidget,
+  ],
+  (type) => statusRegistry.owner(type) ?? displayRegistry.owner(type),
+);
+const statusRegistry = new StatusWidgetRegistry(
+  [wifiStatusWidget, cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget],
+  (type) => registry.owner(type) ?? displayRegistry.owner(type),
+);
+const displayRegistry = new DisplayRegistry(CORE_DISPLAYS, (type) => registry.owner(type) ?? statusRegistry.owner(type));
+
+export const widgetDefinition = (type: string) => registry.definition(type);
+export const statusWidgetDefinition = (type: string) => statusRegistry.definition(type);
+export const displayDefinition = (type: string) => displayRegistry.definition(type);
+
+// Returns what is wrong with the plugins: the others are there all the same
+export function registerPlugins(modules: MobilePluginModule[]): string[] {
+  return modules.flatMap(({ name, plugin, error }) => {
+    if (error !== null) {
+      return [`Plugin ${name}: ${error}`];
+    }
+    if (typeof plugin !== 'object' || plugin === null) {
+      return [`Plugin ${name}: its module for phones has no default export (definePlugin({ widgets }))`];
+    }
+    const client = plugin as TasselloClientPlugin;
+    return [registry, statusRegistry, displayRegistry]
+      .flatMap((each) => each.registerPlugin(name, client))
+      .map((problem) => `Plugin ${name}: ${problem}`);
+  });
+}
+
+export function minSize(type: string): { w: number; h: number } {
+  return widgetDefinition(type)?.minSize ?? { w: 1, h: 1 };
+}

@@ -11,6 +11,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { DASHBOARD_CLIENT_HEADER, PROTOCOL_VERSION, type CommandState } from '../shared/protocol.ts';
 import { Auth, type Identity } from './auth.ts';
 import { CommandRunner } from './commands.ts';
+import { DeviceStore } from './devices.ts';
 import { ForwardRegistry, frame, parseForward, unframe } from './forward.ts';
 import { createRequestHandler } from './http.ts';
 import { CLOSE_INCOMPATIBLE, CLOSE_REFUSED, Hub, type Ending } from './hub.ts';
@@ -24,6 +25,7 @@ import { UserStore } from './users.ts';
 import { refuseUpgrade } from './util.ts';
 
 const PASSWORD = 'a long enough passphrase';
+const ROBOT = { id: 'AAAAAAAAAAAAAAAAAAAAAA', name: 'robot', contract: 1, auth: true, hub: false };
 const silent = { debug() {}, info() {}, warn() {}, error() {} };
 const plugins = { info: () => [], clientDir: () => null } as unknown as PluginHost;
 
@@ -52,6 +54,8 @@ async function makeAuth(dir: string, hub: boolean): Promise<{ auth: Auth; users:
     hostname: hub ? 'hub' : 'robot',
     logger: silent,
     tokens: new TokenStore(path.join(dir, 'auth', 'tokens.json')),
+    devices: new DeviceStore(path.join(dir, 'auth', 'devices.json')),
+    robot: { identity: ROBOT, fingerprint: null, addresses: () => [] },
     hub,
   });
   await auth.init();
@@ -253,8 +257,9 @@ async function withFleet(
     robot.server.close();
     await hub.auth.stop();
     await robot.auth.stop();
-    await rm(hub.dir, { recursive: true, force: true });
-    await rm(robot.dir, { recursive: true, force: true });
+    // Again if a last save lands meanwhile
+    await rm(hub.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+    await rm(robot.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 }
 
@@ -533,9 +538,9 @@ test('a robot’s certificate no authority vouches for is pinned once confirmed'
     robot.server.close();
     await hub.auth.stop();
     await robot.auth.stop();
-    await rm(dir, { recursive: true, force: true });
-    await rm(hub.dir, { recursive: true, force: true });
-    await rm(robot.dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+    await rm(hub.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+    await rm(robot.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
 

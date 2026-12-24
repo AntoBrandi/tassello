@@ -162,6 +162,12 @@ export interface Sort {
   descending: boolean;
 }
 
+export const SORTS: { key: SortKey; label: string }[] = [
+  { key: 'name', label: 'Name' },
+  { key: 'size', label: 'Size' },
+  { key: 'modified', label: 'Modified' },
+];
+
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 export function compareNames(a: string, b: string): number {

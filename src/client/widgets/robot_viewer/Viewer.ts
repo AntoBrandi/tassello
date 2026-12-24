@@ -27,13 +27,12 @@ import {
   TOUCH,
   Vector2,
   Vector3,
-  WebGLRenderer,
   type Material,
   type Mesh,
   type Object3D,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CSS2DRenderer, type CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import type { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 
 import type { DisplayInstance } from '../../../shared/panel.ts';
 import type { Pose3D, TfFramesUpdate } from '../../../shared/protocol.ts';
@@ -56,6 +55,7 @@ import {
   type ViewMode,
 } from './display.ts';
 import { clampPan, clampZoom, effectiveFixedFrame, type ViewPan } from './model.ts';
+import type { ViewerMenu, ViewerScreen } from './screen.ts';
 
 // TF updates a second: what moves in the fixed frame, e.g. the robot in odom
 const TF_RATE = 15;
@@ -196,13 +196,14 @@ function shown(object: Object3D): boolean {
 }
 
 export class Viewer {
+  private readonly screen: ViewerScreen;
   private readonly container: HTMLElement;
   // What it reaches, and its displays
   private readonly connection: Connection;
   private readonly api: TargetApi;
   private readonly onState: (state: ViewerState) => void;
-  private readonly renderer: WebGLRenderer;
-  private readonly labels = new CSS2DRenderer();
+  // Which the pointers are captured by
+  private readonly canvas: HTMLCanvasElement;
   private readonly scene = new Scene();
   // ROS's z up is three.js's y up
   private readonly world = new Group();
@@ -235,7 +236,6 @@ export class Viewer {
   private disposed = false;
   // While the displays' onRender run: their render() is this frame
   private rendering = false;
-  private readonly observer: ResizeObserver;
   private readonly raycaster = new Raycaster();
   private hovered: Pick | null = null;
   private drag: Drag | null = null;
@@ -246,22 +246,21 @@ export class Viewer {
   private mouse: PointerEvent | null = null;
   private orbiting = false;
   private hoverQueued = 0;
-  private menu: { element: HTMLElement; slot: Slot } | null = null;
+  private menu: { shown: ViewerMenu; slot: Slot } | null = null;
   // What a display has the view follow (DisplayContext.follow): where the
   // view's target was put for it last (null: not yet), so that a pan, which
   // moves the target, ends it
   private followed: { object: Object3D; slot: Slot; at: Vector3 | null; onStop: (() => void) | null } | null = null;
 
-  constructor(container: HTMLElement, connection: Connection, api: TargetApi, onState: (state: ViewerState) => void) {
+  // screen: its own, freed with it
+  constructor(screen: ViewerScreen, connection: Connection, api: TargetApi, onState: (state: ViewerState) => void) {
+    const { container, renderer } = screen;
+    this.screen = screen;
     this.container = container;
+    this.canvas = renderer.domElement;
     this.connection = connection;
     this.api = api;
     this.onState = onState;
-    this.renderer = new WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    container.append(this.renderer.domElement);
-    this.labels.domElement.className = 'robot-labels';
-    container.append(this.labels.domElement);
 
     this.world.rotation.x = -Math.PI / 2;
     this.scene.add(this.world);
@@ -279,12 +278,12 @@ export class Viewer {
     this.scene.add(this.grid);
 
     this.perspective.position.set(1.2, 0.9, 1.2);
-    this.orbit = new OrbitControls(this.perspective, this.renderer.domElement);
+    this.orbit = new OrbitControls(this.perspective, this.canvas);
     this.orbit.target.set(0, 0.25, 0);
     // From above, ROS's x to the right and y up
     this.ortho.up.set(0, 0, -1);
     this.ortho.position.set(0, ORTHO_HEIGHT, 0);
-    this.pan = new OrbitControls(this.ortho, this.renderer.domElement);
+    this.pan = new OrbitControls(this.ortho, this.canvas);
     this.pan.enableRotate = false;
     this.pan.screenSpacePanning = true;
     this.pan.mouseButtons = { LEFT: MOUSE.PAN, MIDDLE: MOUSE.DOLLY, RIGHT: MOUSE.PAN };
@@ -309,8 +308,7 @@ export class Viewer {
     }
     this.pan.enabled = false;
 
-    this.observer = new ResizeObserver(() => this.resize());
-    this.observer.observe(container);
+    screen.observe(() => this.resize());
     // Before the controls' own, on the canvas: a press on a pickable object
     // does not reach them
     container.addEventListener('pointerdown', this.onPointerDown, { capture: true });
@@ -473,7 +471,6 @@ export class Viewer {
     cancelAnimationFrame(this.renderQueued);
     cancelAnimationFrame(this.hoverQueued);
     this.unsubscribeFrames?.();
-    this.observer.disconnect();
     this.closeMenu();
     this.container.removeEventListener('pointerdown', this.onPointerDown, { capture: true });
     this.container.removeEventListener('pointermove', this.onPointerMove);
@@ -487,11 +484,7 @@ export class Viewer {
     this.orbit.dispose();
     this.pan.dispose();
     this.grid.dispose();
-    this.renderer.dispose();
-    // Browsers allow few WebGL contexts: free it now, not when collected
-    this.renderer.forceContextLoss();
-    this.renderer.domElement.remove();
-    this.labels.domElement.remove();
+    this.screen.dispose();
   }
 
   // The view's target kept on what is followed, as it moves, the camera
@@ -641,7 +634,7 @@ export class Viewer {
         return viewer.scale;
       },
       get pixelRatio() {
-        return viewer.renderer.getPixelRatio();
+        return viewer.screen.renderer.getPixelRatio();
       },
       get frames() {
         return viewer.frames;
@@ -873,7 +866,10 @@ export class Viewer {
       this.ortho.updateProjectionMatrix();
       this.pan.update();
     } else {
-      const distance = ((radius / Math.sin(((this.perspective.fov / 2) * Math.PI) / 180)) * 1.05) / this.zoom;
+      const up = ((this.perspective.fov / 2) * Math.PI) / 180;
+      const narrow = this.screen.fitsWidth && this.perspective.aspect < 1;
+      const half = narrow ? Math.atan(Math.tan(up) * this.perspective.aspect) : up;
+      const distance = ((radius / Math.sin(half)) * 1.05) / this.zoom;
       // From the front left, above: ROS (1, 0.8, 0.7)
       const direction = new Vector3(1, 0.7, -0.8).normalize();
       this.perspective.position.copy(sphere.center).addScaledVector(direction, distance);
@@ -899,14 +895,16 @@ export class Viewer {
     if (width === 0 || height === 0) {
       return;
     }
-    this.renderer.setSize(width, height);
-    this.labels.setSize(width, height);
+    this.screen.setSize(width, height);
     const aspect = width / height;
     this.perspective.aspect = aspect;
     this.perspective.updateProjectionMatrix();
     this.ortho.left = -aspect;
     this.ortho.right = aspect;
     this.ortho.updateProjectionMatrix();
+    if (this.screen.fitsWidth && !this.userMoved) {
+      this.fit();
+    }
     this.render();
   }
 
@@ -927,8 +925,7 @@ export class Viewer {
         }
       }
       this.rendering = false;
-      this.renderer.render(this.scene, camera);
-      this.labels.render(this.scene, camera);
+      this.screen.draw(this.scene, camera);
       if (gliding) {
         this.render();
       }
@@ -960,7 +957,7 @@ export class Viewer {
 
   // The ray through the pointer, in the scene
   private pointerRay(event: MouseEvent): Ray {
-    const rect = this.renderer.domElement.getBoundingClientRect();
+    const rect = this.canvas.getBoundingClientRect();
     const ndc = new Vector2(
       ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
       -((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
@@ -1019,7 +1016,7 @@ export class Viewer {
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
-    if (this.menu?.element.contains(event.target as Node)) {
+    if (this.menu?.shown.has(event.target)) {
       return;
     }
     this.closeMenu();
@@ -1073,7 +1070,7 @@ export class Viewer {
     }
     this.drag = drag;
     try {
-      this.renderer.domElement.setPointerCapture(event.pointerId);
+      this.canvas.setPointerCapture(event.pointerId);
     } catch {
       // The pointer is already gone
     }
@@ -1176,7 +1173,7 @@ export class Viewer {
     this.drag = null;
     clearTimeout(drag.longPress);
     try {
-      this.renderer.domElement.releasePointerCapture(drag.pointerId);
+      this.canvas.releasePointerCapture(drag.pointerId);
     } catch {
       // Released already
     }
@@ -1194,7 +1191,7 @@ export class Viewer {
     if (pick) {
       this.call(pick.slot, () => pick.handlers.hover?.(true, event));
     }
-    this.renderer.domElement.style.cursor = pick ? (pick.handlers.cursor ?? 'pointer') : '';
+    this.canvas.style.cursor = pick ? (pick.handlers.cursor ?? 'pointer') : '';
   }
 
   // A pickable object is no longer: not hovered, nor dragged
@@ -1204,7 +1201,7 @@ export class Viewer {
     }
     if (this.hovered?.object === object) {
       this.hovered = null;
-      this.renderer.domElement.style.cursor = '';
+      this.canvas.style.cursor = '';
     }
   }
 
@@ -1215,86 +1212,22 @@ export class Viewer {
     if (items.length === 0) {
       return;
     }
-    const element = document.createElement('div');
-    element.className = 'robot-menu';
-    element.setAttribute('role', 'menu');
-    this.menu = { element, slot };
-    this.container.append(element);
-    // A submenu replaces the list, with the way back on top
-    const open = (list: MenuItem[], parents: MenuItem[]) => {
-      element.replaceChildren();
-      const parent = parents.at(-1);
-      if (parent) {
-        const back = document.createElement('button');
-        back.type = 'button';
-        back.className = 'robot-menu-back';
-        back.textContent = `‹ ${parent.label}`;
-        back.addEventListener('click', () => open(parents.length > 1 ? parents.at(-2)!.children! : items, parents.slice(0, -1)));
-        element.append(back);
-      }
-      for (const item of list) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'robot-menu-item';
-        button.setAttribute('role', 'menuitem');
-        button.disabled = item.disabled === true;
-        const label = document.createElement('span');
-        label.textContent = item.label;
-        button.append(label);
-        if (item.children?.length) {
-          const more = document.createElement('span');
-          more.className = 'robot-menu-more';
-          more.textContent = '›';
-          button.append(more);
-          button.addEventListener('click', () => open(item.children!, [...parents, item]));
-        } else {
-          button.addEventListener('click', () => {
-            this.closeMenu();
-            this.call(slot, () => item.select?.());
-          });
-        }
-        element.append(button);
-      }
-      this.placeMenu(element, x, y);
-      (element.querySelector('button:not(:disabled)') as HTMLButtonElement | null)?.focus({ preventScroll: true });
-    };
-    open(items, []);
-    window.addEventListener('pointerdown', this.onWindowPointerDown, true);
-    window.addEventListener('keydown', this.onMenuKey, true);
-  }
-
-  // Within the view, however small
-  private placeMenu(element: HTMLElement, x: number, y: number): void {
-    const width = this.container.clientWidth;
-    const height = this.container.clientHeight;
-    element.style.maxHeight = `${Math.max(60, height - 8)}px`;
-    const { offsetWidth: w, offsetHeight: h } = element;
-    element.style.left = `${Math.max(4, Math.min(x, width - w - 4))}px`;
-    element.style.top = `${Math.max(4, Math.min(y, height - h - 4))}px`;
+    const shown = this.screen.openMenu(
+      x,
+      y,
+      items,
+      (item) => this.call(slot, () => item.select?.()),
+      () => {
+        this.menu = null;
+      },
+    );
+    this.menu = { shown, slot };
   }
 
   private closeMenu(): void {
-    if (!this.menu) {
-      return;
-    }
-    this.menu.element.remove();
+    this.menu?.shown.close();
     this.menu = null;
-    window.removeEventListener('pointerdown', this.onWindowPointerDown, true);
-    window.removeEventListener('keydown', this.onMenuKey, true);
   }
-
-  private readonly onWindowPointerDown = (event: PointerEvent): void => {
-    if (this.menu && !this.menu.element.contains(event.target as Node)) {
-      this.closeMenu();
-    }
-  };
-
-  private readonly onMenuKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      this.closeMenu();
-    }
-  };
 
   private emit(): void {
     const displays: DisplayState[] = [];

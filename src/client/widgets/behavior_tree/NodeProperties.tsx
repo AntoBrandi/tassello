@@ -5,17 +5,16 @@
 
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 
-import type { BtNodeModel, BtPortModel } from '../../../shared/bt_nodes.ts';
+import type { BtNodeModel } from '../../../shared/bt_nodes.ts';
 import type { BtNodeKind } from '../../../shared/protocol.ts';
 import { Modal } from '../../dialogs.tsx';
 import { ArrowRightIcon, CloseIcon, CopyIcon, PlusIcon, TrashIcon, TreeIcon } from '../../icons.tsx';
 import type { Catalog, GraphNode } from './editor_model.ts';
+import { attributeProblem, DIRECTIONS, nodeFields, treeIdProblem } from './node_fields.ts';
+import { groupItems, type PaletteItem } from './palette.ts';
 import { KindIcon, kindLabel } from './parts.tsx';
+import type { NodeActions } from './tree_editor.ts';
 import type { XmlNode } from './xml_document.ts';
-
-// BT.CPP 4's scripts run before and after any node
-const SCRIPT_ATTRIBUTES = ['_skipIf', '_successIf', '_failureIf', '_while', '_onSuccess', '_onFailure', '_onHalted', '_post'];
-const DIRECTIONS: Record<BtPortModel['direction'], string> = { input: 'in', output: 'out', inout: 'in/out' };
 
 // A value typed in: the document follows each key, an undo step for all of them
 function ValueInput({
@@ -94,19 +93,6 @@ function CommitInput({
   );
 }
 
-const ATTRIBUTE_NAME = /^[A-Za-z_:][-\w:.]*$/;
-
-export interface NodeActions {
-  // null: not possible
-  moveEarlier: (() => void) | null;
-  moveLater: (() => void) | null;
-  duplicate: (() => void) | null;
-  wrap: (() => void) | null;
-  unwrap: (() => void) | null;
-  replace: (() => void) | null;
-  remove: () => void;
-}
-
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
@@ -144,22 +130,9 @@ export function NodeProperties({
   const id = useId();
   const [adding, setAdding] = useState({ name: '', value: '' });
   const model = node.model?.model ?? null;
-  const subtree = node.kind === 'subtree';
-  const remap = format === 4 ? '_autoremap' : '__shared_blackboard';
-  // Shown apart from the other attributes
-  const special = new Set(['name', ...(subtree ? ['ID', remap] : [])]);
-  const modelPorts = model?.ports ?? [];
-  const others = Object.keys(node.ports).filter((name) => !special.has(name) && !modelPorts.some((port) => port.name === name));
-  const suggestions = [
-    ...modelPorts.map((port) => port.name).filter((name) => !(name in node.ports)),
-    ...(format === 4 ? SCRIPT_ATTRIBUTES.filter((name) => !(name in node.ports)) : []),
-  ];
-  const addError =
-    adding.name && !ATTRIBUTE_NAME.test(adding.name)
-      ? 'Not an attribute name'
-      : adding.name in element.attributes || special.has(adding.name)
-        ? 'It has it already'
-        : null;
+  const fields = nodeFields(node, element, catalog, format);
+  const { tree } = fields;
+  const addError = adding.name ? attributeProblem(adding.name, element, fields) : null;
   const add = () => {
     if (adding.name && !addError) {
       onAttribute(adding.name, adding.value);
@@ -174,7 +147,7 @@ export function NodeProperties({
         <div className="bt-details-title">
           <strong>{node.type}</strong>
           <span>
-            {kindLabel(node)} · {node.model?.library ?? 'not in the libraries'}
+            {kindLabel(node)} · {node.from ?? 'not in the libraries'}
           </span>
         </div>
         <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
@@ -202,7 +175,7 @@ export function NodeProperties({
             Unwrap
           </button>
         </span>
-        <button type="button" className="icon-button danger" title="Delete, with its children (Delete)" aria-label="Delete" onClick={actions.remove}>
+        <button type="button" className="icon-button danger" title="Delete, with its children (Delete)" aria-label="Delete" onClick={() => actions.remove?.()}>
           <TrashIcon width={16} height={16} />
         </button>
       </div>
@@ -221,43 +194,38 @@ export function NodeProperties({
           </label>
           <ValueInput
             id={`${id}-name`}
-            value={element.attributes.name ?? ''}
-            placeholder={subtree ? (element.attributes.ID ?? '') : node.type}
+            value={fields.name.value}
+            placeholder={fields.name.placeholder}
             onChange={(value) => onAttribute('name', value || null, true)}
             onDone={onSeal}
           />
         </div>
-        {subtree && (
+        {tree && (
           <div className="field">
             <label className="field-label" htmlFor={`${id}-tree`}>
               Tree
             </label>
             <div className="bte-row">
-              <select id={`${id}-tree`} value={element.attributes.ID ?? ''} onChange={(e) => onAttribute('ID', e.target.value)}>
-                {!catalog.trees.includes(element.attributes.ID ?? '') && <option value={element.attributes.ID ?? ''}>{element.attributes.ID || '—'}</option>}
-                {catalog.trees.map((tree) => (
-                  <option key={tree} value={tree}>
-                    {tree}
+              <select id={`${id}-tree`} value={tree.value} onChange={(e) => onAttribute('ID', e.target.value)}>
+                {tree.options.map((option) => (
+                  <option key={option} value={option}>
+                    {option || '—'}
                   </option>
                 ))}
               </select>
-              <button type="button" className="button" disabled={!element.attributes.ID} onClick={() => onOpenTree(element.attributes.ID ?? '')}>
+              <button type="button" className="button" disabled={!tree.value} onClick={() => onOpenTree(tree.value)}>
                 Open
               </button>
             </div>
             <label className="bte-check">
-              <input
-                type="checkbox"
-                checked={element.attributes[remap] === 'true'}
-                onChange={(e) => onAttribute(remap, e.target.checked ? 'true' : null)}
-              />
-              {format === 4 ? 'Its ports those of this tree’s blackboard of the same names (_autoremap)' : 'Shares this tree’s blackboard (__shared_blackboard)'}
+              <input type="checkbox" checked={tree.remap.on} onChange={(e) => onAttribute(tree.remap.attribute, e.target.checked ? 'true' : null)} />
+              {tree.remap.label}
             </label>
           </div>
         )}
-        {modelPorts.length > 0 && (
+        {fields.ports.length > 0 && (
           <Section title="Ports">
-            {modelPorts.map((port) => (
+            {fields.ports.map(({ model: port, value, placeholder }) => (
               <div key={port.name} className="field bte-port">
                 <label className="field-label" htmlFor={`${id}-port-${port.name}`}>
                   <span className="bte-port-name">{port.name}</span>
@@ -266,9 +234,9 @@ export function NodeProperties({
                 </label>
                 <ValueInput
                   id={`${id}-port-${port.name}`}
-                  value={element.attributes[port.name] ?? ''}
-                  placeholder={port.default !== null ? `${port.default} (default)` : port.direction === 'input' ? '' : `{${port.name}}`}
-                  onChange={(value) => onAttribute(port.name, value === '' ? null : value, true)}
+                  value={value}
+                  placeholder={placeholder}
+                  onChange={(typed) => onAttribute(port.name, typed || null, true)}
                   onDone={onSeal}
                 />
                 {port.description && <p className="field-help">{port.description}</p>}
@@ -276,24 +244,17 @@ export function NodeProperties({
             ))}
           </Section>
         )}
-        {others.length > 0 && (
+        {fields.others.length > 0 && (
           <Section title={model ? 'Other attributes' : 'Attributes'}>
-            {others.map((name) => (
+            {fields.others.map(({ name, value }) => (
               <div key={name} className="bte-attribute">
                 <CommitInput
                   value={name}
                   label="Its name"
-                  validate={(value) =>
-                    !ATTRIBUTE_NAME.test(value) ? 'Not an attribute name' : value in element.attributes ? 'It has it already' : null
-                  }
-                  onCommit={(value) => onRenameAttribute(name, value)}
+                  validate={(typed) => attributeProblem(typed, element, fields)}
+                  onCommit={(typed) => onRenameAttribute(name, typed)}
                 />
-                <ValueInput
-                  value={element.attributes[name]}
-                  label={`${name}: its value`}
-                  onChange={(value) => onAttribute(name, value, true)}
-                  onDone={onSeal}
-                />
+                <ValueInput value={value} label={`${name}: its value`} onChange={(typed) => onAttribute(name, typed, true)} onDone={onSeal} />
                 <button type="button" className="icon-button" aria-label={`Remove ${name}`} title="Remove" onClick={() => onAttribute(name, null)}>
                   <CloseIcon width={14} height={14} />
                 </button>
@@ -318,7 +279,7 @@ export function NodeProperties({
               onChange={(e) => setAdding((current) => ({ ...current, name: e.target.value.trim() }))}
             />
             <datalist id={`${id}-suggestions`}>
-              {suggestions.map((name) => (
+              {fields.suggestions.map((name) => (
                 <option key={name} value={name} />
               ))}
             </datalist>
@@ -386,7 +347,7 @@ export function TreeProperties({
           <CommitInput
             value={id}
             label="The tree’s ID"
-            validate={(value) => (!value ? 'A tree needs an ID' : trees.includes(value) ? 'Another tree has it' : null)}
+            validate={(value) => treeIdProblem(value, trees)}
             onCommit={onRename}
           />
           <p className="field-help">Its subtrees and main_tree_to_execute follow</p>
@@ -408,24 +369,19 @@ export function TreeProperties({
 // A node model to pick: to wrap a node in, to replace it with
 export function NodePicker({
   title,
-  models,
+  items,
   kinds,
   onPick,
   onClose,
 }: {
   title: string;
-  models: { model: BtNodeModel; library: string }[];
+  items: PaletteItem[];
   kinds: BtNodeKind[];
   onPick: (model: BtNodeModel) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const shown = useMemo(() => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return models
-      .filter(({ model, library }) => kinds.includes(model.kind) && words.every((word) => `${model.id} ${library}`.toLowerCase().includes(word)))
-      .sort((a, b) => kinds.indexOf(a.model.kind) - kinds.indexOf(b.model.kind) || a.model.id.localeCompare(b.model.id));
-  }, [models, kinds, query]);
+  const shown = useMemo(() => groupItems(items, query, kinds).flatMap((group) => group.items), [items, kinds, query]);
   return (
     <Modal title={title} onClose={onClose}>
       <form

@@ -1,9 +1,8 @@
 // Laser scans and point clouds for the Robot Viewer, as binary frames of
 // points (POINTS_FORMAT): thinned and quantized on the server, which sends a
 // page the latest once it drew the previous one, as the camera's images. Each
-// message is placed by TF as it arrives, its frame's pose in the fixed frame
-// sent with its points: TF keeps no history (transforms.ts), so later it would
-// land where the sensor is by then, not where it was.
+// message is placed by TF where its frame was as it was taken (placement.ts):
+// its pose then, in the fixed frame, is sent with its points.
 
 import type rclnodejs from 'rclnodejs';
 
@@ -11,18 +10,16 @@ import { packPoints } from '../shared/points.ts';
 import { POINTS_FORMAT, type Pose3D, type PointsInfo, type PointsSubscribe } from '../shared/protocol.ts';
 import { FrameStream } from './frame_stream.ts';
 import { cloudToPoints, scanToPoints, type PointCloud2Message, type ScanMessage } from './point_encoding.ts';
+import { Placement } from './placement.ts';
 import { publishersQos } from './qos.ts';
 import { poseOf, type Tf } from './tf.ts';
 import { normalizeFrame } from './transforms.ts';
-import { absoluteTopic, errorMessage, type Logger } from './util.ts';
+import { absoluteTopic, type Logger } from './util.ts';
 
 const TYPES = {
   scan: 'sensor_msgs/msg/LaserScan',
   cloud: 'sensor_msgs/msg/PointCloud2',
 } as const;
-// TF's own topics are subscribed to with the stream: frames it cannot find
-// meanwhile are not errors yet
-const TF_GRACE_MS = 2000;
 
 export type PointsOptions = Omit<PointsSubscribe, 'type' | 'id'>;
 
@@ -34,22 +31,31 @@ type Message = ScanMessage | PointCloud2Message;
 
 export class PointsStream extends FrameStream {
   private readonly options: PointsOptions;
-  private readonly tf: Tf;
   private readonly releaseTf: () => void;
-  private readonly started = Date.now();
+  // None without a fixed frame
+  private readonly placement: Placement<Message> | null;
   private readonly topic: string;
 
   constructor(node: rclnodejs.Node, logger: Logger, tf: Tf, options: PointsOptions) {
     super(node, logger, `Points stream ${options.topic}`);
     this.options = options;
-    this.tf = tf;
     this.topic = absoluteTopic(options.topic);
     this.releaseTf = tf.use();
+    const fixedFrame = normalizeFrame(options.fixedFrame);
+    this.placement = fixedFrame
+      ? new Placement<Message>(
+          tf,
+          fixedFrame,
+          (message, transform) => this.offerPoints(message, poseOf(transform), null),
+          (message, error) => this.offerPoints(message, null, `Cannot place ${this.topic} in "${fixedFrame}": ${error}`),
+        )
+      : null;
     this.retryUntil(() => this.subscribePoints());
   }
 
   destroy(): void {
     super.destroy();
+    this.placement?.destroy();
     this.releaseTf();
   }
 
@@ -71,23 +77,15 @@ export class PointsStream extends FrameStream {
   }
 
   private onMessage(message: Message): void {
-    const frameId = normalizeFrame(message.header.frame_id);
-    const fixedFrame = normalizeFrame(this.options.fixedFrame);
-    let pose: Pose3D | null = null;
-    let error: string | null = null;
-    if (!fixedFrame) {
-      error = 'No fixed frame';
+    if (this.placement) {
+      this.placement.add(message);
     } else {
-      try {
-        pose = poseOf(this.tf.lookupTransform(fixedFrame, frameId).transform);
-      } catch (e) {
-        if (Date.now() - this.started < TF_GRACE_MS) {
-          return;
-        }
-        error = `Cannot place ${this.topic} in "${fixedFrame}": ${errorMessage(e)}`;
-      }
+      this.offerPoints(message, null, 'No fixed frame');
     }
-    this.offer(async () => this.encode(message, frameId, pose, error));
+  }
+
+  private offerPoints(message: Message, pose: Pose3D | null, error: string | null): void {
+    this.offer(async () => this.encode(message, normalizeFrame(message.header.frame_id), pose, error));
   }
 
   private encode(message: Message, frameId: string, pose: Pose3D | null, error: string | null) {

@@ -1,52 +1,10 @@
 // What the monitor's sheets share: the details' header and tabs, the nodes
-// of a service or an action, a definition, the time going by.
+// of a service or an action, a definition.
 
-import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from 'react';
+import type { ComponentType, ReactNode, SVGProps } from 'react';
 
-import type { InterfaceInfo } from '../../../shared/monitor.ts';
 import { CloseIcon, CopyIcon } from '../../icons.tsx';
-import { notify } from '../../notifications.tsx';
-import { useConnection } from '../../target.tsx';
-import { copyText } from '../file_manager/folders.ts';
-
-// An interface's definition and schemas, null while asked; its error if it
-// could not be had
-export function useInterface(type: string | null): { info: InterfaceInfo | null; error: string | null } {
-  const connection = useConnection();
-  const [state, setState] = useState<{ info: InterfaceInfo | null; error: string | null; type: string | null }>({
-    info: null,
-    error: null,
-    type: null,
-  });
-  useEffect(() => {
-    if (!type) {
-      return;
-    }
-    let live = true;
-    connection.interfaceInfo(type).then(
-      (info) => live && setState({ info, error: null, type }),
-      (e: unknown) => live && setState({ info: null, error: e instanceof Error ? e.message : String(e), type }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [connection, type]);
-  return state.type === type ? state : { info: null, error: null };
-}
-
-export function copy(text: string, what: string): void {
-  copyText(text).then(
-    () => notify(`Copied ${what}`),
-    (e: unknown) => notify(`Could not copy ${what}: ${e instanceof Error ? e.message : e}`, 'error'),
-  );
-}
-
-export interface Tab<T extends string> {
-  id: T;
-  label: string;
-  title: string;
-  Icon: ComponentType<SVGProps<SVGSVGElement>>;
-}
+import { copy, useInterface, type Tab } from './details.ts';
 
 // A topic's, a service's, an action's: its name, its type, and its tabs
 export function DetailsHeader<T extends string>({

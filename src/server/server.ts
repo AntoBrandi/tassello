@@ -15,6 +15,7 @@
 // without one): its widgets reach the ROS node the server keeps on that domain
 // (domains.ts), the rest (terminals, services, files) being shared.
 
+import { X509Certificate } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import { createServer as createTlsServer } from 'node:https';
@@ -25,22 +26,29 @@ import rclnodejs from 'rclnodejs';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import { roleAtLeast, type AuthUser, type Role } from '../shared/auth.ts';
+import { MOBILE_CONTRACT, type RobotIdentity } from '../shared/mobile.ts';
 import { isDomainId, MAX_DOMAIN_ID } from '../shared/panel.ts';
 import { PROTOCOL_VERSION, type ServerInfo } from '../shared/protocol.ts';
 import { LOCAL_ROBOT } from '../shared/robots.ts';
+import { Announcement } from './announce.ts';
 import { ACTING_USER_HEADER, Auth, type Identity } from './auth.ts';
 import { BehaviorTreeFiles } from './behavior_tree_files.ts';
 import { CommandRunner } from './commands.ts';
+import { DeviceStore } from './devices.ts';
 import { RosDomains, type RosDomain } from './domains.ts';
 import { createRequestHandler } from './http.ts';
 import { Hub, type Ending } from './hub.ts';
 import { ForwardRegistry } from './forward.ts';
 import { HubLinkSession } from './hub_link.ts';
+import { robotId } from './identity.ts';
 import { makeMessageCode } from './message_code.ts';
+import { MobileModules } from './mobile_code.ts';
+import { robotAddresses } from './network_interfaces.ts';
 import { Networking } from './networking.ts';
 import { HttpError, mayUseTarget, PanelRoles, PanelStore, seesPanel } from './panels.ts';
 import { findPlugins, PluginHost, readPlugin, type Plugin } from './plugins.ts';
 import { ProcessRunner } from './processes.ts';
+import { RobotStatusMonitor } from './robot_status.ts';
 import { Session } from './session.ts';
 import { SystemMonitor } from './system.ts';
 import { SystemdServices } from './systemd.ts';
@@ -87,6 +95,10 @@ export interface ServerOptions {
   // A hub's ports its robots reach at their own 127.0.0.1, through its links
   // (forward.ts): port, and the host of the hub's side it goes to
   forwards?: { port: number; host: string }[];
+  // The robot's name for the phones, the computer's if not given
+  name?: string;
+  // Told the phones of the robot's networks (announce.ts)
+  announce: boolean;
 }
 
 // Resolves once the server listens; the process exits when it stops
@@ -160,6 +172,14 @@ export async function startServer(options: ServerOptions): Promise<void> {
   const system = new SystemMonitor(logger);
   const behaviorTreeFiles = new BehaviorTreeFiles(uploadsDir, logger);
   const authDir = options.authDir ?? defaultAuthDirectory();
+  const robot: RobotIdentity = {
+    id: await robotId(authDir, logger),
+    name: options.name ?? os.hostname(),
+    contract: MOBILE_CONTRACT,
+    auth: options.auth,
+    hub: isHub,
+  };
+  const tls = options.tls && { cert: readFileSync(options.tls.cert), key: readFileSync(options.tls.key) };
   const auth = new Auth({
     enabled: options.auth,
     users: new UserStore(path.join(authDir, 'users.json')),
@@ -171,6 +191,12 @@ export async function startServer(options: ServerOptions): Promise<void> {
     hostname: os.hostname(),
     logger,
     tokens: new TokenStore(path.join(authDir, 'tokens.json')),
+    devices: new DeviceStore(path.join(authDir, 'devices.json')),
+    robot: {
+      identity: robot,
+      fingerprint: tls ? Buffer.from(new X509Certificate(tls.cert).fingerprint256.replaceAll(':', ''), 'hex').toString('base64url') : null,
+      addresses: (req) => robotAddresses(req.headers, { port, tls: tls !== undefined, host: options.host }),
+    },
     hub: isHub,
   });
   await auth.init();
@@ -297,6 +323,15 @@ export async function startServer(options: ServerOptions): Promise<void> {
     : null;
   await hub?.start();
 
+  // For the phones' lists of robots
+  const robotStatus = new RobotStatusMonitor({
+    topics: domains.serverDomain.services.topics,
+    diagnostics: domains.serverDomain.services.diagnostics,
+    listTopics: () => node.getTopicNamesAndTypes() as { name: string; types: string[] }[],
+    providers: () => host.statusProviders,
+    logger,
+  });
+
   const pluginVersions = Object.fromEntries(plugins.map((plugin) => [plugin.name, plugin.version]));
   const info = (): ServerInfo => ({
     hostname: os.hostname(),
@@ -317,6 +352,9 @@ export async function startServer(options: ServerOptions): Promise<void> {
     frameAncestors: options.frameAncestors,
     uploadsDir,
     info,
+    robot,
+    status: () => robotStatus.read(),
+    mobile: new MobileModules(root, tasselloVersion(), plugins, logger),
     hub: hub ?? undefined,
     topics: async (user, domain) =>
       (await domainFor(user, domain)).node
@@ -324,8 +362,8 @@ export async function startServer(options: ServerOptions): Promise<void> {
         .map(({ name, types }) => ({ name, types }))
         .sort((a, b) => a.name.localeCompare(b.name)),
   });
-  const server = options.tls
-    ? createTlsServer({ cert: readFileSync(options.tls.cert), key: readFileSync(options.tls.key) }, handler)
+  const server = tls
+    ? createTlsServer(tls, handler)
     : createServer(handler);
   // Uploads and downloads of the File Manager take as long as they take
   server.requestTimeout = 0;
@@ -434,7 +472,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
   // Signed out, or no longer allowed what they were: their pages connect again
   // (or go back to the sign-in), as who they are now; a hub's, as its token
   // allows now
-  async function recheck(only: { username?: string; token?: string } | null): Promise<void> {
+  async function recheck(only: { username?: string; token?: string; device?: string } | null): Promise<void> {
     for (const [connection, identity] of signedIn) {
       if (identity.token) {
         if (only && only.token !== identity.token) {
@@ -448,10 +486,13 @@ export async function startServer(options: ServerOptions): Promise<void> {
         }
         continue;
       }
-      if (!identity.session || (only && only.username !== identity.user.username)) {
+      if (only && only.username !== identity.user.username && (!identity.device || only.device !== identity.device)) {
         continue;
       }
-      const user = await auth.lookup(identity.session);
+      if (!identity.session && !identity.device) {
+        continue;
+      }
+      const user = identity.device ? await auth.deviceUser(identity.device) : await auth.lookup(identity.session ?? '');
       if (!user) {
         connection.end(4401, 'Signed out');
       } else if (user.role !== identity.user.role) {
@@ -461,11 +502,16 @@ export async function startServer(options: ServerOptions): Promise<void> {
   }
   auth.on('changed', (username) => void recheck({ username }));
   auth.on('token', (token) => void recheck({ token }));
+  auth.on('device', (device) => void recheck({ device }));
   // Sessions that expired meanwhile
   const sweep = setInterval(() => void recheck(null), 60_000);
   sweep.unref();
   // The tokens the command line changed (tassello tokens): told as 'token'
   const stopTokensWatch = auth.tokens.watch(2000, (e) => logger.warn(`Access tokens: ${errorMessage(e)}`));
+
+  const announcement = options.announce
+    ? new Announcement({ robot, port, host: options.host, tls: options.tls !== undefined, logger })
+    : null;
 
   let stopping = false;
   function shutdown(code: number): void {
@@ -479,6 +525,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
     terminals.stopAll();
     networking.stopAll();
     system.stop();
+    robotStatus.stop();
     clearInterval(sweep);
     stopTokensWatch();
     // Stops the robot if a page was driving it, while the node still runs
@@ -502,6 +549,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
       host.shutdown(logger),
       ...domains.all().map((domain) => domain.services.rosbags.stopAll()),
       auth.stop(),
+      announcement?.stop(),
       new Promise((resolve) => setTimeout(resolve, 200)),
     ]).finally(() => {
       domains.destroyOthers();
@@ -520,4 +568,5 @@ export async function startServer(options: ServerOptions): Promise<void> {
   node.spin();
   await new Promise<void>((resolve) => server.listen(port, options.host, resolve));
   logger.info(`Dashboard at ${options.tls ? 'https' : 'http'}://${os.hostname()}:${port}`);
+  announcement?.start();
 }

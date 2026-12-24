@@ -152,13 +152,24 @@ class Run {
 
   // The screen and its scrollback, as of the output parsed
   snapshot(): string {
-    return this.serializer.serialize({ scrollback: TERMINAL_SCROLLBACK });
+    return this.serializer.serialize({ scrollback: TERMINAL_SCROLLBACK }) + unsaidModes(this.screen);
   }
 
   dispose(): void {
     this.pty.hangUp();
     this.screen.dispose();
   }
+}
+
+// What the serializer leaves out, nor says any API: the cursor a program hid,
+// and how it asked to be told of the mouse, without which it would not
+// understand it
+function unsaidModes(screen: Screen): string {
+  const { coreService, coreMouseService } = (
+    screen as unknown as { _core: { coreService: { isCursorHidden: boolean }; coreMouseService: { activeEncoding: string } } }
+  )._core;
+  const encoding = { SGR: '\x1b[?1006h', SGR_PIXELS: '\x1b[?1016h' }[coreMouseService.activeEncoding] ?? '';
+  return encoding + (coreService.isCursorHidden ? '\x1b[?25l' : '');
 }
 
 class Terminal {

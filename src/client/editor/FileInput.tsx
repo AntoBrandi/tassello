@@ -2,12 +2,13 @@
 // or picked by browsing its directories, or a file uploaded from this device
 // (kept by the server). The browser also picks rosbags and folders.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 
-import type { DirectoryListing, FileKind } from '../api.ts';
+import type { FileKind } from '../api.ts';
 import { useApi } from '../target.tsx';
 import { Modal } from '../dialogs.tsx';
 import { notify } from '../notifications.tsx';
+import { KINDS, useRobotFiles } from './robot_files.ts';
 
 interface InputProps {
   id: string;
@@ -15,15 +16,6 @@ interface InputProps {
   placeholder?: string;
   onCommit: (value: string) => void;
 }
-
-// What differs between the kinds of file
-const KINDS: Record<FileKind, { title: string; none: string; icon: string }> = {
-  image: { title: 'Choose an image of the robot', none: 'No folder nor image here', icon: '🖼' },
-  'behavior-tree': { title: 'Choose a behavior tree of the robot', none: 'No folder nor XML file here', icon: '🌳' },
-  bag: { title: 'Choose a rosbag of the robot', none: 'No folder nor rosbag here', icon: '🎞' },
-  yaml: { title: 'Choose a parameter file of the robot', none: 'No folder nor YAML file here', icon: '📄' },
-  folder: { title: 'Choose a folder of the robot', none: 'No folder here', icon: '📁' },
-};
 
 // Of the properties' kinds
 const INPUTS = {
@@ -117,50 +109,9 @@ export function FileBrowser({
   onClose: () => void;
 }) {
   const api = useApi();
-  const [dir, setDir] = useState(() => {
-    if (!start.startsWith('/') && !start.startsWith('~/')) {
-      return '~';
-    }
-    return kind !== 'folder' && /\.[A-Za-z0-9]+$/.test(start) ? start.replace(/\/[^/]*$/, '') || '/' : start;
-  });
-  const [listing, setListing] = useState<DirectoryListing | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  // A directory was listed: a failure after it is no reason to go home
-  const listed = useRef(false);
+  const { dir, entries, error, join, enter, up, selected, select, chosen } = useRobotFiles(kind, start);
   const { title, none, icon } = KINDS[kind];
   const preview = kind === 'image';
-  const folders = kind === 'folder';
-
-  useEffect(() => {
-    let current = true;
-    setError(null);
-    setSelected(null);
-    api.listFiles(dir, kind).then(
-      (result) => {
-        if (current) {
-          listed.current = true;
-          setListing(result);
-        }
-      },
-      (e: unknown) => {
-        if (current) {
-          setError(e instanceof Error ? e.message : String(e));
-          // A start that is gone: its parent, or home
-          if (!listed.current && dir !== '~') {
-            setDir(folders && dir.lastIndexOf('/') > 0 ? dir.replace(/\/[^/]*$/, '') : '~');
-          }
-        }
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [dir, kind, folders]);
-
-  const join = (name: string) => `${listing!.dir.replace(/\/$/, '')}/${name}`;
-  const chosen = folders ? (listing?.dir ?? null) : selected;
-
   return (
     <Modal title={title} onClose={onClose} wide resizable>
       <div className="modal-body file-browser">
@@ -168,24 +119,24 @@ export function FileBrowser({
           <button
             type="button"
             className="button"
-            disabled={!listing?.parent}
-            onClick={() => listing?.parent && setDir(listing.parent)}
+            disabled={!up}
+            onClick={() => up?.()}
           >
             Up
           </button>
-          <code>{listing?.dir ?? dir}</code>
+          <code>{dir}</code>
         </div>
         {error && <p className="field-help error">{error}</p>}
         <div className={`file-browser-body${preview ? '' : ' single'}`}>
           <ul className="file-browser-list">
-            {listing?.entries.length === 0 && <li className="file-browser-empty">{none}</li>}
-            {listing?.entries.map((entry) => (
+            {entries?.length === 0 && <li className="file-browser-empty">{none}</li>}
+            {entries?.map((entry) => (
               <li key={entry.name}>
                 <button
                   type="button"
                   title={entry.name}
                   className={`file-browser-entry${selected === join(entry.name) ? ' selected' : ''}`}
-                  onClick={() => (entry.kind === 'dir' ? setDir(join(entry.name)) : setSelected(join(entry.name)))}
+                  onClick={() => (entry.kind === 'dir' ? enter(entry.name) : select(join(entry.name)))}
                   onDoubleClick={() => entry.kind !== 'dir' && onChoose(join(entry.name))}
                 >
                   <span aria-hidden="true">{entry.kind === 'dir' ? '📁' : icon}</span>
@@ -206,7 +157,7 @@ export function FileBrowser({
             Cancel
           </button>
           <button type="button" className="button primary" disabled={!chosen} onClick={() => chosen && onChoose(chosen)}>
-            {folders ? 'Choose this folder' : 'Choose'}
+            {kind === 'folder' ? 'Choose this folder' : 'Choose'}
           </button>
         </div>
       </div>

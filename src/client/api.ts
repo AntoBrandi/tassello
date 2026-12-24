@@ -187,6 +187,7 @@ export interface Upload {
 // The file manager's API (see src/shared/file_manager.ts): any file of the
 // robot. Polled reads resolve with undefined while what they know is current.
 function fsApiOf(base: string) {
+  const uploadUrl = (folder: string, name: string, conflict: FsConflict) => fsUrl(base, 'upload', { path: folder, name, conflict });
   return {
     places: () => request<FsPlaces>('GET', fsUrl(base, 'places')),
     list: (path: string, known?: string) => request<FsListing | undefined>('GET', fsUrl(base, 'list', { path, known })),
@@ -202,11 +203,13 @@ function fsApiOf(base: string) {
     // An image, to show; stamp: of the version wanted, for the browser's cache
     viewUrl: (path: string, stamp?: string) => fsUrl(base, 'view', { path, v: stamp }),
     // A file into the folder, as name: within folders of its own (sub/name),
-    // made as needed. With its progress, in bytes sent.
+    // made as needed
+    uploadUrl,
+    // With its progress, in bytes sent
     upload(folder: string, name: string, file: Blob, conflict: FsConflict, onProgress: (sent: number) => void): Upload {
       const xhr = new XMLHttpRequest();
       const result = new Promise<FsResult>((resolve, reject) => {
-        xhr.open('POST', fsUrl(base, 'upload', { path: folder, name, conflict }));
+        xhr.open('POST', uploadUrl(folder, name, conflict));
         for (const [header, value] of Object.entries(clientHeader())) {
           xhr.setRequestHeader(header, value);
         }

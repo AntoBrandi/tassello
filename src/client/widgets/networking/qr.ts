@@ -346,6 +346,30 @@ export function qrCode(text: string, mask?: number): boolean[][] | null {
   return best!.dark;
 }
 
+// The modules drawn, a rectangle per run of dark ones of a row, in a square of
+// side size with the quiet zone readers need; null for a text too long
+export function qrPath(text: string): { d: string; size: number } | null {
+  const modules = qrCode(text);
+  if (!modules) {
+    return null;
+  }
+  let d = '';
+  modules.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (!row[x]) {
+        continue;
+      }
+      let run = 1;
+      while (x + run < row.length && row[x + run]) {
+        run++;
+      }
+      d += `M${x + 4} ${y + 4}h${run}v1h-${run}z`;
+      x += run - 1;
+    }
+  });
+  return { d, size: modules.length + 8 };
+}
+
 // What a phone's camera reads to join the network
 // (WIFI:T:WPA;S:Lab;P:secret;;), its special characters escaped
 export function wifiQrText(ssid: string, password: string, type: 'WPA' | 'WEP' | 'nopass', hidden: boolean): string {

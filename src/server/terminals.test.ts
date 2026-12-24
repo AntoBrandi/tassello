@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 
 import { TERMINAL_WINDOW, type TerminalExit, type TerminalOutput } from '../shared/protocol.ts';
@@ -96,6 +100,29 @@ test('a page that comes back gets what it missed, a new page the screen', async 
   }
 });
 
+test('a page gets the screen of a full screen program as it left it: no cursor, the mouse as it asked', async () => {
+  const terminals = new Terminals(logger);
+  try {
+    // As htop starts
+    const command = "printf '\\033[?1049h\\033[?25l\\033[?1006h\\033[?1000hready'; read a; printf '\\033[?25h\\033[?1000l\\033[?1006ldone'; sleep 30";
+    const first = new Page();
+    const view = terminals.open(request('full', command), first);
+    await until('ready', () => first.text.includes('ready'));
+    const second = new Page();
+    terminals.open(request('full', command), second);
+    for (const mode of ['1049h', '25l', '1006h', '1000h']) {
+      assert.ok(second.text.includes(`\x1b[?${mode}`), mode);
+    }
+    view.input('\r');
+    await until('done', () => first.text.includes('done'));
+    const third = new Page();
+    terminals.open(request('full', command), third);
+    assert.doesNotMatch(third.text, /\x1b\[\?(25l|1006h|1000h)/);
+  } finally {
+    terminals.stopAll();
+  }
+});
+
 test('a restart runs the program anew; so does a change of command', async () => {
   const terminals = new Terminals(logger);
   try {
@@ -122,18 +149,30 @@ test('a restart runs the program anew; so does a change of command', async () =>
 
 test('a page that writes nothing holds the output back, not the program, and then gets the screen', async () => {
   const terminals = new Terminals(logger);
+  const dir = await mkdtemp(path.join(tmpdir(), 'tassello-terminal-'));
   try {
+    const written = path.join(dir, 'written');
     const page = new Page();
-    const view = terminals.open(request('t4', 'yes | head -c 3000000; echo; echo end-of-flood; sleep 30'), page);
-    // A page that does not write what it gets, e.g. a hidden one
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const view = terminals.open(request('t4', `yes | head -c 3000000; echo; echo end-of-flood; touch ${written}; sleep 30`), page);
+    // A page that does not write what it gets, e.g. a hidden one: the program
+    // goes on, however slow the computer
+    await until('the program’s end', () => existsSync(written), 30_000);
     const sent = page.outputs.reduce((sum, output) => sum + output.data.length, 0);
     assert.ok(sent <= TERMINAL_WINDOW, `${sent} characters sent`);
-    // The program went on: the screen has its end
-    view.ack(page.last.started, page.last.offset);
-    await until('the screen', () => page.last.reset && page.text.includes('end-of-flood'));
+    // Written again, it gets the screen instead of all it missed, then what came
+    // since
+    const before = page.outputs.length;
+    await until(
+      'the screen',
+      () => {
+        view.ack(page.last.started, page.last.offset);
+        return page.outputs.slice(before).some((output) => output.reset) && page.text.includes('end-of-flood');
+      },
+      15_000,
+    );
   } finally {
     terminals.stopAll();
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
