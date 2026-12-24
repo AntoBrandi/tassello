@@ -175,10 +175,10 @@ async function main(argv: string[]): Promise<void> {
         ? `Invalid port "${values.port}"`
         : !(idle > 0 && idle <= 24 * 365)
           ? `Invalid --session-idle "${values['session-idle']}": hours, more than 0`
-          : (values['tls-cert'] === undefined) !== (values['tls-key'] === undefined)
-            ? '--tls-cert and --tls-key go together'
-            : values.tls && (values['tls-cert'] !== undefined || values['tls-key'] !== undefined)
-              ? '--tls makes its own certificate: give either --tls or --tls-cert and --tls-key'
+          : values.tls && (values['tls-cert'] !== undefined || values['tls-key'] !== undefined)
+            ? '--tls makes its own certificate: give either --tls or --tls-cert and --tls-key'
+            : (values['tls-cert'] === undefined) !== (values['tls-key'] === undefined)
+              ? '--tls-cert and --tls-key go together'
               : anonymous !== 'viewer' && anonymous !== 'none'
                 ? `Invalid --anonymous-role "${anonymous}": viewer or none`
                 : wrongName

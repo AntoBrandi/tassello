@@ -193,7 +193,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
     if (own.made === 'renewed' || own.made === 'new-key') {
       const reason = own.made === 'new-key' ? 'The kept key could not be used, so a new one was made. ' : '';
       logger.warn(
-        `${reason}A new certificate: hubs and phones that pinned the old one must pair with this robot again (hubs: tassello robots add … --fingerprint ${own.fingerprint})`,
+        `${reason}A new certificate: hubs and phones that pinned the old one must pair with this robot again (hubs: tassello robots remove <id>, then tassello robots add … --fingerprint ${own.fingerprint})`,
       );
     }
   }
