@@ -180,7 +180,7 @@ function AddRobotDialog({ onClose }: { onClose: () => void }) {
       });
       notify(`Added ${added.robot.name}: ${added.info.hostname}, Tassello ${added.info.version}`);
       if (added.robot.url?.startsWith('http:')) {
-        notify('Reached over HTTP: its token crosses the network readable. HTTPS is safer (--tls-cert on the robot)', 'error');
+        notify('Reached over HTTP: its token crosses the network readable. HTTPS is safer (--tls, or --tls-cert, on the robot)', 'error');
       }
       onClose();
     } catch (e) {
