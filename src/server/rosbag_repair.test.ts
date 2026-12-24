@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, open, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -279,7 +280,10 @@ test('not while being recorded, nor a file, nor stopped half way', async () => {
       try {
         await assert.rejects(repairBag(bag, { distro: 'humble' }), /is open in sleep \(\d+\): is it being recorded/);
       } finally {
+        // Its end waited for: until then the bag is still open
+        const ended = once(holder, 'exit');
         holder.kill();
+        await ended;
       }
     }
     // Cancelled: nothing written
