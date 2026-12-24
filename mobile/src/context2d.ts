@@ -101,6 +101,7 @@ interface State {
   lineWidth: number;
   lineCap: CanvasLineCap;
   lineJoin: CanvasLineJoin;
+  dash: number[];
   imageSmoothingEnabled: boolean;
   font: string;
   textAlign: CanvasTextAlign;
@@ -115,6 +116,7 @@ const DEFAULTS: Omit<State, 'matrix'> = {
   lineWidth: 1,
   lineCap: 'butt',
   lineJoin: 'miter',
+  dash: [],
   imageSmoothingEnabled: true,
   font: '10px sans-serif',
   textAlign: 'start',
@@ -129,6 +131,7 @@ export class SkiaContext implements Context2D, State {
   lineWidth = 1;
   lineCap: CanvasLineCap = 'butt';
   lineJoin: CanvasLineJoin = 'miter';
+  dash: number[] = [];
   imageSmoothingEnabled = true;
   font = '10px sans-serif';
   textAlign: CanvasTextAlign = 'start';
@@ -159,7 +162,7 @@ export class SkiaContext implements Context2D, State {
   }
 
   save(): void {
-    const { matrix, fillStyle, strokeStyle, lineWidth, lineCap, lineJoin, imageSmoothingEnabled } = this;
+    const { matrix, fillStyle, strokeStyle, lineWidth, lineCap, lineJoin, dash, imageSmoothingEnabled } = this;
     const { font, textAlign, textBaseline, clipped } = this;
     this.saved.push({
       matrix,
@@ -168,6 +171,7 @@ export class SkiaContext implements Context2D, State {
       lineWidth,
       lineCap,
       lineJoin,
+      dash,
       imageSmoothingEnabled,
       font,
       textAlign,
@@ -279,7 +283,19 @@ export class SkiaContext implements Context2D, State {
 
   stroke(): void {
     this.setStroke();
+    if (this.dash.length === 0) {
+      this.drawPath();
+      return;
+    }
+    const effect = Skia.PathEffect.MakeDash(this.dash);
+    this.paint.setPathEffect(effect);
     this.drawPath();
+    this.paint.setPathEffect(null);
+  }
+
+  // As long, and as far apart, in turn: an even number of them
+  setLineDash(segments: number[]): void {
+    this.dash = segments.length % 2 === 0 ? segments : [...segments, ...segments];
   }
 
   private setStroke(): void {

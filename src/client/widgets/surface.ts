@@ -26,6 +26,7 @@ export type Context2D = Pick<
   | 'lineWidth'
   | 'lineCap'
   | 'lineJoin'
+  | 'setLineDash'
   | 'imageSmoothingEnabled'
   | 'textAlign'
   | 'textBaseline'

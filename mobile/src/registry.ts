@@ -12,7 +12,6 @@ import {
   ShellIcon,
   TreeEditIcon,
   TreeIcon,
-  TwistMuxIcon,
 } from '../../src/client/icons.tsx';
 import { CORE_DISPLAYS } from '../../src/client/widgets/robot_viewer/displays/index.ts';
 import type { TasselloClientPlugin } from '../../src/client/widgets/types.ts';
@@ -34,6 +33,7 @@ import { speedometerWidget } from './widgets/SpeedometerWidget.tsx';
 import { cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget, wifiStatusWidget } from './widgets/status.tsx';
 import { systemMonitorWidget } from './widgets/SystemMonitorWidget.tsx';
 import { teleopWidget } from './widgets/TeleopWidget.tsx';
+import { twistMuxWidget } from './widgets/TwistMuxWidget.tsx';
 import { webPageWidget } from './widgets/WebPageWidget.tsx';
 
 const registry = new WidgetRegistry(
@@ -51,6 +51,7 @@ const registry = new WidgetRegistry(
     monitorWidget,
     rosbagsWidget,
     robotViewerWidget,
+    twistMuxWidget,
     applicationsWidget,
     imageWidget,
     fleetWidget,
@@ -99,7 +100,6 @@ const PAGE_ONLY: Record<string, PageWidget> = {
   'file-manager': { name: 'File Manager', icon: FolderIcon, minSize: { w: 4, h: 4 } },
   networking: { name: 'Networking', icon: NetworkIcon, minSize: { w: 3, h: 3 } },
   terminal: { name: 'Terminal', icon: ShellIcon, minSize: { w: 3, h: 3 } },
-  'twist-mux': { name: 'Twist Mux', icon: TwistMuxIcon, minSize: { w: 4, h: 3 } },
 };
 
 export function pageWidget(type: string): PageWidget | null {

@@ -23,6 +23,7 @@ declare module '@shopify/react-native-skia' {
   }
   export type SkColor = Float32Array;
   export type SkPath = Disposable;
+  export type SkPathEffect = Disposable;
   export type SkPicture = Disposable;
   export type SkData = Disposable;
   export interface SkImage extends Disposable {
@@ -60,6 +61,7 @@ declare module '@shopify/react-native-skia' {
     setStrokeWidth(width: number): void;
     setStrokeCap(cap: StrokeCap): void;
     setStrokeJoin(join: StrokeJoin): void;
+    setPathEffect(effect: SkPathEffect | null): void;
   }
   export interface SkCanvas {
     save(): number;
@@ -111,6 +113,7 @@ declare module '@shopify/react-native-skia' {
     Paint(): SkPaint;
     XYWHRect(x: number, y: number, width: number, height: number): SkRect;
     PathBuilder: { Make(): SkPathBuilder };
+    PathEffect: { MakeDash(intervals: number[], phase?: number): SkPathEffect };
     PictureRecorder(): { beginRecording(bounds?: SkRect): SkCanvas; finishRecordingAsPicture(): SkPicture };
     Font(typeface?: SkTypeface, size?: number): SkFont;
     FontMgr: { System(): { matchFamilyStyle(name: string, style: { weight?: number }): SkTypeface } };

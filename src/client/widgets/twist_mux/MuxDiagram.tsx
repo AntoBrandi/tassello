@@ -5,81 +5,33 @@
 // came: those that pass go on through the arm to the output, the others stop
 // at the mux, red if a lock stopped them. In the widget's own pixels: the
 // cards are HTML, over an SVG of the wires; the messages are drawn frame by
-// frame, outside React.
+// frame, outside React (scene.ts moves them).
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
-import type { MuxFate, MuxInput, MuxLock, MuxRelay, TwistMuxState } from '../../../shared/twist_mux.ts';
+import type { MuxInput, MuxLock, MuxRelay, TwistMuxState } from '../../../shared/twist_mux.ts';
 import { LockIcon, UnlockIcon, WarningIcon } from '../../icons.tsx';
-import { useConfirm, type MuxControls } from './MuxControls.tsx';
+import { NOT_ALLOWED, type MuxControls } from './controls.ts';
+import { useConfirm } from './MuxControls.tsx';
 import {
   activity,
-  displayOrder,
-  formatSpeed,
   formatTimeout,
-  inputStatus,
   lockControl,
-  lockLine,
   lockStatus,
   muxLayout,
   PAD,
-  pointAt,
-  polyline,
-  sampleFates,
+  publishersText,
   shortType,
-  type MuxLayout,
+  twistText,
+  type InputStatus,
   type Point,
-  type Polyline,
+  type Rect,
 } from './model.ts';
+import { MuxFlow, muxScene, type Dot } from './scene.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
-// Of the messages drawn
-const SPEED_PX_S = 210;
-const MIN_TRAVEL_MS = 380;
-// Of a message stopped at the mux: it bursts
-const STOP_MS = 420;
-// Messages drawn a second at most, per wire, and at once: a 50 Hz topic is
-// shown as a steady stream, not a line
-const DOTS_PER_S = 9;
-const DOTS_BURST = 3;
-const MAX_DOTS = 260;
-// Spread over the update's interval, as they came
-const SPREAD_MS = 100;
-const DOT_R = 3.6;
 // Narrower, a lock of one line shows its name only
 const NARROW_LOCK_PX = 140;
-// A dot due longer ago than this is not drawn
-const STALE_MS = 400;
-
-type DotKind = MuxFate | 'lock-on' | 'lock-off' | 'other';
-
-interface Dot {
-  el: SVGCircleElement;
-  line: Polyline;
-  start: number;
-  travel: number;
-  // Stops at the end of its line, at the mux
-  stops: boolean;
-}
-
-interface Pending {
-  at: number;
-  line: Polyline;
-  kind: DotKind;
-  stops: boolean;
-}
-
-function twistText(twist: number[] | null): string {
-  if (!twist) {
-    return '';
-  }
-  const [x, y, , , , z] = twist;
-  return `vx ${formatSpeed(x)} · vy ${formatSpeed(y)} · ωz ${formatSpeed(z)}`;
-}
-
-function publishersText(publishers: string[], self: string): string {
-  return publishers.map((node) => (node === self ? `${node} (this dashboard)` : node)).join(', ');
-}
 
 function useSize(ref: RefObject<HTMLElement | null>): { width: number; height: number } {
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -103,18 +55,19 @@ function points(list: Point[]): string {
 
 function InputCard({
   input,
+  status,
   state,
   now,
   rect,
   compact,
 }: {
   input: MuxInput;
+  status: InputStatus;
   state: TwistMuxState;
   now: number;
-  rect: MuxLayout['inputs'][number];
+  rect: Rect;
   compact: boolean;
 }) {
-  const status = inputStatus(input, state, now);
   const latest = input.lastAt === null ? '' : `Latest: ${twistText(input.twist)}, ${activity(input.lastAt, 0, now)}`;
   const title = [
     `${input.name}: priority ${input.priority}, timeout ${formatTimeout(input.timeout)}`,
@@ -154,7 +107,7 @@ function LockButton({ lock, relay, controls }: { lock: MuxLock; relay: MuxRelay 
   const control = lockControl(lock, relay);
   const { armed, arm, disarm } = useConfirm();
   const key = `lock ${lock.name}`;
-  const why = controls.allowed ? control.disabled : 'Takes an operator';
+  const why = controls.allowed ? control.disabled : NOT_ALLOWED;
   const confirm = !control.locked && !control.viaRelay;
   const Icon = control.locked ? LockIcon : UnlockIcon;
   return (
@@ -191,7 +144,7 @@ function LockCard({
   lock: MuxLock;
   state: TwistMuxState;
   now: number;
-  rect: MuxLayout['locks'][number];
+  rect: Rect;
   compact: boolean;
   controls: MuxControls | null;
 }) {
@@ -238,7 +191,7 @@ function LockCard({
   );
 }
 
-function OutputCard({ state, now, rect, compact }: { state: TwistMuxState; now: number; rect: MuxLayout['output']; compact: boolean }) {
+function OutputCard({ state, now, rect, compact }: { state: TwistMuxState; now: number; rect: Rect; compact: boolean }) {
   const { output } = state;
   const from = output.lastAt === null ? '' : output.source ? `from ${output.source}` : 'from another publisher';
   const title = [
@@ -291,194 +244,73 @@ export function MuxDiagram({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { width, height } = useSize(scrollRef);
-  const order = useMemo(() => displayOrder(state.inputs), [state.inputs]);
-  const ordered = order.map((i) => state.inputs[i]);
   const layout = useMemo(
     () => muxLayout(width, height, state.inputs.length, state.locks.length),
     [width, height, state.inputs.length, state.locks.length],
   );
-  const lane = new Map(ordered.map((input, i) => [input.name, i]));
-  const selectedLane = state.selected === null ? -1 : (lane.get(state.selected) ?? -1);
+  const scene = muxScene(state, layout, now);
+  const { ordered, statuses, lane, passing, armEnd, bypass, labelY, lineY } = scene;
   const { mux, outPin } = layout;
 
-  // Where the arm points: the selected input's pin, else open
-  const armEnd: Point =
-    selectedLane >= 0
-      ? layout.inputWires[selectedLane][1]
-      : { x: mux.x1 - (mux.x1 - mux.x0) * 0.5, y: outPin.y - Math.min(18, (mux.bottom - mux.top) / 4) };
-
-  // Other publishers' messages reach the output's wire from above it
-  const outputLine = polyline(layout.outputPath);
-  const bypassAt = pointAt(outputLine, outputLine.total / 2);
-  const bypassFrom = layout.narrow
-    ? { x: layout.output.x + layout.output.w / 2, y: layout.output.y - 18 }
-    : { x: bypassAt.x, y: bypassAt.y - 34 };
-  const bypassTo = layout.narrow ? { x: bypassFrom.x, y: layout.output.y } : bypassAt;
-  const bypass = state.output.publishers.length > 0;
-
-  const line = lockLine(ordered, state.lockPriority);
-  const lineY =
-    line === null ? null : line === 0 ? layout.inputs[0].y - 4 : (layout.inputs[line - 1].y + layout.inputs[line - 1].h + layout.inputs[line].y) / 2;
-
   // ── The messages, frame by frame ──
+  const flow = useMemo(() => new MuxFlow(), []);
   const dotsRef = useRef<SVGGElement>(null);
   const armRef = useRef<SVGLineElement>(null);
-  const live = useRef({ layout, armEnd, outPin });
-  live.current = { layout, armEnd, outPin };
-  const pending = useRef<Pending[]>([]);
-  const budgets = useRef(new Map<string, { tokens: number; at: number }>());
+  const live = useRef(scene);
+  live.current = scene;
 
-  // A wire's share of the dots to draw: DOTS_PER_S, in bursts of DOTS_BURST
-  const take = (wire: string, wanted: number, at: number): number => {
-    const budget = budgets.current.get(wire) ?? { tokens: DOTS_BURST, at };
-    budget.tokens = Math.min(DOTS_BURST, budget.tokens + ((at - budget.at) / 1000) * DOTS_PER_S);
-    budget.at = at;
-    const granted = Math.min(wanted, Math.floor(budget.tokens));
-    budget.tokens -= granted;
-    budgets.current.set(wire, budget);
-    return granted;
-  };
-
-  // Each update's messages, queued to be drawn over its interval
   useEffect(() => {
     // Not drawn while hidden: not queued either
-    if (!animate || document.hidden) {
-      return;
-    }
-    const at = performance.now();
-    const queue = (kinds: DotKind[], paths: (kind: DotKind) => { line: Polyline; stops: boolean }) => {
-      kinds.forEach((kind, i) => {
-        pending.current.push({ at: at + (i * SPREAD_MS) / kinds.length, kind, ...paths(kind) });
-      });
-    };
-    const { layout: current, outPin: out } = live.current;
-    ordered.forEach((input, i) => {
-      const count = input.flow.passed + input.flow.outranked + input.flow.locked + input.flow.dropped;
-      if (count === 0) {
-        return;
-      }
-      const fates = sampleFates(input.flow, take(`input ${input.name}`, count, at));
-      const [from, pin] = current.inputWires[i];
-      queue(fates, (kind) =>
-        kind === 'passed'
-          ? { line: polyline([from, pin, out, ...current.outputPath.slice(1)]), stops: false }
-          : { line: polyline([from, pin]), stops: true },
-      );
-    });
-    state.locks.forEach((lock, i) => {
-      const count = lock.flow.on + lock.flow.off;
-      if (count === 0 || !current.lockPaths[i]) {
-        return;
-      }
-      const n = take(`lock ${lock.name}`, count, at);
-      const kinds: DotKind[] = Array.from({ length: n }, (_, k) =>
-        Math.floor(((k + 0.5) * count) / n) < lock.flow.on ? 'lock-on' : 'lock-off',
-      );
-      queue(kinds, () => ({ line: polyline(current.lockPaths[i]), stops: true }));
-    });
-    if (state.output.flow.other > 0 && state.output.publishers.length > 0) {
-      const n = take('other', state.output.flow.other, at);
-      const rest = current.narrow ? [] : current.outputPath.slice(1);
-      queue(Array<DotKind>(n).fill('other'), () => ({ line: polyline([bypassFrom, bypassTo, ...rest]), stops: false }));
+    if (animate && !document.hidden) {
+      flow.add(live.current, performance.now());
     }
     // Once per update: not again when the widget renders for other reasons
-  }, [state, animate]);
+  }, [state, animate, flow]);
 
-  // The arm and the dots, frame by frame. Their SVG is drawn once the widget
-  // is measured, after this first runs: looked for at each frame.
+  // The arm and the dots. Their SVG is drawn once the widget is measured,
+  // after this first runs: looked for at each frame.
   useEffect(() => {
     if (!animate) {
       return;
     }
-    const dots: Dot[] = [];
-    let arm: Point | null = null;
-    let last = performance.now();
+    const circles = new Map<Dot, SVGCircleElement>();
     let frame = 0;
     const step = (t: number) => {
-      const dt = Math.min(100, t - last);
-      last = t;
-      // The arm swings to its input
-      const target = live.current.armEnd;
-      arm = arm ? { x: arm.x + (target.x - arm.x) * (1 - Math.exp(-dt / 70)), y: arm.y + (target.y - arm.y) * (1 - Math.exp(-dt / 70)) } : target;
-      const armLine = armRef.current;
-      if (armLine) {
-        const { outPin: pivot } = live.current;
-        armLine.setAttribute('x1', String(pivot.x));
-        armLine.setAttribute('y1', String(pivot.y));
-        armLine.setAttribute('x2', String(arm.x));
-        armLine.setAttribute('y2', String(arm.y));
+      flow.step(live.current, t);
+      const { outPin: pivot } = live.current.layout;
+      if (flow.arm) {
+        place(armRef.current, { x1: pivot.x, y1: pivot.y, x2: flow.arm.x, y2: flow.arm.y });
       }
-      // New dots, as their time comes
-      const group = dotsRef.current;
-      const due = pending.current.filter((p) => p.at <= t);
-      if (due.length > 0 && group) {
-        pending.current = pending.current.filter((p) => p.at > t);
-        for (const p of due) {
-          // Late (the page was busy, or hidden): skipped, not bunched
-          if (dots.length >= MAX_DOTS || t - p.at > STALE_MS) {
-            continue;
-          }
-          const el = document.createElementNS(SVG, 'circle');
-          el.setAttribute('r', String(DOT_R));
-          el.setAttribute('class', `mux-dot ${p.kind}`);
-          group.appendChild(el);
-          dots.push({ el, line: p.line, start: p.at, travel: Math.max(MIN_TRAVEL_MS, (p.line.total / SPEED_PX_S) * 1000), stops: p.stops });
+      for (const [dot, circle] of circles) {
+        if (!flow.dots.includes(dot)) {
+          circle.remove();
+          circles.delete(dot);
         }
       }
-      // Each along its line; those stopped burst at the mux, the others
-      // vanish at the output
-      for (let i = dots.length - 1; i >= 0; i--) {
-        const dot = dots[i];
-        const elapsed = t - dot.start;
-        const point = pointAt(dot.line, (Math.min(elapsed, dot.travel) / dot.travel) * dot.line.total);
-        let opacity = 1;
-        let r = DOT_R;
-        if (elapsed > dot.travel) {
-          const after = (elapsed - dot.travel) / (dot.stops ? STOP_MS : 160);
-          if (after >= 1) {
-            dot.el.remove();
-            dots.splice(i, 1);
-            continue;
-          }
-          opacity = 1 - after;
-          r = dot.stops ? DOT_R * (1 + after * 1.6) : DOT_R * (1 - after * 0.5);
-          if (dot.stops && !dot.el.classList.contains('stopped')) {
-            dot.el.classList.add('stopped');
-          }
-        } else if (elapsed < 80) {
-          opacity = elapsed / 80;
+      for (const dot of flow.dots) {
+        let circle = circles.get(dot);
+        if (!circle) {
+          circle = document.createElementNS(SVG, 'circle');
+          dotsRef.current?.appendChild(circle);
+          circles.set(dot, circle);
         }
-        dot.el.setAttribute('cx', point.x.toFixed(1));
-        dot.el.setAttribute('cy', point.y.toFixed(1));
-        dot.el.setAttribute('r', r.toFixed(2));
-        dot.el.setAttribute('opacity', opacity.toFixed(2));
+        circle.setAttribute('class', `mux-dot ${dot.kind}${dot.burst ? ' stopped' : ''}`);
+        place(circle, { cx: dot.x, cy: dot.y, r: dot.r, opacity: dot.opacity });
       }
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => {
       cancelAnimationFrame(frame);
-      for (const dot of dots) {
-        dot.el.remove();
+      for (const circle of circles.values()) {
+        circle.remove();
       }
-      pending.current = [];
+      flow.clear();
     };
-  }, [animate]);
+  }, [animate, flow]);
 
   const muxPath = `M${mux.x0} ${mux.top}L${mux.x1} ${mux.top + mux.slant}L${mux.x1} ${mux.bottom - mux.slant}L${mux.x0} ${mux.bottom}Z`;
-  const statuses = ordered.map((input) => inputStatus(input, state, now));
-  const passing = selectedLane >= 0 && statuses[selectedLane].kind === 'passing';
-  const muxMiddle = (mux.top + mux.bottom) / 2;
-
-  let overlay: ReactNode = null;
-  if (lineY !== null) {
-    overlay = (
-      <div className="mux-lockline-label" style={{ left: PAD + 4, top: lineY }} title={`Below priority ${state.lockPriority}, the inputs are masked while ${state.lockedBy} is locked`}>
-        <LockIcon width={11} height={11} />
-        {state.lockedBy} · {state.lockPriority}
-      </div>
-    );
-  }
+  const arm = `mux-arm${passing ? ' passing' : lane >= 0 ? ' holding' : ' open'}`;
 
   return (
     <div className="mux-scroll" ref={scrollRef}>
@@ -490,49 +322,29 @@ export function MuxDiagram({
                 <polyline key={lock.name} className={`mux-wire lock${lock.locked ? ' locked' : ''}`} points={points(layout.lockPaths[i])} />
               ) : null,
             )}
-            {ordered.map((input, i) => {
-              const [from, pin] = layout.inputWires[i];
-              return (
-                <line
-                  key={input.name}
-                  className={`mux-wire input ${statuses[i].kind}`}
-                  x1={from.x}
-                  y1={from.y}
-                  x2={pin.x}
-                  y2={pin.y}
-                />
-              );
-            })}
+            {ordered.map((input, i) => (
+              <Wire key={input.name} className={`mux-wire input ${statuses[i].kind}`} between={layout.inputWires[i]} />
+            ))}
             {lineY !== null && <line className="mux-lockline" x1={PAD} y1={lineY} x2={mux.x0} y2={lineY} />}
             <polyline className={`mux-wire output${passing ? ' passing' : ''}`} points={points(layout.outputPath)} />
-            {bypass && <line className="mux-wire bypass" x1={bypassFrom.x} y1={bypassFrom.y} x2={bypassTo.x} y2={bypassTo.y} />}
+            {bypass && <Wire className="mux-wire bypass" between={bypass} />}
             <path className={`mux-shape${state.lockPriority > 0 ? ' locked' : ''}${state.found ? '' : ' gone'}`} d={muxPath} />
             {ordered.map((input, i) => (
               <circle
                 key={input.name}
-                className={`mux-pin${i === selectedLane ? ' selected' : ''}`}
+                className={`mux-pin${i === lane ? ' selected' : ''}`}
                 cx={layout.inputWires[i][1].x}
                 cy={layout.inputWires[i][1].y}
                 r={3.2}
               />
             ))}
-            {animate ? (
-              <line ref={armRef} className={`mux-arm${passing ? ' passing' : selectedLane >= 0 ? ' holding' : ' open'}`} />
-            ) : (
-              <line
-                className={`mux-arm${passing ? ' passing' : selectedLane >= 0 ? ' holding' : ' open'}`}
-                x1={outPin.x}
-                y1={outPin.y}
-                x2={armEnd.x}
-                y2={armEnd.y}
-              />
-            )}
+            {animate ? <line ref={armRef} className={arm} /> : <Wire className={arm} between={[outPin, armEnd]} />}
             <circle className={`mux-pin out${passing ? ' selected' : ''}`} cx={outPin.x} cy={outPin.y} r={4} />
-            <text className="mux-label" x={(mux.x0 + mux.x1) / 2} y={mux.bottom - Math.max(8, mux.slant * 0.6)}>
+            <text className="mux-label" x={(mux.x0 + mux.x1) / 2} y={labelY}>
               MUX
             </text>
             {!state.found && (
-              <text className="mux-label gone" x={(mux.x0 + mux.x1) / 2} y={muxMiddle}>
+              <text className="mux-label gone" x={(mux.x0 + mux.x1) / 2} y={(mux.top + mux.bottom) / 2}>
                 off
               </text>
             )}
@@ -552,12 +364,39 @@ export function MuxDiagram({
             ) : null,
           )}
           {ordered.map((input, i) => (
-            <InputCard key={input.name} input={input} state={state} now={now} rect={layout.inputs[i]} compact={layout.compact} />
+            <InputCard
+              key={input.name}
+              input={input}
+              status={statuses[i]}
+              state={state}
+              now={now}
+              rect={layout.inputs[i]}
+              compact={layout.compact}
+            />
           ))}
           <OutputCard state={state} now={now} rect={layout.output} compact={layout.compactSides} />
-          {overlay}
+          {lineY !== null && (
+            <div
+              className="mux-lockline-label"
+              style={{ left: PAD + 4, top: lineY }}
+              title={`Below priority ${state.lockPriority}, the inputs are masked while ${state.lockedBy} is locked`}
+            >
+              <LockIcon width={11} height={11} />
+              {state.lockedBy} · {state.lockPriority}
+            </div>
+          )}
         </div>
       )}
     </div>
   );
+}
+
+function Wire({ className, between: [from, to] }: { className: string; between: [Point, Point] }) {
+  return <line className={className} x1={from.x} y1={from.y} x2={to.x} y2={to.y} />;
+}
+
+function place(element: SVGElement | null, attributes: Record<string, number>): void {
+  for (const [name, value] of Object.entries(attributes)) {
+    element?.setAttribute(name, value.toFixed(2));
+  }
 }
