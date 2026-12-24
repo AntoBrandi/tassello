@@ -133,7 +133,8 @@ test('the server: its page for anyone, the API for its users by role, never fram
   } finally {
     server.close();
     await auth.stop();
-    await rm(dir, { recursive: true });
+    // Again if a last save lands meanwhile
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
 

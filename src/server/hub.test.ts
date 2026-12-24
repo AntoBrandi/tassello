@@ -257,8 +257,9 @@ async function withFleet(
     robot.server.close();
     await hub.auth.stop();
     await robot.auth.stop();
-    await rm(hub.dir, { recursive: true, force: true });
-    await rm(robot.dir, { recursive: true, force: true });
+    // Again if a last save lands meanwhile
+    await rm(hub.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+    await rm(robot.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 }
 
@@ -537,9 +538,9 @@ test('a robot’s certificate no authority vouches for is pinned once confirmed'
     robot.server.close();
     await hub.auth.stop();
     await robot.auth.stop();
-    await rm(dir, { recursive: true, force: true });
-    await rm(hub.dir, { recursive: true, force: true });
-    await rm(robot.dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+    await rm(hub.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+    await rm(robot.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
 

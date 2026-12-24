@@ -18,7 +18,8 @@ async function withStore(run: (store: DeviceStore, file: string) => Promise<void
     await run(store, file);
     await store.flush();
   } finally {
-    await rm(dir, { recursive: true });
+    // Again if a last save lands meanwhile
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 }
 

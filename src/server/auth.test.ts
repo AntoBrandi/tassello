@@ -78,7 +78,8 @@ async function withAuth(
     server.close();
     await auth.stop();
     if (!options.dir) {
-      await rm(dir, { recursive: true });
+      // Again if a last save lands meanwhile
+      await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
     }
   }
 }
@@ -377,7 +378,7 @@ test('sessions outlive a restart of the server', async () => {
       { dir },
     );
   } finally {
-    await rm(dir, { recursive: true });
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 });
 
