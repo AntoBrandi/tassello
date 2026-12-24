@@ -1,7 +1,17 @@
 // The certificate `tassello --tls` signs for itself
 
-import { createPublicKey, randomBytes, sign, type KeyObject } from 'node:crypto';
-import type { NetworkInterfaceInfo } from 'node:os';
+import {
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+  X509Certificate,
+  type KeyObject,
+} from 'node:crypto';
+import { chmod, mkdir, readFile } from 'node:fs/promises';
+import os, { type NetworkInterfaceInfo } from 'node:os';
+import path from 'node:path';
 import {
   bitString,
   boolean,
@@ -15,6 +25,7 @@ import {
   time,
   utf8,
 } from './der.ts';
+import { writePrivateFile } from './util.ts';
 
 export interface CertificateNames {
   dns: string[];
@@ -24,6 +35,8 @@ export interface CertificateNames {
 const DAY = 86_400_000;
 // Apple refuses a server certificate whose whole validity, first day to last, is longer
 const VALID_DAYS = 825;
+// A kept certificate with less time left than this is made anew
+const RENEW_DAYS = 30;
 // A BIT STRING of digitalSignature alone: its one bit, then 7 unused ones, as strict DER wants
 const DIGITAL_SIGNATURE = Buffer.from([0x03, 0x02, 0x07, 0x80]);
 
@@ -120,4 +133,88 @@ export function makeCertificate(key: KeyObject, names: CertificateNames, now: Da
 
   const lines = certificate.toString('base64').match(/.{1,64}/g)!;
   return `-----BEGIN CERTIFICATE-----\n${lines.join('\n')}\n-----END CERTIFICATE-----\n`;
+}
+
+export interface OwnCertificate {
+  cert: string;
+  key: string;
+  fingerprint: string;
+  // 'first': there was no key. 'renewed': a new certificate for the kept key.
+  // 'new-key': the key there was could not be used.
+  made: 'kept' | 'first' | 'renewed' | 'new-key';
+}
+
+// Undefined only if there is no such file: one that cannot be read is an error
+async function readIfThere(file: string): Promise<string | undefined> {
+  try {
+    return await readFile(file, 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
+    throw e;
+  }
+}
+
+// The P-256 private key in the PEM, if it is one
+function usableKey(pem: string): KeyObject | undefined {
+  try {
+    const key = createPrivateKey(pem);
+    // Only an EC key has a named curve
+    return key.asymmetricKeyDetails?.namedCurve === 'prime256v1' ? key : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// The certificate in the PEM, if it is the key's and has long enough left.
+// Its names and its first day do not matter: a robot's addresses and clock change.
+function reusable(pem: string, key: KeyObject, now: Date): X509Certificate | undefined {
+  try {
+    const certificate = new X509Certificate(pem);
+    const left = Date.parse(certificate.validTo) - now.getTime();
+    return certificate.checkPrivateKey(key) && left >= RENEW_DAYS * DAY ? certificate : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// The key and certificate kept in dir, made or renewed as needed. The key stays
+// for as long as it is usable, so whoever trusts it need not do so again.
+export async function ownCertificate(
+  dir: string,
+  {
+    now = new Date(),
+    hostname = os.hostname(),
+    interfaces = os.networkInterfaces(),
+  }: {
+    now?: Date;
+    hostname?: string;
+    interfaces?: NodeJS.Dict<NetworkInterfaceInfo[]>;
+  } = {},
+): Promise<OwnCertificate> {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await chmod(dir, 0o700);
+  const keyFile = path.join(dir, 'key.pem');
+  const certFile = path.join(dir, 'cert.pem');
+
+  let made: OwnCertificate['made'] = 'renewed';
+  let keyPem = await readIfThere(keyFile);
+  let key = keyPem === undefined ? undefined : usableKey(keyPem);
+  if (keyPem === undefined || !key) {
+    made = keyPem === undefined ? 'first' : 'new-key';
+    key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey;
+    keyPem = key.export({ type: 'pkcs8', format: 'pem' }).toString();
+    await writePrivateFile(keyFile, keyPem);
+  } else {
+    const cert = await readIfThere(certFile);
+    const kept = cert === undefined ? undefined : reusable(cert, key, now);
+    if (cert !== undefined && kept) {
+      return { cert, key: keyPem, fingerprint: kept.fingerprint256, made: 'kept' };
+    }
+  }
+
+  const cert = makeCertificate(key, certificateNames(hostname, interfaces), now);
+  await writePrivateFile(certFile, cert);
+  return { cert, key: keyPem, fingerprint: new X509Certificate(cert).fingerprint256, made };
 }
