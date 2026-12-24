@@ -33,7 +33,7 @@ test('phones are given Tassello’s module and the plugins’, by hash, as the f
     const first = await modules.list();
     assert.deepEqual(first, {
       contract: 1,
-      modules: [{ plugin: 'with', version: '1.2.3', url: `/api/mobile/${sha256(one)}.js`, hash: sha256(one), size: one.length }],
+      modules: [{ plugin: 'with', part: null, version: '1.2.3', url: `/api/mobile/${sha256(one)}.js`, hash: sha256(one), size: one.length }],
     });
     await modules.list();
     assert.equal(warnings.length, 1);
@@ -41,11 +41,13 @@ test('phones are given Tassello’s module and the plugins’, by hash, as the f
 
     await mkdir(path.join(root, 'dist', 'mobile'), { recursive: true });
     await writeFile(path.join(root, 'dist', 'mobile', 'index.js'), 'own()');
+    await writeFile(path.join(root, 'dist', 'mobile', 'extra.js'), 'part()');
     await writeFile(file, three);
     const second = await modules.list();
-    assert.deepEqual(second.modules.map(({ plugin, version, hash }) => [plugin, version, hash]), [
-      [null, '9.9.9', sha256('own()')],
-      ['with', '1.2.3', sha256(three)],
+    assert.deepEqual(second.modules.map(({ plugin, part, version, hash }) => [plugin, part, version, hash]), [
+      [null, null, '9.9.9', sha256('own()')],
+      [null, 'extra.js', '9.9.9', sha256('part()')],
+      ['with', null, '1.2.3', sha256(three)],
     ]);
     // What was listed before is no longer
     assert.equal(await modules.file(sha256(one)), null);
@@ -54,7 +56,7 @@ test('phones are given Tassello’s module and the plugins’, by hash, as the f
 
     // Listed all the same, for phones to say why they do not run it
     await writeFile(file, 'not built');
-    assert.equal((await modules.list()).modules.length, 2);
+    assert.equal((await modules.list()).modules.length, 3);
     await modules.list();
     assert.equal(warnings.length, 2);
     assert.match(warnings[1], /Plugin with: .*not built with tasselloMobile/);

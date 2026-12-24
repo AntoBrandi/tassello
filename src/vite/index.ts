@@ -83,10 +83,13 @@ export const PHONE_MODULES = [
   'react-native-svg',
   '@shopify/react-native-skia',
   'react-native-gesture-handler',
+  'tassello/gl',
 ];
+// Those of a viewer's displays: Tassello's own, not the app's
+const VIEWER_MODULES = ['three', 'tassello/viewer'];
 const NATIVE = 'tassello/native';
 // Of the page only, whatever is around them
-const PAGE_ONLY = ['react-dom', 'react-dom/client', 'tassello/viewer'];
+const PAGE_ONLY = ['react-dom', 'react-dom/client'];
 
 interface Babel {
   transformAsync(code: string, options: object): Promise<{ code?: string | null } | null>;
@@ -173,7 +176,7 @@ export function tasselloMobile(options: TasselloMobileOptions = {}): Plugin[] {
         if (PAGE_ONLY.includes(id)) {
           this.error(`${id} is the page's: phones do not have it`);
         }
-        return PHONE_MODULES.includes(id) ? { id, external: true } : null;
+        return PHONE_MODULES.includes(id) || VIEWER_MODULES.includes(id) ? { id, external: true } : null;
       },
     },
     forPhones(),

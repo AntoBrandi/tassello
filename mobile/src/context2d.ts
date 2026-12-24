@@ -3,7 +3,9 @@
 // drawn: they do not change it while they make one.
 
 import {
+  AlphaType,
   ClipOp,
+  ColorType,
   FilterMode,
   MipmapMode,
   PaintStyle,
@@ -35,10 +37,29 @@ export class RobotImage {
     this.height = image.height();
   }
 
+  // For a texture of three.js's
+  get data(): Uint8Array {
+    return pixelsOf(this.image);
+  }
+
   // Those drawn keep it until they are gone
   close(): void {
     this.image.dispose();
   }
+}
+
+// Its rows of RGBA from the top, the colours not multiplied by alpha
+export function pixelsOf(image: SkImage): Uint8Array {
+  const pixels = image.readPixels(0, 0, {
+    width: image.width(),
+    height: image.height(),
+    colorType: ColorType.RGBA_8888,
+    alphaType: AlphaType.Unpremul,
+  });
+  if (!(pixels instanceof Uint8Array)) {
+    throw new Error('The phone could not read an image');
+  }
+  return pixels;
 }
 
 const CAPS = { butt: StrokeCap.Butt, round: StrokeCap.Round, square: StrokeCap.Square };
@@ -88,6 +109,19 @@ interface State {
   clipped: SkRect | null;
 }
 
+const DEFAULTS: Omit<State, 'matrix'> = {
+  fillStyle: '#000',
+  strokeStyle: '#000',
+  lineWidth: 1,
+  lineCap: 'butt',
+  lineJoin: 'miter',
+  imageSmoothingEnabled: true,
+  font: '10px sans-serif',
+  textAlign: 'start',
+  textBaseline: 'alphabetic',
+  clipped: null,
+};
+
 export class SkiaContext implements Context2D, State {
   matrix = new Affine();
   fillStyle: Context2D['fillStyle'] = '#000';
@@ -101,7 +135,7 @@ export class SkiaContext implements Context2D, State {
   textBaseline: CanvasTextBaseline = 'alphabetic';
   clipped: SkRect | null = null;
 
-  private readonly canvas: SkCanvas;
+  private canvas: SkCanvas;
   private readonly paint: SkPaint;
   private readonly saved: State[] = [];
   private builder: SkPathBuilder = Skia.PathBuilder.Make();
@@ -114,6 +148,14 @@ export class SkiaContext implements Context2D, State {
     this.canvas = canvas;
     this.paint = Skia.Paint();
     this.paint.setAntiAlias(true);
+  }
+
+  // On another, as if nothing had been set
+  drawOn(canvas: SkCanvas): void {
+    this.canvas = canvas;
+    this.saved.length = 0;
+    this.beginPath();
+    Object.assign(this, DEFAULTS, { matrix: new Affine() });
   }
 
   save(): void {
@@ -210,13 +252,22 @@ export class SkiaContext implements Context2D, State {
   }
 
   fillText(text: string, x: number, y: number): void {
+    this.paint.setStyle(PaintStyle.Fill);
+    this.paint.setColor(colorOf(this.fillStyle));
+    this.drawText(text, x, y);
+  }
+
+  strokeText(text: string, x: number, y: number): void {
+    this.setStroke();
+    this.drawText(text, x, y);
+  }
+
+  private drawText(text: string, x: number, y: number): void {
     const font = fontOf(this.font);
     const { textAlign, textBaseline } = this;
     const { ascent, descent } = font.getMetrics();
     const left = textAlign === 'center' ? x - font.getTextWidth(text) / 2 : textAlign === 'right' ? x - font.getTextWidth(text) : x;
     const down = textBaseline === 'middle' ? -(ascent + descent) / 2 : textBaseline === 'top' ? -ascent : 0;
-    this.paint.setStyle(PaintStyle.Fill);
-    this.paint.setColor(colorOf(this.fillStyle));
     this.placed(() => this.canvas.drawText(text, left, y + down, this.paint, font));
   }
 
@@ -227,12 +278,16 @@ export class SkiaContext implements Context2D, State {
   }
 
   stroke(): void {
+    this.setStroke();
+    this.drawPath();
+  }
+
+  private setStroke(): void {
     this.paint.setStyle(PaintStyle.Stroke);
     this.paint.setColor(colorOf(this.strokeStyle));
     this.paint.setStrokeWidth(this.lineWidth);
     this.paint.setStrokeCap(CAPS[this.lineCap]);
     this.paint.setStrokeJoin(JOINS[this.lineJoin]);
-    this.drawPath();
   }
 
   drawImage(bitmap: ImageBitmap, x: number, y: number, width = bitmap.width, height = bitmap.height): void {

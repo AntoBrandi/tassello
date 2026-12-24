@@ -4,7 +4,7 @@
 // right-dragging it, its pan.
 
 import type { WidgetProps } from '../types.ts';
-import type { RobotViewerConfig } from './RobotViewerWidget.tsx';
+import type { RobotViewerConfig } from './robot_viewer.ts';
 import { ViewerView } from './ViewerView.tsx';
 
 export default function RobotViewerView({ config, editing, updateConfig }: WidgetProps<RobotViewerConfig>) {

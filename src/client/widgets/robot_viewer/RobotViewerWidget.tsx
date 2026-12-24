@@ -14,25 +14,8 @@
 
 import { lazy, Suspense } from 'react';
 
-import type { DisplayInstance } from '../../../shared/panel.ts';
-import { CubeIcon } from '../../icons.tsx';
-import { useTfFrames } from '../../target.tsx';
 import { defineWidget, type WidgetProps } from '../types.ts';
-import { DEFAULT_DISPLAYS, MAX_PAN, MAX_ZOOM, MIN_ZOOM, migrateRobotModelConfig } from './model.ts';
-
-export interface RobotViewerConfig {
-  // '' for Auto: the robot model's root link, else the root of the TF tree
-  fixedFrame: string;
-  view: '3d' | '2d';
-  // Where the view opens, and Reset goes back to: 1 fits the robot, 2 is
-  // twice as close
-  zoom: number;
-  // Where the view opens centred, and Reset goes back to: this far from the
-  // robot, in metres along the fixed frame's x and y
-  panX: number;
-  panY: number;
-  displays: DisplayInstance[];
-}
+import { robotViewer, type RobotViewerConfig } from './robot_viewer.ts';
 
 const RobotViewerView = lazy(() => import('./RobotViewerView.tsx'));
 
@@ -44,75 +27,4 @@ function RobotViewerWidget(props: WidgetProps<RobotViewerConfig>) {
   );
 }
 
-// The TF frames, as options of the fixed frame
-function useFrameOptions() {
-  const update = useTfFrames('', 1);
-  return (update?.frames ?? []).map((frame) => ({ value: frame.name, label: frame.name }));
-}
-
-export const robotViewerWidget = defineWidget<RobotViewerConfig>({
-  // The Robot Model widget's, which it replaces: never change it
-  type: 'robot-model',
-  name: 'Robot Viewer',
-  description: 'The robot in 3D or from above, as RViz shows it: its model, TF, maps, laser scans and point clouds.',
-  icon: CubeIcon,
-  defaultSize: { w: 6, h: 5 },
-  minSize: { w: 3, h: 3 },
-  component: RobotViewerWidget,
-  migrate: migrateRobotModelConfig,
-  properties: [
-    {
-      key: 'fixedFrame',
-      label: 'Fixed frame',
-      kind: 'select',
-      default: '',
-      options: [{ value: '', label: 'Auto: the robot' }],
-      useOptions: useFrameOptions,
-      help: 'The frame the view is in, which TF places everything in: map or odom to see the robot move. Auto: the robot model’s root link',
-    },
-    {
-      key: 'view',
-      label: 'View',
-      kind: 'select',
-      default: '3d',
-      options: [
-        { value: '3d', label: '3D' },
-        { value: '2d', label: '2D, from above' },
-      ],
-    },
-    {
-      key: 'zoom',
-      label: 'Zoom',
-      kind: 'number',
-      default: 1,
-      min: MIN_ZOOM,
-      max: MAX_ZOOM,
-      help: 'Where the view opens, and Reset goes back to: 1 fits the robot, 2 is twice as close, 0.5 twice as far. Or scroll on the view, in edit mode',
-    },
-    {
-      key: 'panX',
-      label: 'Pan x',
-      kind: 'number',
-      default: 0,
-      min: -MAX_PAN,
-      max: MAX_PAN,
-      help: "Where the view opens centred, and Reset goes back to: this many metres from the robot along the fixed frame's x. Or drag the view with the right button, in edit mode",
-    },
-    {
-      key: 'panY',
-      label: 'Pan y',
-      kind: 'number',
-      default: 0,
-      min: -MAX_PAN,
-      max: MAX_PAN,
-      help: "Where the view opens centred, and Reset goes back to: this many metres from the robot along the fixed frame's y. Or drag the view with the right button, in edit mode",
-    },
-    {
-      key: 'displays',
-      label: 'Displays',
-      kind: 'displays',
-      default: DEFAULT_DISPLAYS,
-      help: 'What it draws, as RViz’s displays: plugins add more',
-    },
-  ],
-});
+export const robotViewerWidget = defineWidget<RobotViewerConfig>({ ...robotViewer, component: RobotViewerWidget });

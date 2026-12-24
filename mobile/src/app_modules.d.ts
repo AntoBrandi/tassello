@@ -28,6 +28,13 @@ declare module '@shopify/react-native-skia' {
   export interface SkImage extends Disposable {
     width(): number;
     height(): number;
+    readPixels(x: number, y: number, info: { width: number; height: number; colorType: ColorType; alphaType: AlphaType }): Uint8Array | Float32Array | null;
+  }
+  export enum ColorType {
+    RGBA_8888,
+  }
+  export enum AlphaType {
+    Unpremul,
   }
   export interface SkSVG {
     width(): number;

@@ -93,6 +93,9 @@ export interface MobileCode {
 export interface MobileModule {
   // The plugin's package name; null: Tassello's own
   plugin: string | null;
+  // null, or its name if it is a part of the module, which is run when first
+  // asked for, by require('./name'): what is large, and seldom shown
+  part: string | null;
   version: string;
   // Plain JavaScript, at this path of the robot, a viewer's
   url: string;
@@ -122,7 +125,10 @@ export function moduleProblem(code: string): string | null {
 // as CommonJS. They get from the app, by require, React, React Native's parts
 // that draw and are touched, react-native-svg, Skia, Gesture Handler, and
 // `host` of tassello/host. Tassello's own exports a MobileEntry; the plugins'
-// get its `native` as tassello/native, and export their plugin by default.
+// get its `native` as tassello/native, and export their plugin by default. For
+// a view to draw in with WebGL 2 there is tassello/gl; and of three.js and
+// tassello/viewer, which the plugins' displays are made with, the exports of
+// VIEWER_PART, run once one of them is used.
 
 export interface MobileHost {
   // The MOBILE_CONTRACT the app speaks
@@ -146,6 +152,8 @@ export interface MobileHost {
   upload(file: MobileFile, path: string, progress: (bytes: number) => void): MobileTransfer<MobileAnswer>;
   // A WebSocket of the robot's (path: /ws...)
   open(path: string, listener: MobileSocketListener): MobileSocket;
+  // So many bytes that nobody can guess, up to 1024
+  random(size: number): ArrayBuffer;
   // To the phone's clipboard
   copy(text: string): void;
   // The text there, '' if none
@@ -198,6 +206,13 @@ export interface MobileEntry {
   // A React component
   Panels: (props: { plugins: MobilePluginModule[] }) => unknown;
   native: object;
+}
+
+// Of Tassello's own module, and what it exports
+export const VIEWER_PART = 'viewer.js';
+export interface MobileViewer {
+  three: object;
+  viewer: object;
 }
 
 // A plugin's module, run

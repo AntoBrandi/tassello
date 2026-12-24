@@ -692,12 +692,13 @@ A module for phones may import:
 | `react-native-svg` | Its shapes, not its images |
 | `react-native-gesture-handler` | `GestureDetector`, with `usePointers()` below |
 | `@shopify/react-native-skia` | For what `SurfaceView` below does not do |
+| `three`, `tassello/viewer` | For displays, below |
 | `tassello/native` | Below |
 
 Libraries that only compute are bundled in, as in any Vite build.
 
 `tassello/native` has what `tassello/sdk` has under the same names, but for the page's own
-(`connection`, `Modal`, `FileBrowser`, `imageUrl`, `fsApi`, the displays), and:
+(`connection`, `Modal`, `FileBrowser`, `imageUrl`, `fsApi`), and:
 
 | | |
 |---|---|
@@ -721,6 +722,15 @@ Libraries that only compute are bundled in, as in any Vite build.
 | `Joystick` | The teleop's pad |
 | `useSurface()`, `SurfaceView` | A canvas: `surface.draw((context, width, height, ratio) => …)`, with the calls of a page's 2D context the Camera and the Navigation use |
 | `usePointers({ down, move, up })` | The fingers on a view, each by its id, for a `GestureDetector`'s `gesture` |
+
+**Displays of the Robot Viewer** are the page's, without a line changed: three.js draws on phones too,
+through the app's WebGL. Move the definition (`defineDisplay`) and its class to `src/shared`, and list
+it in the `displays` of both modules. `tassello/viewer` is the page's, `ViewerView` included, for a
+widget with a viewer of its own. As on the page, import it and `three` only in what `load`, or React's
+`lazy`, brings: they are run once a viewer is shown. A `DisplayContext`'s `showMenu` opens a sheet, and
+a long press is a right click. Of a browser there is what three.js uses: canvases drawn on in 2D,
+images and files of the robot's (`TextureLoader`, `FileLoader`, by the URLs of `this.api`), and
+`CSS2DObject`'s elements, of which only the text is drawn, as the TF display's names.
 
 A widget with a title has a button beside it that gives it the whole screen. One that needs the
 room says `roomy: true` in its definition: without a title, its name stands there.

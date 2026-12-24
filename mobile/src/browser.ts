@@ -14,8 +14,22 @@ import { download } from './transfers.ts';
 
 const ORIGIN = 'http://robot';
 
+// Without its .. and . steps, as a browser asks for it: a mesh names its
+// textures from where it is
 function pathOf(url: string): string {
-  return url.replace(/^(?:https?|wss?):\/\/robot(?=\/|$)/, '') || '/';
+  const [, path, query] = /^([^?]*)(.*)$/s.exec(url.replace(/^(?:https?|wss?):\/\/robot(?=\/|$)/, '') || '/')!;
+  if (!/(^|\/)\.\.?(\/|$)/.test(path)) {
+    return path + query;
+  }
+  const steps: string[] = [];
+  for (const step of path.split('/').slice(1)) {
+    if (step === '..') {
+      steps.pop();
+    } else if (step !== '.') {
+      steps.push(step);
+    }
+  }
+  return `/${steps.join('/')}${query}`;
 }
 
 // ── While the panels are on the screen ──
@@ -30,6 +44,9 @@ AppState.addEventListener('change', () => {
   socketListeners.forEach((listener) => listener());
 });
 
+// More of them come with the viewer (viewer/browser.ts)
+export const elements: Record<string, () => object> = { a: () => new Link() };
+
 const page = {
   get visibilityState() {
     return shown() ? 'visible' : 'hidden';
@@ -42,8 +59,14 @@ const page = {
   removeEventListener(_type: string, listener: () => void) {
     visibilityListeners.delete(listener);
   },
-  // A link only
-  createElement: () => new Link(),
+  createElement(name: string): object {
+    const make = elements[name];
+    if (!make) {
+      throw new Error(`Phones have no <${name}>`);
+    }
+    return make();
+  },
+  createElementNS: (_namespace: string, name: string): object => page.createElement(name),
 };
 
 // ── The robot's WebSockets ──
@@ -121,11 +144,14 @@ class RobotSocket {
 
 // ── Its REST API, and files ──
 
-async function robotFetch(url: string, init: { method?: string; body?: unknown } = {}) {
+async function robotFetch(url: string | { url: string }, init: { method?: string; body?: unknown } = {}) {
+  if (typeof url !== 'string') {
+    return robotFile(url.url);
+  }
   if (init.body !== undefined && typeof init.body !== 'string') {
     throw new TypeError('A phone sends the robot text only');
   }
-  const { status, body } = await host.request(init.method ?? 'GET', pathOf(String(url)), init.body ?? null);
+  const { status, body } = await host.request(init.method ?? 'GET', pathOf(url), init.body ?? null);
   if (status === 401) {
     setSignedOut();
   }
@@ -135,6 +161,22 @@ async function robotFetch(url: string, init: { method?: string; body?: unknown }
     statusText: '',
     text: async () => body,
     json: async () => JSON.parse(body) as unknown,
+  };
+}
+
+// As three.js's loaders ask for one: a mesh, which may be bytes
+async function robotFile(url: string) {
+  const { status, body } = await host.bytes(pathOf(url));
+  if (status === 401) {
+    setSignedOut();
+  }
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    statusText: status === 404 ? 'there is no such file' : '',
+    url,
+    arrayBuffer: async () => body,
+    text: async () => new TextDecoder().decode(body),
   };
 }
 
@@ -218,7 +260,15 @@ const location = {
 
 const clipboard = { writeText: async (text: string) => host.copy(text) };
 
+const crypto = {
+  getRandomValues<Values extends Uint8Array | Uint16Array | Uint32Array>(values: Values): Values {
+    new Uint8Array(values.buffer, values.byteOffset, values.byteLength).set(new Uint8Array(host.random(values.byteLength)));
+    return values;
+  },
+};
+
 const provided: Record<string, unknown> = {
+  crypto,
   location,
   navigator: { clipboard },
   isSecureContext: true,

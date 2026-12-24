@@ -137,8 +137,8 @@ export interface DisplayContext {
   // The radius, in meters, of what the view fits on Reset (the robot), which
   // helpers are sized after; 0.5 until known
   readonly scale: number;
-  // The device pixels of a CSS pixel, as the viewer renders them: points
-  // sized in pixels are this much larger
+  // The device pixels of a CSS pixel, as the viewer renders them: for shaders
+  // of one's own. three.js's materials are sized in CSS pixels.
   readonly pixelRatio: number;
   // Every TF frame, by name
   readonly frames: ReadonlyMap<string, FrameState>;

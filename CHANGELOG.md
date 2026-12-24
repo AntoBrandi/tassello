@@ -23,6 +23,9 @@ noted here.
 - **Laser scans and point clouds stay on the walls while the robot turns** (Navigation, Robot
   Viewer): each is placed where its sensor was when it was taken, not where it is when it comes.
 
+- **Robot Viewer**: the points of scans and clouds are of the size asked for on high-density
+  screens too, where they were twice as large.
+
 - `tassello/vite` builds plugins right whatever `NODE_ENV` is: not `production`, their widgets
   failed in the page.
 

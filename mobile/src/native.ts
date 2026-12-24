@@ -7,6 +7,7 @@
 export {
   defineWidget,
   defineStatusWidget,
+  defineDisplay,
   definePlugin,
   type WidgetBase,
   type WidgetDefinition,
@@ -14,11 +15,13 @@ export {
   type StatusWidgetBase,
   type StatusWidgetDefinition,
   type StatusWidgetProps,
+  type DisplayDefinition,
   type TasselloClientPlugin,
   type Property,
   type PropertySchema,
   type RegisteredWidget,
   type RegisteredStatusWidget,
+  type RegisteredDisplay,
 } from '../../src/client/widgets/types.ts';
 export {
   useConnection,

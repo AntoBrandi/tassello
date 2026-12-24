@@ -7,7 +7,6 @@ import type { ComponentType, SVGProps } from 'react';
 import type { MobilePluginModule } from '../../src/shared/mobile.ts';
 import {
   ArmIcon,
-  CubeIcon,
   FolderIcon,
   NetworkIcon,
   ShellIcon,
@@ -15,8 +14,9 @@ import {
   TreeIcon,
   TwistMuxIcon,
 } from '../../src/client/icons.tsx';
+import { CORE_DISPLAYS } from '../../src/client/widgets/robot_viewer/displays/index.ts';
 import type { TasselloClientPlugin } from '../../src/client/widgets/types.ts';
-import { StatusWidgetRegistry, WidgetRegistry } from '../../src/client/widgets/widget_registry.ts';
+import { DisplayRegistry, StatusWidgetRegistry, WidgetRegistry } from '../../src/client/widgets/widget_registry.ts';
 import { applicationsWidget } from './widgets/ApplicationsWidget.tsx';
 import { buttonWidget } from './widgets/ButtonWidget.tsx';
 import { cameraWidget } from './widgets/CameraWidget.tsx';
@@ -28,6 +28,7 @@ import { monitorWidget } from './widgets/MonitorWidget.tsx';
 import { navigationWidget } from './widgets/NavigationWidget.tsx';
 import { parametersWidget } from './widgets/ParametersWidget.tsx';
 import { plotWidget } from './widgets/PlotWidget.tsx';
+import { robotViewerWidget } from './widgets/RobotViewerWidget.tsx';
 import { rosbagsWidget } from './widgets/RosbagsWidget.tsx';
 import { speedometerWidget } from './widgets/SpeedometerWidget.tsx';
 import { cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget, wifiStatusWidget } from './widgets/status.tsx';
@@ -49,20 +50,23 @@ const registry = new WidgetRegistry(
     parametersWidget,
     monitorWidget,
     rosbagsWidget,
+    robotViewerWidget,
     applicationsWidget,
     imageWidget,
     fleetWidget,
     webPageWidget,
   ],
-  (type) => statusRegistry.owner(type),
+  (type) => statusRegistry.owner(type) ?? displayRegistry.owner(type),
 );
 const statusRegistry = new StatusWidgetRegistry(
   [wifiStatusWidget, cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget],
-  (type) => registry.owner(type),
+  (type) => registry.owner(type) ?? displayRegistry.owner(type),
 );
+const displayRegistry = new DisplayRegistry(CORE_DISPLAYS, (type) => registry.owner(type) ?? statusRegistry.owner(type));
 
 export const widgetDefinition = (type: string) => registry.definition(type);
 export const statusWidgetDefinition = (type: string) => statusRegistry.definition(type);
+export const displayDefinition = (type: string) => displayRegistry.definition(type);
 
 // Returns what is wrong with the plugins: the others are there all the same
 export function registerPlugins(modules: MobilePluginModule[]): string[] {
@@ -74,9 +78,9 @@ export function registerPlugins(modules: MobilePluginModule[]): string[] {
       return [`Plugin ${name}: its module for phones has no default export (definePlugin({ widgets }))`];
     }
     const client = plugin as TasselloClientPlugin;
-    return [...registry.registerPlugin(name, client), ...statusRegistry.registerPlugin(name, client)].map(
-      (problem) => `Plugin ${name}: ${problem}`,
-    );
+    return [registry, statusRegistry, displayRegistry]
+      .flatMap((each) => each.registerPlugin(name, client))
+      .map((problem) => `Plugin ${name}: ${problem}`);
   });
 }
 
@@ -94,7 +98,6 @@ const PAGE_ONLY: Record<string, PageWidget> = {
   'behavior-tree-editor': { name: 'Behavior Tree Editor', icon: TreeEditIcon, minSize: { w: 4, h: 4 } },
   'file-manager': { name: 'File Manager', icon: FolderIcon, minSize: { w: 4, h: 4 } },
   networking: { name: 'Networking', icon: NetworkIcon, minSize: { w: 3, h: 3 } },
-  'robot-model': { name: 'Robot Viewer', icon: CubeIcon, minSize: { w: 3, h: 3 } },
   terminal: { name: 'Terminal', icon: ShellIcon, minSize: { w: 3, h: 3 } },
   'twist-mux': { name: 'Twist Mux', icon: TwistMuxIcon, minSize: { w: 4, h: 3 } },
 };

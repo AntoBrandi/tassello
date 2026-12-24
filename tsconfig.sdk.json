@@ -1,7 +1,7 @@
 {
   // The types of tassello/sdk, tassello/viewer and tassello/native (dist/types),
   // for the plugins: the page provides the first two (see vite.config.ts), a
-  // phone the last (mobile/src/index.tsx)
+  // phone the last, and the second as it has it (mobile/src/viewer/kit.ts)
   "compilerOptions": {
     "target": "es2022",
     "lib": ["es2023", "dom", "dom.iterable"],
@@ -16,13 +16,14 @@
     "declaration": true,
     "emitDeclarationOnly": true,
     "rootDir": ".",
-    "paths": { "tassello/host": ["./mobile/src/host.d.ts"] },
+    "paths": { "tassello/host": ["./mobile/src/host.d.ts"], "tassello/gl": ["./mobile/src/gl.d.ts"] },
     "outDir": "dist/types"
   },
   "files": [
     "src/client/sdk/index.ts",
     "src/client/sdk/viewer.ts",
     "mobile/src/native.ts",
+    "mobile/src/viewer/kit.ts",
     "mobile/src/app_modules.d.ts"
   ]
 }

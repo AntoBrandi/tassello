@@ -5,8 +5,7 @@ phone a key of its own, says how the robot is, and serves the code of its widget
 is in the making, in a repository of its own; nothing here is needed to use the dashboard in a
 phone's browser, which works as before. The app shows a robot's panels with the four status widgets
 and most of Tassello's others. Not yet, each of which says so and opens the robot's page: Arm
-Teleop, Behavior Tree Inspector and Editor, File Manager, Networking, Robot Viewer, Terminal and
-Twist Mux.
+Teleop, Behavior Tree Inspector and Editor, File Manager, Networking, Terminal and Twist Mux.
 
 The app keeps a list of robots and connects to each directly. It holds no widget: each robot
 serves its own, Tassello's and its plugins', as it serves browsers the page. So an app shows robots
@@ -111,7 +110,7 @@ activate(ctx) {
 ## The widgets' code
 
 `GET /api/mobile` lists the modules a phone runs to show the robot's widgets: Tassello's own
-(`dist/mobile/index.js`), then those of the plugins that have one:
+(`dist/mobile/index.js`, and its parts beside it), then those of the plugins that have one:
 
 ```json
 "tassello": { "client": "dist/client.js", "mobile": "dist/mobile/index.js" }
@@ -135,15 +134,23 @@ What is drawn on a canvas is shared too: a widget draws on a `Surface`
 (`src/client/widgets/surface.ts`), a canvas of the page or Skia's on a phone, with the same calls
 (`mobile/src/context2d.ts`).
 
+**The Robot Viewer** is the page's: its viewer, its displays and three.js's controls draw through the
+app's WebGL 2 (`tassello/gl`, over OpenGL ES 3) as they do through a browser's. What differs is behind
+`ViewerScreen` (`src/client/widgets/robot_viewer/screen.ts`): the canvas, the labels and the menu of
+`page_screen.ts` for the page, `mobile/src/viewer/screen.ts` for phones, where fingers are told as the
+page's pointers and `mobile/src/viewer/` stands in for the little of a document that three.js's loaders
+use. three.js being large, it is in a part of the module, `viewer.js`, which the app runs when a viewer
+is first shown: the other panels open as fast without it.
+
 **A plugin's** exports a plugin as its client module does, its widgets made with `tassello/native`
 (`mobile/src/native.ts`) and React Native's components: see
 [On phones](plugins.md#on-phones) in the plugins' guide.
 
 Modules are CommonJS, and get from the app `react`, `react/jsx-runtime`, `react-native` (what draws
 and is touched), `react-native-svg`, `@shopify/react-native-skia`, `react-native-gesture-handler` and
-`tassello/native`; Tassello's own, `tassello/host` instead of the last. The phone's engine takes
-`let` and `const` for `var`, silently: what a loop's functions remember of its variables is the last
-turn's. So the build of all modules (`forPhones()` in `src/vite/index.ts`) leaves none, with Babel's
+`tassello/native`, and `three` and `tassello/viewer`, all three of the robot's Tassello, whose own
+module gets `tassello/host` and `tassello/gl` instead. The phone's engine takes `let` and `const` for
+`var`, silently: what a loop's functions remember of its variables is the last turn's. So the build of all modules (`forPhones()` in `src/vite/index.ts`) leaves none, with Babel's
 `transform-block-scoping`, and says so in the module's first characters (`MODULE_MARK`): the app
 runs no other, and the server warns about them.
 

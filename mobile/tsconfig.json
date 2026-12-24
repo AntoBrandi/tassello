@@ -8,7 +8,7 @@
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
     "types": ["node"],
-    "paths": { "tassello/host": ["./src/host.d.ts"] },
+    "paths": { "tassello/host": ["./src/host.d.ts"], "tassello/gl": ["./src/gl.d.ts"] },
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
