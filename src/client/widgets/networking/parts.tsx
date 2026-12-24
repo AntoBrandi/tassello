@@ -1,10 +1,9 @@
-// What the Networking widget's views and dialogs share: the icons of the
-// signals and of the kinds of connection, and the form's fields.
+// What the Networking widget's views and dialogs share: the signals' icons, and
+// the form's fields.
 
 import { useId, useState, type ReactNode } from 'react';
 
-import type { ConnectionKind, NetworkDevice } from '../../../shared/networking.ts';
-import { EthernetIcon, EyeIcon, EyeOffIcon, HotspotIcon, NetworkIcon, ShieldIcon, WifiIcon } from '../../icons.tsx';
+import { EyeIcon, EyeOffIcon } from '../../icons.tsx';
 import { signalLevel, type Tone } from './model.ts';
 
 // Wi-Fi's arcs, those above the signal dimmed
@@ -28,31 +27,6 @@ export function SignalIcon({ signal, size = 18 }: { signal: number; size?: numbe
       <path d="M8.6 15.9a5 5 0 0 1 6.8 0" opacity={lit(2)} />
       <circle cx="12" cy="19.3" r="1.3" fill="currentColor" stroke="none" />
     </svg>
-  );
-}
-
-export function KindIcon({ kind, size = 18 }: { kind: ConnectionKind; size?: number }) {
-  const props = { width: size, height: size };
-  switch (kind) {
-    case 'wifi':
-      return <WifiIcon {...props} />;
-    case 'hotspot':
-      return <HotspotIcon {...props} />;
-    case 'ethernet':
-      return <EthernetIcon {...props} />;
-    case 'vpn':
-      return <ShieldIcon {...props} />;
-    default:
-      return <NetworkIcon {...props} />;
-  }
-}
-
-export function DeviceIcon({ device, size = 18 }: { device: NetworkDevice; size?: number }) {
-  return (
-    <KindIcon
-      kind={device.type === 'wifi' ? 'wifi' : device.type === 'ethernet' ? 'ethernet' : device.type === 'tun' || device.type === 'wireguard' ? 'vpn' : 'other'}
-      size={size}
-    />
   );
 }
 
@@ -140,12 +114,4 @@ export function PasswordInput({
       </button>
     </div>
   );
-}
-
-
-// 12 characters, none that read alike (0 O, 1 l I)
-export function randomPassword(): string {
-  const alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const values = crypto.getRandomValues(new Uint32Array(12));
-  return Array.from(values, (value) => alphabet[value % alphabet.length]).join('');
 }

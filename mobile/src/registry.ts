@@ -7,7 +7,6 @@ import type { ComponentType, SVGProps } from 'react';
 import type { MobilePluginModule } from '../../src/shared/mobile.ts';
 import {
   FolderIcon,
-  NetworkIcon,
   ShellIcon,
   TreeEditIcon,
 } from '../../src/client/icons.tsx';
@@ -25,6 +24,7 @@ import { imageWidget } from './widgets/ImageWidget.tsx';
 import { logsWidget } from './widgets/LogsWidget.tsx';
 import { monitorWidget } from './widgets/MonitorWidget.tsx';
 import { navigationWidget } from './widgets/NavigationWidget.tsx';
+import { networkingWidget } from './widgets/NetworkingWidget.tsx';
 import { parametersWidget } from './widgets/ParametersWidget.tsx';
 import { plotWidget } from './widgets/PlotWidget.tsx';
 import { robotViewerWidget } from './widgets/RobotViewerWidget.tsx';
@@ -55,6 +55,7 @@ const registry = new WidgetRegistry(
     twistMuxWidget,
     behaviorTreeWidget,
     applicationsWidget,
+    networkingWidget,
     imageWidget,
     fleetWidget,
     webPageWidget,
@@ -98,7 +99,6 @@ interface PageWidget {
 const PAGE_ONLY: Record<string, PageWidget> = {
   'behavior-tree-editor': { name: 'Behavior Tree Editor', icon: TreeEditIcon, minSize: { w: 4, h: 4 } },
   'file-manager': { name: 'File Manager', icon: FolderIcon, minSize: { w: 4, h: 4 } },
-  networking: { name: 'Networking', icon: NetworkIcon, minSize: { w: 3, h: 3 } },
   terminal: { name: 'Terminal', icon: ShellIcon, minSize: { w: 3, h: 3 } },
 };
 

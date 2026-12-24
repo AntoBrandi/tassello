@@ -11,7 +11,7 @@ import {
 } from '../../../shared/networking.ts';
 import type { SystemSample } from '../../../shared/system.ts';
 import { counted, formatSize } from '../file_manager/model.ts';
-import { bandOf, deviceStatus } from '../networking/model.ts';
+import { bandOf, deviceStatus, type Self } from '../networking/model.ts';
 
 // The colour of a reading: see .status-readout in styles.css. off: none to
 // show (not read yet, nothing to read)
@@ -55,6 +55,7 @@ export function wifiReading(
   name: string,
   warnBelow: number,
   criticalBelow: number,
+  self: Self = 'page',
 ): WifiReading {
   const none = (value: string, label: string, title: string, tone: StatusTone = 'off'): WifiReading => ({
     tone,
@@ -77,7 +78,7 @@ export function wifiReading(
     return none('Off', 'Wi-Fi off', state.wifiHardware ? 'Wi-Fi is turned off' : 'Wi-Fi is turned off by its switch');
   }
   const status = deviceStatus(device, state.wifi);
-  const through = state.via === device.name ? 'This page reaches the robot through it' : null;
+  const through = state.via === device.name ? `This ${self} reaches the robot through it` : null;
   if (device.state !== DEVICE_ACTIVATED) {
     const connecting = device.state > DEVICE_DISCONNECTED;
     return none(

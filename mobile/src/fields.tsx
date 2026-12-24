@@ -123,6 +123,7 @@ export interface Option<Value extends string> {
   label: string;
   // Under it, when they are listed
   help?: string;
+  disabled?: boolean;
 }
 
 // One of several, listed when pressed
@@ -169,6 +170,7 @@ export function Select<Value extends string>({ value, options, onChange, label, 
             key={option.value}
             label={option.label}
             help={option.help}
+            disabled={option.disabled}
             chosen={option.value === value}
             onPress={() => {
               setOpen(false);
@@ -221,7 +223,6 @@ export function Item({ label, help, icon, chosen, danger = false, disabled = fal
   );
 }
 
-// One of a few, all of them seen: a widget's views
 // What a widget offers to do, where the page has a menu
 export function Menu({ title, items, open, onClose }: { title: string; items: MenuItem[]; open: boolean; onClose: () => void }) {
   return (
@@ -304,6 +305,7 @@ export function Slider({ value, from, to, step, label, disabled = false, onChang
   );
 }
 
+// One of a few, all of them seen: a widget's views
 export function Tabs<Value extends string>({ value, options, onChange, style }: {
   value: Value;
   options: Option<Value>[];

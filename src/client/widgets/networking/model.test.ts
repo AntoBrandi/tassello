@@ -6,8 +6,10 @@ import {
   type NetworkActivity,
   type NetworkConnection,
   type NetworkDevice,
+  type NetworkSecrets,
   type WifiNetwork,
 } from '../../../shared/networking.ts';
+import { detailsOf } from './details.ts';
 import {
   activityFor,
   bandOf,
@@ -24,6 +26,8 @@ import {
   uniqueName,
   type PageState,
 } from './model.ts';
+import { connectionRow, deviceRow, networkRow, wifiSection, type Actions } from './rows.ts';
+import { initialSettings, interfaceOptions, sharedNetwork } from './settings.ts';
 
 function device(name: string, changes: Partial<NetworkDevice> = {}): NetworkDevice {
   return {
@@ -262,6 +266,7 @@ test('the changes that cut the page off from the robot', () => {
   assert.equal(cutsOff(state, { action: 'connect', uuid: lab.uuid, device: null, password: null }), null);
   assert.equal(cutsOff(state, { action: 'connect', uuid: cable.uuid, device: null, password: null }), null);
   assert.equal(cutsOff(state, { action: 'connect', uuid: office.uuid, device: 'wlan1', password: null }), null);
+  assert.match(cutsOff(state, { action: 'disconnect', uuid: lab.uuid }, 'phone') ?? '', /^This phone reaches .* cuts this phone off/);
   assert.match(cutsOff(state, { action: 'disconnect', uuid: lab.uuid }) ?? '', /cuts this page off/);
   assert.equal(cutsOff(state, { action: 'disconnect', uuid: cable.uuid }), null);
   assert.match(cutsOff(state, { action: 'delete', uuid: lab.uuid }) ?? '', /forgetting Lab/);
@@ -300,4 +305,146 @@ test('names, times and the status line', () => {
     text: 'NetworkManager is not running',
     tone: 'failed',
   });
+});
+
+// wlan0 on Lab, by which the page reaches the robot; Robot, its access point
+function lab(): PageState {
+  const connections = [
+    saved('Lab', { uuid: 'lab', device: 'wlan0', activeState: 'activated', ssid: 'Lab' }),
+    saved('Robot', { uuid: 'robot', kind: 'hotspot', interface: 'wlan0', autoconnect: false, band: 'bg', channel: 6 }),
+    saved('Lidar', { uuid: 'lidar', kind: 'ethernet', security: null, ssid: '', interface: 'eth0', ipv4Method: 'manual', addresses: ['192.168.10.1/24'] }),
+  ];
+  return page({
+    via: 'wlan0',
+    devices: [
+      device('wlan0', { state: 100, connection: 'lab', connectionName: 'Lab', ipv4: ['192.168.1.20/24'], product: 'AX201' }),
+      device('eth0', { type: 'ethernet', state: 20, carrier: false }),
+      device('eth1', { type: 'ethernet' }),
+    ],
+    connections,
+    networks: [
+      network('Lab', { active: true, frequency: 5220, signal: 78 }),
+      network('Guests', { security: 'open', securityText: '', signal: 60 }),
+    ],
+  });
+}
+
+// Says what it was asked
+function recorded(changes: Partial<Actions> = {}): { actions: Actions; asked: string[] } {
+  const asked: string[] = [];
+  const say = (what: string) => (target: { name?: string; ssid?: string }) => void asked.push(`${what} ${target.name ?? target.ssid}`);
+  return {
+    asked,
+    actions: {
+      blocked: null,
+      readOnly: false,
+      connect: (connection, on) => void asked.push(`connect ${connection.name} ${on}`),
+      disconnect: say('disconnect'),
+      forget: say('forget'),
+      join: say('join'),
+      create: (kind) => void asked.push(`create ${kind}`),
+      edit: say('edit'),
+      share: say('share'),
+      setWifi: (on) => void asked.push(`wifi ${on}`),
+      ...changes,
+    },
+  };
+}
+
+test('a row says how it is doing, and has its main action', () => {
+  const state = lab();
+  const { actions, asked } = recorded();
+  const { networks, first, hotspots, empty } = wifiSection(state, state.devices[0], '');
+  assert.deepEqual([networks.map((row) => row.network.ssid), first, hotspots.map((c) => c.name), empty], [['Lab', 'Guests'], null, ['Robot'], null]);
+  const [active, open] = networks.map((row) => networkRow(row, state.devices[0], state, 0));
+  assert.deepEqual([active.sub, active.tone, active.via, active.locked], ['Connected · 192.168.1.20 · 5 GHz', 'on', true, true]);
+  assert.deepEqual([open.sub, open.tone, open.via, open.locked, open.action?.label], ['Open · 2.4 GHz', '', false, false, 'Join']);
+  active.action!.run(actions);
+  open.action!.run(actions);
+
+  const [, robot, lidar] = state.connections.map((connection) => connectionRow(connection, state, 0));
+  assert.deepEqual([robot.sub, robot.action?.label, robot.bound], ['Never used · not automatic', 'Start', '']);
+  assert.deepEqual([lidar.sub, lidar.bound], ['192.168.10.1/24 · Never used', 'eth0'], 'of two cables, which');
+  robot.action!.run(actions);
+
+  const [wlan, unplugged] = state.devices.map((d) => deviceRow(d, state));
+  assert.deepEqual([wlan.sub, wlan.detail, wlan.via], ['Connected to Lab · 192.168.1.20', 'AX201', true]);
+  assert.deepEqual([unplugged.sub, unplugged.action], ['Cable unplugged', null]);
+  assert.deepEqual(asked, ['disconnect Lab', 'join Guests', 'connect Robot null']);
+});
+
+test('a row being changed, and one that failed', () => {
+  const state = lab();
+  const row = (changes: Partial<NetworkActivity>) =>
+    connectionRow(state.connections[1], { ...state, activity: [activity({ uuid: 'robot', label: 'Starting Robot', ...changes })] }, 1000);
+  assert.deepEqual([row({}).sub, row({}).tone, row({}).action?.busy], ['Starting Robot…', 'busy', true]);
+  const failed = row({ finished: 500, error: 'No dnsmasq' });
+  assert.deepEqual([failed.sub, failed.tone, failed.action?.busy], ['No dnsmasq', 'failed', false]);
+});
+
+test('what an interface sees: nothing as an access point, or a network not listed', () => {
+  const state = lab();
+  const [labs, robot, lidar] = state.connections;
+  const off = { ...labs, device: null, activeState: null };
+  const on = { ...robot, device: 'wlan0', activeState: 'activated' };
+  const sharing = wifiSection({ ...state, connections: [off, on, lidar], networks: [] }, state.devices[0], '');
+  assert.deepEqual([sharing.first?.name, sharing.hotspots.length], ['Robot', 0]);
+  assert.match(sharing.empty ?? '', /stop it to join one/);
+  const unlisted = wifiSection({ ...state, networks: [network('Guests')] }, state.devices[0], '');
+  assert.equal(unlisted.first?.name, 'Lab');
+  assert.equal(wifiSection(state, state.devices[0], 'x').empty, 'No network matches “x”');
+});
+
+test('the details of what is selected, and what can be done to it', () => {
+  const state = lab();
+  const { actions, asked } = recorded();
+  const facts = (details: ReturnType<typeof detailsOf>) =>
+    Object.fromEntries((details?.facts ?? []).map(({ label, lines }) => [label, lines.join(', ')]));
+
+  const range = detailsOf({ type: 'network', device: 'wlan0', ssid: 'Lab' }, state, actions, 0);
+  assert.deepEqual([range?.signal, range?.saved?.title], [78, 'Saved as Lab']);
+  assert.deepEqual(range?.buttons.map((b) => b.label), ['Disconnect', 'Edit…', 'Share…', 'Forget…']);
+  assert.ok(!range?.saved?.facts.some((fact) => fact.label === 'Signal'), 'said already');
+
+  const robot = detailsOf({ type: 'connection', uuid: 'robot' }, state, actions, 0);
+  assert.equal(facts(robot).Band, '2.4 GHz, channel 6');
+  assert.deepEqual(robot?.buttons.map((b) => b.label), ['Start', 'Edit…', 'Share…', 'Forget…']);
+  robot?.buttons.forEach((button) => button.run());
+
+  const wlan = detailsOf({ type: 'device', name: 'wlan0' }, state, actions, 0);
+  assert.equal(facts(wlan)['Access point'], 'It can be one, on 2.4 GHz and 5 GHz');
+  assert.deepEqual(wlan?.choices.map(({ connection }) => connection.name), ['Robot']);
+  wlan?.choices[0].button.run();
+  assert.deepEqual(asked, ['connect Robot null', 'edit Robot', 'share Robot', 'forget Robot', 'connect Robot wlan0']);
+
+  assert.equal(detailsOf({ type: 'connection', uuid: 'gone' }, state, actions, 0), null);
+  const shown = recorded({ readOnly: true, blocked: 'This widget is read-only' }).actions;
+  assert.deepEqual(detailsOf({ type: 'connection', uuid: 'robot' }, state, shown, 0)?.buttons, []);
+  assert.deepEqual(detailsOf({ type: 'device', name: 'wlan0' }, state, shown, 0)?.choices, []);
+});
+
+test('what a new connection starts from, and the interfaces it is offered', () => {
+  const state = lab();
+  const hotspot = initialSettings(state, { kind: 'create', settings: 'hotspot', device: null }, 'Robot');
+  assert.deepEqual([hotspot.ssid, hotspot.name, hotspot.interface, hotspot.autoconnect], ['Robot', 'Robot (2)', 'wlan0', false]);
+  assert.match(hotspot.password ?? '', /^[a-zA-Z2-9]{12}$/);
+  const two = { ...state, devices: [...state.devices, device('wlan1')] };
+  assert.equal(initialSettings(two, { kind: 'create', settings: 'hotspot', device: null }, '').interface, 'wlan1', 'the page’s last');
+  assert.ok(initialSettings(state, { kind: 'create', settings: 'wifi', device: null }, '').hidden);
+
+  const labels = (kind: 'wifi' | 'hotspot' | 'ethernet', chosen: string) =>
+    interfaceOptions({ kind, interface: chosen }, state, 'phone').map((option) => option.label);
+  assert.deepEqual(labels('wifi', ''), ['Any Wi-Fi interface', 'wlan0 (AX201) · this phone']);
+  assert.deepEqual(labels('hotspot', ''), ['Choose one', 'wlan0 (AX201) · this phone']);
+  assert.deepEqual(labels('ethernet', 'usb0'), ['Any wired interface', 'eth0', 'eth1', 'usb0 (not here)']);
+});
+
+test('a network shared: its password if it can be read, a code if phones join by it', () => {
+  const secrets = (changes: Partial<NetworkSecrets>) =>
+    sharedNetwork(saved('Lab'), { ssid: 'Lab', security: 'wpa-psk', password: 'secret;1', hidden: false, ...changes });
+  assert.deepEqual([secrets({}).password, secrets({}).qr], ['secret;1', 'WIFI:T:WPA;S:Lab;P:secret\\;1;;']);
+  assert.deepEqual([secrets({ security: 'open', password: '' }).password, secrets({ security: 'open', password: '' }).qr], [null, 'WIFI:T:nopass;S:Lab;;']);
+  assert.equal(secrets({ security: 'wpa-eap' }).qr, null);
+  assert.match(secrets({ password: '' }).unreadable ?? '', /^Not readable/);
+  assert.equal(secrets({ password: '' }).qr, null);
 });

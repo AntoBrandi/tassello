@@ -5,7 +5,7 @@ phone a key of its own, says how the robot is, and serves the code of its widget
 is in the making, in a repository of its own; nothing here is needed to use the dashboard in a
 phone's browser, which works as before. The app shows a robot's panels with the four status widgets
 and most of Tassello's others. Not yet, each of which says so and opens the robot's page:
-Behavior Tree Editor, File Manager, Networking and Terminal.
+Behavior Tree Editor, File Manager and Terminal.
 
 The app keeps a list of robots and connects to each directly. It holds no widget: each robot
 serves its own, Tassello's and its plugins', as it serves browsers the page. So an app shows robots

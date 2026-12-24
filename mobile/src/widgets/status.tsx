@@ -38,7 +38,7 @@ import { useTheme } from '../theme.ts';
 function WifiStatus({ config }: StatusWidgetProps<WifiStatusConfig>) {
   const state = useNetwork();
   const reading = useMemo(
-    () => wifiReading(state, config.device, config.warnBelow, config.criticalBelow),
+    () => wifiReading(state, config.device, config.warnBelow, config.criticalBelow, 'phone'),
     [state, config.device, config.warnBelow, config.criticalBelow],
   );
   // Called, not an element: what draws it looks at what it returns

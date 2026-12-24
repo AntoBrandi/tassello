@@ -23,6 +23,19 @@ import {
 
 export type View = 'wifi' | 'saved' | 'devices';
 
+// What shows the widget, as its words say it: this page, this phone
+export type Self = 'page' | 'phone';
+
+// What the widget says more of
+export type Selection =
+  | { type: 'network'; device: string; ssid: string }
+  | { type: 'connection'; uuid: string }
+  | { type: 'device'; name: string };
+
+export function isSelected(selection: Selection | null, wanted: Selection): boolean {
+  return JSON.stringify(selection) === JSON.stringify(wanted);
+}
+
 // The colour of a state: see .net-dot in styles.css
 export type Tone = 'on' | 'busy' | 'off' | 'warn' | 'failed';
 
@@ -111,6 +124,20 @@ export function deviceStatus(device: NetworkDevice, wifiOn: boolean): { text: st
     return { text: 'Not managed by NetworkManager', tone: 'off' };
   }
   return { text: 'Disconnected', tone: 'off' };
+}
+
+// Of the connections it takes
+export function deviceKind({ type }: NetworkDevice): ConnectionKind {
+  switch (type) {
+    case 'wifi':
+    case 'ethernet':
+      return type;
+    case 'tun':
+    case 'wireguard':
+      return 'vpn';
+    default:
+      return 'other';
+  }
 }
 
 export function deviceKindLabel(device: NetworkDevice): string {
@@ -306,12 +333,12 @@ function deviceFor(state: PageState, kind: ConnectionKind, asked: string | null,
 
 // Why the request may cut this page off from the robot, null if it should
 // not: it changes what the page reaches the robot through
-export function cutsOff(state: PageState, request: NetworkRequest): string | null {
+export function cutsOff(state: PageState, request: NetworkRequest, self: Self = 'page'): string | null {
   const { via } = state;
   if (!via) {
     return null;
   }
-  const through = `This page reaches the robot through ${via}`;
+  const through = `This ${self} reaches the robot through ${via}`;
   const connection =
     'uuid' in request ? state.connections.find((c) => c.uuid === request.uuid) : undefined;
   const carrying = connection?.device === via;
@@ -325,8 +352,8 @@ export function cutsOff(state: PageState, request: NetworkRequest): string | nul
         return null;
       }
       return connection.kind === 'hotspot'
-        ? `${through}: starting the access point disconnects it from its network, and this page loses the robot. Join ${connection.ssid || connection.name} to reach it again.`
-        : `${through}: connecting it to ${connection.ssid || connection.name} moves the robot to that network, and this page loses it unless it is on that network too.`;
+        ? `${through}: starting the access point disconnects it from its network, and this ${self} loses the robot. Join ${connection.ssid || connection.name} to reach it again.`
+        : `${through}: connecting it to ${connection.ssid || connection.name} moves the robot to that network, and this ${self} loses it unless it is on that network too.`;
     }
     case 'create': {
       if (!request.connect) {
@@ -338,21 +365,21 @@ export function cutsOff(state: PageState, request: NetworkRequest): string | nul
         return null;
       }
       return settings.kind === 'hotspot'
-        ? `${through}: starting the access point disconnects it from its network, and this page loses the robot. Join ${settings.ssid} to reach it again.`
-        : `${through}: connecting it to ${settings.ssid || settings.name} moves the robot to that network, and this page loses it unless it is on that network too.`;
+        ? `${through}: starting the access point disconnects it from its network, and this ${self} loses the robot. Join ${settings.ssid} to reach it again.`
+        : `${through}: connecting it to ${settings.ssid || settings.name} moves the robot to that network, and this ${self} loses it unless it is on that network too.`;
     }
     case 'disconnect':
-      return carrying ? `${through}: disconnecting ${connection!.name} cuts this page off from the robot.` : null;
+      return carrying ? `${through}: disconnecting ${connection!.name} cuts this ${self} off from the robot.` : null;
     case 'delete':
-      return carrying ? `${through}: forgetting ${connection!.name} disconnects it, and cuts this page off.` : null;
+      return carrying ? `${through}: forgetting ${connection!.name} disconnects it, and cuts this ${self} off.` : null;
     case 'modify':
       return carrying
-        ? `${through}: saving reconnects ${connection!.name}, and if its address changes this page loses the robot.`
+        ? `${through}: saving reconnects ${connection!.name}, and if its address changes this ${self} loses the robot.`
         : null;
     case 'wifi': {
       const device = state.devices.find((d) => d.name === via);
       return !request.enabled && device?.type === 'wifi'
-        ? `${through}, a Wi-Fi interface: turning Wi-Fi off cuts this page off from the robot.`
+        ? `${through}, a Wi-Fi interface: turning Wi-Fi off cuts this ${self} off from the robot.`
         : null;
     }
     default:
@@ -424,7 +451,7 @@ export function mainDevice(devices: NetworkDevice[]): NetworkDevice | null {
 }
 
 // The status line's, the latest activity first
-export function summary(state: PageState, now: number): { text: string; tone: Tone } {
+export function summary(state: PageState, now: number, self: Self = 'page'): { text: string; tone: Tone } {
   if (state.error) {
     return { text: state.error, tone: 'failed' };
   }
@@ -461,19 +488,19 @@ export function summary(state: PageState, now: number): { text: string; tone: To
     parts.push(`${main.name}: ${main.connectionName}${address ? ` (${address})` : ''}`);
   }
   if (state.via) {
-    parts.push(`this page through ${state.via}`);
+    parts.push(`this ${self} through ${state.via}`);
   }
   return { text: parts.join(' · '), tone };
 }
 
-// Why the page may not change the networks, null if it may: not one of the
-// dashboard's own, or the server's user may not
+// Why the page may not change the networks, null if it may: its user is no
+// administrator, or the server's user may not
 export function changeBlocked(state: PageState, readOnly: boolean): string | null {
   if (readOnly) {
     return 'This widget is read-only';
   }
   if (!state.canChange) {
-    return 'The networks are changed from the dashboard’s own pages only';
+    return 'Only administrators change the robot’s networks';
   }
   if (!state.permissions.control && !state.permissions.modify) {
     return 'The server’s user may not change the robot’s networks (see the README: a polkit rule)';
