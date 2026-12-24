@@ -84,7 +84,7 @@ export function DialogsProvider({ children }: { children: ReactNode }) {
                   {asked.title}
                 </Text>
                 {asked.kind === 'prompt' && (
-                  <Field label={asked.label} value={text} onChange={setText} mono autoFocus onSubmit={() => answer(text)} />
+                  <Field label={asked.label} value={text} onChange={setText} mono autoFocus selected onSubmit={() => answer(text)} />
                 )}
                 {asked.kind === 'confirm' && asked.message && <Text style={{ color: theme.textMuted }}>{asked.message}</Text>}
                 {asked.kind === 'confirm' && asked.code && (

@@ -3,48 +3,64 @@
 // of the folder shown, analyzed on demand: its largest entries, its files by
 // type, the largest and the latest files anywhere under it.
 
-import { useState } from 'react';
-
-import type { FsAnalysis, FsDisk } from '../../../shared/file_manager.ts';
+import type { FsDisk } from '../../../shared/file_manager.ts';
 import { HardDriveIcon, PieChartIcon, RefreshIcon } from '../../icons.tsx';
-import { useApi, useTarget } from '../../target.tsx';
-import { ago, baseName, counted, displayPath, formatSize, joinPath, parentOf, usageTone } from './model.ts';
+import { ago, displayPath } from './model.ts';
+import {
+  analysisSummary,
+  diskTexts,
+  largestFiles,
+  largestInside,
+  latestFiles,
+  sizeByType,
+  type Bar,
+  type FoundFile,
+} from './overview.ts';
 import { UsageBar } from './parts.tsx';
+import { useAnalysis } from './readings.ts';
 
-// Of the page: analyses are long, kept by robot and folder
-const analyses = new Map<string, { result: FsAnalysis; at: number }>();
-
-function analysisKey(robot: string, folder: string): string {
-  return `${robot} ${folder}`;
-}
-
-function share(part: number, whole: number): string {
-  return whole > 0 ? `${Math.round((part / whole) * 100)}%` : '';
-}
-
-function Bars({
-  rows,
-  onPick,
-}: {
-  rows: { key: string; label: string; size: number; note: string }[];
-  onPick?: (key: string) => void;
-}) {
-  const largest = Math.max(1, ...rows.map((row) => row.size));
+function Bars({ title, bars, onPick }: { title: string; bars: Bar[]; onPick?: (bar: Bar) => void }) {
   return (
-    <ul className="fm-bars">
-      {rows.map((row) => (
-        <li key={row.key}>
-          <button type="button" className="fm-bar-row" disabled={!onPick} onClick={() => onPick?.(row.key)} title={row.label}>
-            <span className="fm-bar-label">{row.label}</span>
-            <span className="fm-bar-size">{formatSize(row.size)}</span>
-            <span className="fm-bar-note">{row.note}</span>
-            <span className="fm-bar">
-              <span style={{ width: `${(row.size / largest) * 100}%` }} />
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
+    bars.length > 0 && (
+      <>
+        <h4>{title}</h4>
+        <ul className="fm-bars">
+          {bars.map((bar) => (
+            <li key={bar.key}>
+              <button type="button" className="fm-bar-row" disabled={!onPick} onClick={() => onPick?.(bar)} title={bar.label}>
+                <span className="fm-bar-label">{bar.label}</span>
+                <span className="fm-bar-size">{bar.size}</span>
+                <span className="fm-bar-note">{bar.note}</span>
+                <span className="fm-bar">
+                  <span style={{ width: `${bar.share * 100}%` }} />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>
+    )
+  );
+}
+
+function Files({ title, files, onReveal }: { title: string; files: FoundFile[]; onReveal: (path: string) => void }) {
+  return (
+    files.length > 0 && (
+      <>
+        <h4>{title}</h4>
+        <ul className="fm-file-list">
+          {files.map(({ path, name, where, value }) => (
+            <li key={path}>
+              <button type="button" className="fm-file-row" title={path} onClick={() => onReveal(path)}>
+                <span className="fm-bar-label">{name}</span>
+                <span className="bt-muted fm-file-where">{where}</span>
+                <span className="fm-bar-size">{value}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </>
+    )
   );
 }
 
@@ -67,38 +83,8 @@ export function Overview({
   onReveal: (path: string) => void;
   onRefreshDisks: () => void;
 }) {
-  const api = useApi();
-  const { robot } = useTarget();
-  const [analysis, setAnalysis] = useState(() => analyses.get(analysisKey(robot, folder)) ?? null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [shownFor, setShownFor] = useState(folder);
-  if (shownFor !== folder) {
-    setShownFor(folder);
-    setAnalysis(analyses.get(analysisKey(robot, folder)) ?? null);
-    setError(null);
-  }
-
-  const analyze = () => {
-    setBusy(true);
-    setError(null);
-    api.fs.analyze(folder).then(
-      (result) => {
-        const kept = { result, at: Date.now() };
-        analyses.set(analysisKey(robot, result.path), kept);
-        if (result.path === folder) {
-          setAnalysis(kept);
-        }
-        setBusy(false);
-      },
-      (e: unknown) => {
-        setError(e instanceof Error ? e.message : String(e));
-        setBusy(false);
-      },
-    );
-  };
-
-  const result = analysis?.result;
+  const { result, at, busy, error, analyze, label } = useAnalysis(folder);
+  const summary = result && analysisSummary(result);
   return (
     <div className="fm-overview">
       {disks && (
@@ -111,34 +97,24 @@ export function Overview({
           </h3>
           <ul className="fm-disks">
             {disks.map((disk) => {
-              const size = disk.used + disk.free;
-              const inodes = disk.inodes && disk.inodes.total > 0 ? disk.inodes : null;
-              const inodesUsed = inodes ? inodes.total - inodes.free : 0;
+              const { tone, about, free, of, used, inodes } = diskTexts(disk);
               return (
                 <li key={disk.mount}>
-                  <button type="button" className={`fm-disk-card ${usageTone(disk.used, size)}`} onClick={() => onGo(disk.mount)} title={`Go to ${disk.mount}`}>
+                  <button type="button" className={`fm-disk-card ${tone}`} onClick={() => onGo(disk.mount)} title={`Go to ${disk.mount}`}>
                     <span className="fm-disk-head">
                       <HardDriveIcon width={16} height={16} />
                       <strong>{disk.mount}</strong>
-                      <span className="bt-muted">
-                        {disk.device} · {disk.type}
-                        {disk.readOnly ? ' · read-only' : ''}
-                      </span>
+                      <span className="bt-muted">{about}</span>
                     </span>
-                    <UsageBar used={disk.used} total={size} />
+                    <UsageBar used={disk.used} total={disk.used + disk.free} />
                     <span className="fm-disk-numbers">
                       <span>
-                        <strong>{formatSize(disk.free)}</strong> free of {formatSize(disk.total)}
+                        <strong>{free}</strong>
+                        {of}
                       </span>
-                      <span>
-                        {formatSize(disk.used)} used, {share(disk.used, size)}
-                      </span>
+                      <span>{used}</span>
                     </span>
-                    {inodes && usageTone(inodesUsed, inodes.total) !== 'ok' && (
-                      <span className="fm-error">
-                        {share(inodesUsed, inodes.total)} of its inodes used: {counted(inodes.free, 'file')} more at most
-                      </span>
-                    )}
+                    {inodes && <span className="fm-error">{inodes}</span>}
                   </button>
                 </li>
               );
@@ -155,102 +131,23 @@ export function Overview({
         <div className="fm-analyze">
           <button type="button" className={`button${result ? '' : ' primary'}`} disabled={busy} onClick={analyze}>
             <PieChartIcon width={16} height={16} />
-            {busy ? 'Analyzing…' : result ? 'Analyze again' : 'Analyze this folder'}
+            {label}
           </button>
-          {analysis && !busy && <span className="bt-muted">Analyzed {ago(analysis.at, now)}</span>}
+          {result && !busy && <span className="bt-muted">Analyzed {ago(at, now)}</span>}
         </div>
         {error && <p className="fm-error">{error}</p>}
-        {result && (
+        {result && summary && (
           <>
             <p className="fm-summary">
-              <strong>{formatSize(result.size)}</strong> in {counted(result.files, 'file')} and {counted(result.folders, 'folder')}
-              <span className="bt-muted">
-                {' '}
-                ({formatSize(result.disk)} on the disk
-                {result.links > 0 ? `, ${counted(result.links, 'link')} not followed` : ''})
-              </span>
+              <strong>{summary.size}</strong>
+              {summary.what}
+              <span className="bt-muted">{summary.note}</span>
             </p>
-            {(result.partial || result.unreadable > 0 || result.mounts > 0) && (
-              <p className="fm-error">
-                {[
-                  result.partial && `${result.partial}: at least as much`,
-                  result.unreadable > 0 && `${counted(result.unreadable, 'folder')} not readable`,
-                  result.mounts > 0 && `${counted(result.mounts, 'other disk')} left out`,
-                ]
-                  .filter(Boolean)
-                  .join('; ')}
-              </p>
-            )}
-            {result.children.length > 0 && (
-              <>
-                <h4>Largest inside</h4>
-                <Bars
-                  rows={result.children
-                    .filter((child) => child.size > 0)
-                    .slice(0, 12)
-                    .map((child) => ({
-                      key: child.name,
-                      label: `${child.name}${child.kind === 'dir' ? '/' : ''}`,
-                      size: child.size,
-                      note: `${share(child.size, result.size)}${child.kind === 'dir' ? ` · ${counted(child.files, 'file')}` : ''}`,
-                    }))}
-                  onPick={(name) => {
-                    const child = result.children.find((entry) => entry.name === name);
-                    const path = joinPath(result.path, name);
-                    if (child?.kind === 'dir') {
-                      onGo(path);
-                    } else {
-                      onReveal(path);
-                    }
-                  }}
-                />
-              </>
-            )}
-            {result.types.length > 0 && (
-              <>
-                <h4>By type</h4>
-                <Bars
-                  rows={result.types.map((type) => ({
-                    key: type.type,
-                    label: type.type ? type.type.slice(1) : 'No extension',
-                    size: type.size,
-                    note: `${share(type.size, result.size)} · ${counted(type.files, 'file')}`,
-                  }))}
-                />
-              </>
-            )}
-            {result.largest.length > 0 && (
-              <>
-                <h4>Largest files</h4>
-                <ul className="fm-file-list">
-                  {result.largest.map((file) => (
-                    <li key={file.path}>
-                      <button type="button" className="fm-file-row" title={file.path} onClick={() => onReveal(joinPath(result.path, file.path))}>
-                        <span className="fm-bar-label">{baseName(file.path)}</span>
-                        <span className="bt-muted fm-file-where">{file.path.includes('/') ? parentOf(file.path) : ''}</span>
-                        <span className="fm-bar-size">{formatSize(file.size)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            {result.recent.length > 0 && (
-              <>
-                <h4>Latest changes</h4>
-                <ul className="fm-file-list">
-                  {result.recent.map((file) => (
-                    <li key={file.path}>
-                      <button type="button" className="fm-file-row" title={file.path} onClick={() => onReveal(joinPath(result.path, file.path))}>
-                        <span className="fm-bar-label">{baseName(file.path)}</span>
-                        <span className="bt-muted fm-file-where">{file.path.includes('/') ? parentOf(file.path) : ''}</span>
-                        <span className="fm-bar-size">{ago(file.modified, now)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
+            {summary.partial && <p className="fm-error">{summary.partial}</p>}
+            <Bars title="Largest inside" bars={largestInside(result)} onPick={({ path, folder: inside }) => (inside ? onGo : onReveal)(path!)} />
+            <Bars title="By type" bars={sizeByType(result)} />
+            <Files title="Largest files" files={largestFiles(result)} onReveal={onReveal} />
+            <Files title="Latest changes" files={latestFiles(result, now)} onReveal={onReveal} />
           </>
         )}
       </section>

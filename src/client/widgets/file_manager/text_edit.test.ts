@@ -6,8 +6,10 @@ import {
   detectEol,
   detectIndent,
   diffText,
+  type EditKind,
   EMPTY_HISTORY,
   findMatches,
+  type History,
   indentLines,
   lineAt,
   lineStarts,
@@ -17,9 +19,8 @@ import {
   replaceAll,
   replacementAt,
   toggleComment,
+  typedAt,
   undo,
-  type EditKind,
-  type History,
 } from './text_edit.ts';
 
 const PLAIN = { caseSensitive: false, regex: false, wholeWord: false };
@@ -143,4 +144,16 @@ test('search: plain, whole words, regular expressions; replace one or all', () =
   assert.equal(replaceAll('a.b', '.', '$&', PLAIN).text, 'a$&b');
   // Lookaheads see past the match
   assert.equal(replaceAll('a1 b2 c', '[a-z](?=\\d)', '#', regex).text, '#1 #2 c');
+});
+
+test('a line end typed beside another is where the caret was', () => {
+  const previous = '    a\n    b';
+  const next = '    a\n\n    b';
+  const change = diffText(previous, next)!;
+  assert.equal(change.from, 6);
+  assert.deepEqual(typedAt(previous, change, 5), { from: 5, removed: '', inserted: '\n' });
+  assert.deepEqual(typedAt('ab', diffText('ab', 'abab')!, 0), { from: 0, removed: '', inserted: 'ab' });
+  // Not typed there
+  assert.deepEqual(typedAt('ab', diffText('ab', 'axb')!, 0), { from: 1, removed: '', inserted: 'x' });
+  assert.deepEqual(typedAt('ab', diffText('ab', 'b')!, 1), { from: 0, removed: 'a', inserted: '' });
 });

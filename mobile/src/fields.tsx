@@ -40,6 +40,8 @@ export interface FieldProps {
   secret?: boolean;
   disabled?: boolean;
   autoFocus?: boolean;
+  // Its text selected as it is focused, to be typed over
+  selected?: boolean;
   keyboard?: TextInputProps['keyboardType'];
   // The keyboard's "done"
   onSubmit?: () => void;
@@ -49,7 +51,7 @@ export interface FieldProps {
 
 export function Field({ value, onChange, label, help, problem, mono = false, lines = 1, secret = false, ...props }: FieldProps) {
   const theme = useTheme();
-  const { placeholder, disabled = false, autoFocus, keyboard, onSubmit, onBlur, style } = props;
+  const { placeholder, disabled = false, autoFocus, selected, keyboard, onSubmit, onBlur, style } = props;
   return (
     <View style={[styles.field, style]}>
       {label !== undefined && (
@@ -65,6 +67,7 @@ export function Field({ value, onChange, label, help, problem, mono = false, lin
         placeholderTextColor={theme.textMuted}
         editable={!disabled}
         autoFocus={autoFocus}
+        selectTextOnFocus={selected}
         multiline={lines > 1}
         secureTextEntry={secret}
         keyboardType={keyboard}

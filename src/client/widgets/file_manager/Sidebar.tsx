@@ -6,19 +6,10 @@
 import { useState, type DragEvent } from 'react';
 
 import type { FsDisk } from '../../../shared/file_manager.ts';
-import { BookmarkIcon, CloseIcon, FolderIcon, HardDriveIcon, HomeIcon, PlusIcon, RobotIcon } from '../../icons.tsx';
-import { formatSize, isWithin } from './model.ts';
+import { CloseIcon, HardDriveIcon, PlusIcon } from '../../icons.tsx';
+import { formatSize } from './model.ts';
 import { UsageBar } from './parts.tsx';
-
-export interface Place {
-  name: string;
-  path: string;
-  kind: 'home' | 'root' | 'folder' | 'ros' | 'bookmark';
-  // The page's bookmarks: removed here
-  removable: boolean;
-}
-
-const ICONS = { home: HomeIcon, root: HardDriveIcon, folder: FolderIcon, ros: RobotIcon, bookmark: BookmarkIcon };
+import { PLACE_ICONS, placeOf, placeSections, type Place } from './places.ts';
 
 export function Sidebar({
   places,
@@ -48,11 +39,7 @@ export function Sidebar({
   onClose: () => void;
 }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  // The deepest place holding the folder shown is where it is
-  const here = places.reduce<Place | null>(
-    (best, place) => (isWithin(folder, place.path) && (!best || place.path.length > best.path.length) ? place : best),
-    null,
-  );
+  const here = placeOf(places, folder);
 
   const group = (key: string, title: string, count: number) => (
     <button
@@ -79,12 +66,6 @@ export function Sidebar({
     onDrop: (event: DragEvent) => onDrop(path, event),
   });
 
-  const sections: { key: string; title: string; list: Place[] }[] = [
-    { key: 'places', title: 'Places', list: places.filter((place) => place.kind !== 'ros' && place.kind !== 'bookmark') },
-    { key: 'ros', title: 'ROS', list: places.filter((place) => place.kind === 'ros') },
-    { key: 'bookmarks', title: 'Bookmarks', list: places.filter((place) => place.kind === 'bookmark') },
-  ];
-
   return (
     <aside className="bte-palette fm-sidebar" aria-label="Places">
       <header className="bte-palette-header fm-sidebar-header">
@@ -94,46 +75,43 @@ export function Sidebar({
         </button>
       </header>
       <div className="bte-palette-body">
-        {sections.map(
-          ({ key, title, list }) =>
-            list.length > 0 && (
-              <section key={key}>
-                {key !== 'places' && group(key, title, list.length)}
-                {!closed.has(key) && (
-                  <ul>
-                    {list.map((place) => {
-                      const Icon = ICONS[place.kind];
-                      return (
-                        <li key={`${place.kind}:${place.path}`} className="fm-place-item">
-                          <button
-                            type="button"
-                            className={`bte-palette-item fm-place${here === place ? ' active' : ''}${dropTarget === place.path ? ' drop-into' : ''}`}
-                            title={place.path}
-                            onClick={() => onGo(place.path)}
-                            {...target(place.path)}
-                          >
-                            <Icon className="fm-icon folder" width={15} height={15} />
-                            <span className="bte-palette-name">{place.name}</span>
-                          </button>
-                          {place.removable && (
-                            <button
-                              type="button"
-                              className="icon-button fm-place-remove"
-                              aria-label={`Remove the bookmark ${place.name}`}
-                              title="Remove the bookmark"
-                              onClick={() => onRemoveBookmark(place.path)}
-                            >
-                              <CloseIcon width={13} height={13} />
-                            </button>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-            ),
-        )}
+        {placeSections(places).map(({ key, title, list }) => (
+          <section key={key}>
+            {key !== 'places' && group(key, title, list.length)}
+            {!closed.has(key) && (
+              <ul>
+                {list.map((place) => {
+                  const Icon = PLACE_ICONS[place.kind];
+                  return (
+                    <li key={`${place.kind}:${place.path}`} className="fm-place-item">
+                      <button
+                        type="button"
+                        className={`bte-palette-item fm-place${here === place ? ' active' : ''}${dropTarget === place.path ? ' drop-into' : ''}`}
+                        title={place.path}
+                        onClick={() => onGo(place.path)}
+                        {...target(place.path)}
+                      >
+                        <Icon className="fm-icon folder" width={15} height={15} />
+                        <span className="bte-palette-name">{place.name}</span>
+                      </button>
+                      {place.removable && (
+                        <button
+                          type="button"
+                          className="icon-button fm-place-remove"
+                          aria-label={`Remove the bookmark ${place.name}`}
+                          title="Remove the bookmark"
+                          onClick={() => onRemoveBookmark(place.path)}
+                        >
+                          <CloseIcon width={13} height={13} />
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        ))}
         {disks && disks.length > 0 && (
           <section>
             {group('disks', 'Disks', disks.length)}

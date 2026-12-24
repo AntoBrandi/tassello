@@ -4,13 +4,13 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
-import type { FsConflict } from '../../../shared/file_manager.ts';
-import { ApiError } from '../../api.ts';
 import { Modal } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import type { MenuItem } from '../../menu.ts';
-import { useApi } from '../../target.tsx';
-import { baseName, formatSize, listNames, parentOf, usageTone } from './model.ts';
+import { useSaveAs, type ReadTab } from './documents.ts';
+import { formatSize, parentOf, usageTone } from './model.ts';
+import { conflictTexts, type ConflictQuestion } from './operations.ts';
+import type { FileManagerAction } from './session.ts';
 
 export type { MenuItem };
 
@@ -87,37 +87,21 @@ export function ContextMenu({ x, y, items, onClose }: { x: number; y: number; it
   );
 }
 
-export interface ConflictQuestion {
-  names: string[];
-  folder: string;
-  // What is done: moved, copied, uploaded
-  verb: string;
-  resolve: (choice: Exclude<FsConflict, 'ask'> | null) => void;
-}
-
-export function ConflictDialog({ question, onDone }: { question: ConflictQuestion; onDone: () => void }) {
-  const { names, folder, verb, resolve } = question;
-  const answer = (choice: Exclude<FsConflict, 'ask'> | null) => {
-    resolve(choice);
-    onDone();
-  };
-  const one = names.length === 1;
+export function ConflictDialog({ question }: { question: ConflictQuestion }) {
+  const { title, message, choices } = conflictTexts(question);
+  const answer = question.resolve;
   return (
-    <Modal title={one ? `${names[0]} exists already` : `${names.length} names are taken`} onClose={() => answer(null)}>
+    <Modal title={title} onClose={() => answer(null)}>
       <div className="modal-body">
         <div className="dialog-message">
-          {one ? 'There is' : 'There are'} <strong>{listNames(names)}</strong> in <code>{baseName(folder)}</code> already, where{' '}
-          {one ? 'it is' : 'they are'} {verb}.
+          {message.there} <strong>{message.names}</strong> in <code>{message.folder}</code>
+          {message.end}
           <ul className="fm-choices">
-            <li>
-              <strong>Replace</strong>: what is there is deleted{one ? '' : ', folders with all they hold'}
-            </li>
-            <li>
-              <strong>Keep both</strong>: the new {one ? 'one gets' : 'ones get'} a number after the name, “name (2).ext”
-            </li>
-            <li>
-              <strong>Skip</strong>: {one ? 'it is' : 'they are'} not {verb}
-            </li>
+            {choices.map(({ value, label, help }) => (
+              <li key={value}>
+                <strong>{label}</strong>: {help}
+              </li>
+            ))}
           </ul>
         </div>
         <div className="modal-actions">
@@ -139,39 +123,15 @@ export function ConflictDialog({ question, onDone }: { question: ConflictQuestio
   );
 }
 
-// Where to save a text: resolves with the path and its version, once saved
-export function SaveAsDialog({
-  initial,
-  text,
-  onSaved,
-  onClose,
-}: {
-  initial: string;
-  text: string;
-  onSaved: (path: string, version: string, stamp: string) => void;
+export function SaveAsDialog({ tab, home, onSaved, onClose }: {
+  tab: ReadTab;
+  home: string;
+  onSaved: (saved: FileManagerAction) => void;
   onClose: () => void;
 }) {
-  const api = useApi();
   const id = useId();
-  const [path, setPath] = useState(initial);
   const [browsing, setBrowsing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<{ message: string; exists: boolean } | null>(null);
-  const valid = /^(\/|~\/).*[^/]$/.test(path.trim());
-
-  const save = async (replace: boolean) => {
-    const target = path.trim();
-    setSaving(true);
-    setError(null);
-    try {
-      const result = await api.fs.saveText(target, text, null, !replace);
-      onSaved(target, result.version, result.stamp);
-    } catch (e) {
-      setError({ message: e instanceof Error ? e.message : String(e), exists: e instanceof ApiError && e.status === 409 });
-      setSaving(false);
-    }
-  };
-
+  const { path, setPath, setFolder, valid, saving, error, save } = useSaveAs(tab, home, onSaved);
   return (
     <>
       <Modal title="Save as" onClose={onClose} wide>
@@ -187,16 +147,7 @@ export function SaveAsDialog({
               File on the robot
             </label>
             <div className="bt-record-path">
-              <input
-                id={id}
-                value={path}
-                spellCheck={false}
-                autoFocus
-                onChange={(e) => {
-                  setPath(e.target.value);
-                  setError(null);
-                }}
-              />
+              <input id={id} value={path} spellCheck={false} autoFocus onChange={(e) => setPath(e.target.value)} />
               <button type="button" className="button" onClick={() => setBrowsing(true)}>
                 Browse…
               </button>
@@ -225,7 +176,7 @@ export function SaveAsDialog({
           start={parentOf(path.trim()) ?? '~'}
           onChoose={(folder) => {
             setBrowsing(false);
-            setPath(`${folder.replace(/\/+$/, '')}/${baseName(path.trim()) || 'untitled.txt'}`);
+            setFolder(folder);
           }}
           onClose={() => setBrowsing(false)}
         />

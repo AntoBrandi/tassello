@@ -63,6 +63,17 @@ export function diffText(previous: string, next: string, hint = 0): Change | nul
   return { from: start, removed: previous.slice(start, previous.length - end), inserted: next.slice(start, next.length - end) };
 }
 
+// What was typed at the caret: of a letter or a line end typed beside another
+// alike, the texts do not tell which is new
+export function typedAt(previous: string, change: Change, caret: number): Change {
+  if (change.removed !== '' || caret < 0 || caret > previous.length) {
+    return change;
+  }
+  const next = applyChange(previous, change);
+  const moved = { from: caret, removed: '', inserted: next.slice(caret, caret + change.inserted.length) };
+  return applyChange(previous, moved) === next ? moved : change;
+}
+
 export function applyChange(text: string, { from, removed, inserted }: Change): string {
   return text.slice(0, from) + inserted + text.slice(from + removed.length);
 }
