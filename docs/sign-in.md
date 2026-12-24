@@ -186,7 +186,7 @@ change asked: for fleets provisioned by script.
 | A Tassello shown in another's Web Page widget | Refused in a frame | `--frame-ancestors` with the other's address, and `--anonymous-role viewer` |
 | Robots on a trusted network that want things as before | Nothing, with `--no-auth` | Add `--no-auth` to the command; the server warns at every start |
 | Behind a reverse proxy | Works as before. The proxy's own login may now be redundant | Forward `X-Forwarded-Proto` and `X-Forwarded-Host`; note that failed sign-ins slow down by the proxy's address |
-| Served over plain HTTP | Works, but passwords cross the network readable; the server warns | `--tls-cert` and `--tls-key`, or HTTPS at the proxy |
+| Served over plain HTTP | Works, but passwords cross the network readable; the server warns | `--tls` (self-signed: browsers warn once per device), `--tls-cert` and `--tls-key`, or HTTPS at the proxy |
 | Pages open on a robot while it upgrades | They reconnect, are refused, and go to the sign-in | Nothing |
 
 **For plugins** (`tassello/sdk` and `tassello/server` change, as a new minor version may):
@@ -211,7 +211,9 @@ for the next upgrade.
       file gone after it; signing in and out; a
       viewer, an operator and an admin each see and can do what the table says
 - [ ] A role changed in *Users…* reaches that user's open page at once
-- [ ] HTTPS with `--tls-cert`, and behind a proxy (nginx, Caddy): cookie `Secure`, WebSocket upgrades
+- [ ] HTTPS with `--tls` and `--tls-cert`, and behind a proxy (nginx, Caddy): cookie `Secure`,
+      WebSocket upgrades
+- [ ] `--tls`: no `Strict-Transport-Security`, the same fingerprint after a restart
 - [ ] Phones: the sign-in page, password managers filling it, the account menu
 - [ ] The CHANGELOG's breaking change is at the top of the release notes, with the one-line
       `tassello users add` for those who upgrade
