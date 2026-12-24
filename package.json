@@ -1,6 +1,6 @@
 {
   "name": "tassello",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Web dashboard for ROS 2 robots: panels of widgets arranged in the browser, on any device, extensible with plugins",
   "keywords": [
     "ros",
