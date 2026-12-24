@@ -763,7 +763,8 @@ token of it.
 
 **Phones** may keep a key of their own instead of signing in: added with a code shown on the page
 (the account menu, *Phones…*), each acts as its user until it is removed there, the user's password
-changes, or it is not used for 90 days. It is for a native app, in the making: see
+changes, or it is not used for 90 days. It is for a
+[native app](https://github.com/AntoBrandi/tassello-mobile), in the making: see
 [docs/mobile.md](docs/mobile.md). The robot announces itself to phones on its network (mDNS,
 `_tassello._tcp`), under `--name` or the computer's name; `--no-announce` turns that off.
 

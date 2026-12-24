@@ -4,9 +4,10 @@ Tassello follows [semantic versioning](https://semver.org): before 1.0, a new mi
 change the plugin API (`tassello/sdk`, `tassello/viewer`, `tassello/server`, `tassello/vite`), as
 noted here.
 
-## Unreleased
+## 2.1.0
 
-- **For a native app on phones**, in the making (see [docs/mobile.md](docs/mobile.md)):
+- **For a native app on phones**, [in the making](https://github.com/AntoBrandi/tassello-mobile) (see
+  [docs/mobile.md](docs/mobile.md)):
   - The robot **announces itself on its network** (mDNS, `_tassello._tcp`), as `--name` or the
     computer's name, with an id of its own. **On by default**: `--no-announce` turns it off.
   - **Phones** have a key of their own, given for a password or for a code shown on the page
@@ -51,6 +52,8 @@ noted here.
 
 - `tassello/vite` builds plugins right whatever `NODE_ENV` is: not `production`, their widgets
   failed in the page.
+
+## Up to 2.0.0
 
 - **ROS 2 Lyrical**: checked on it, with CycloneDDS and Fast DDS, as on Humble and Jazzy; the
   tests now run on Humble, Jazzy, Kilted and Lyrical.
