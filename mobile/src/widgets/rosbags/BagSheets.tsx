@@ -2,17 +2,15 @@
 // recording to start, a bag to play
 
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
-import { ChevronDownIcon, ChevronRightIcon, PlusIcon } from '../../../../src/client/icons.tsx';
+import { PlusIcon } from '../../../../src/client/icons.tsx';
 import { PLAY_HINT, usePlayForm, useRecordForm, type PlayFormProps, type RecordFormProps } from '../../../../src/client/widgets/rosbags/forms.ts';
-import { elapsed, formatDuration, optionsSummary } from '../../../../src/client/widgets/rosbags/model.ts';
+import { elapsed, formatDuration } from '../../../../src/client/widgets/rosbags/model.ts';
 import { Field, Item, SearchField, Select, Slider, Tabs, Toggle } from '../../fields.tsx';
 import { Button, IconButton, List, Words } from '../../parts.tsx';
 import { Sheet } from '../../sheet.tsx';
-import { Icon } from '../../svg.tsx';
-import { useTheme } from '../../theme.ts';
-import { BagPathField, RecordOptionsFields } from './RecordOptions.tsx';
+import { AdvancedOptions, BagPathField } from './RecordOptions.tsx';
 
 type Rows = { name: string; note: string }[];
 
@@ -67,11 +65,9 @@ function TopicsButton({ chosen, onPress }: { chosen: ReadonlySet<string>; onPres
 }
 
 export function RecordSheet(props: RecordFormProps) {
-  const theme = useTheme();
   const { capabilities, onClose } = props;
   const form = useRecordForm(props);
   const [choosing, setChoosing] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
   return (
     <Sheet
       title="Record a rosbag"
@@ -107,14 +103,7 @@ export function RecordSheet(props: RecordFormProps) {
         </>
       )}
       <Field mono label="But not those matching" placeholder="/image_raw$" value={form.exclude} onChange={form.setExclude} />
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }} style={styles.advanced} onPress={() => setAdvanced((on) => !on)}>
-        <Icon of={advanced ? ChevronDownIcon : ChevronRightIcon} size={14} color={theme.textMuted} />
-        <Words bold>Advanced</Words>
-        <Words size={12} tone="muted" lines={1} style={styles.fills}>
-          {optionsSummary(form.options, form.known.defaultStorage)}
-        </Words>
-      </Pressable>
-      {advanced && <RecordOptionsFields options={form.options} capabilities={capabilities} onChange={form.setOptions} />}
+      <AdvancedOptions options={form.options} capabilities={capabilities} onChange={form.setOptions} />
       {form.error && <Words tone="danger">{form.error}</Words>}
       {choosing && (
         <TopicsSheet
@@ -185,5 +174,4 @@ const styles = StyleSheet.create({
   empty: { padding: 16 },
   topics: { gap: 6 },
   beside: { flexDirection: 'row', alignItems: 'flex-end', gap: 4 },
-  advanced: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40 },
 });

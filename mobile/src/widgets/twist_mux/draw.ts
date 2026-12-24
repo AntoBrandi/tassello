@@ -4,7 +4,7 @@
 import { PAD, type InputKind, type Point } from '../../../../src/client/widgets/twist_mux/model.ts';
 import type { DotKind, MuxFlow, MuxScene } from '../../../../src/client/widgets/twist_mux/scene.ts';
 import type { Context2D } from '../../../../src/client/widgets/surface.ts';
-import type { Theme } from '../../theme.ts';
+import { faded, type Theme } from '../../theme.ts';
 
 interface Stroke {
   color: string;
@@ -115,13 +115,4 @@ function trace(context: Context2D, points: Point[], closed: boolean): void {
   if (closed) {
     context.closePath();
   }
-}
-
-// #rrggbb; in few steps, each colour being kept once made
-export function faded(color: string, opacity: number): string {
-  if (opacity >= 1) {
-    return color;
-  }
-  const alpha = Math.round(Math.max(0, opacity) * 16) * 16;
-  return `${color}${Math.min(255, alpha).toString(16).padStart(2, '0')}`;
 }

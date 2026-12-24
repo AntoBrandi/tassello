@@ -92,6 +92,11 @@ function fontOf(css: string): SkFont {
   return font;
 }
 
+// Of text in one of them
+export function textWidth(text: string, css: string): number {
+  return fontOf(css).getTextWidth(text);
+}
+
 const toDegrees = (radians: number) => (radians * 180) / Math.PI;
 
 interface State {
@@ -252,7 +257,7 @@ export class SkiaContext implements Context2D, State {
   }
 
   measureText(text: string): { width: number } {
-    return { width: fontOf(this.font).getTextWidth(text) };
+    return { width: textWidth(text, this.font) };
   }
 
   fillText(text: string, x: number, y: number): void {

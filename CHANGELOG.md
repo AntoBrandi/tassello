@@ -29,6 +29,9 @@ noted here.
 - **Arm Teleop**: joints that slide (a gripper, a lift) read in millimetres, where they read as if
   they turned; long names lose what they all start with, where they were all cut to it.
 
+- **Behavior Tree Inspector**: following the running nodes, the view stays on those that keep
+  running, where a planner ticked every second moved it back and forth.
+
 - `tassello/vite` builds plugins right whatever `NODE_ENV` is: not `production`, their widgets
   failed in the page.
 

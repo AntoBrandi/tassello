@@ -4,6 +4,8 @@
 // Reingold and Tilford, for nodes of any size. Linear in the nodes times the
 // depth.
 
+import type { Point } from '../affine.ts';
+
 export type Direction = 'vertical' | 'horizontal';
 
 export interface Size {
@@ -20,7 +22,13 @@ export interface Box extends Size {
 export interface Link {
   parent: number;
   child: number;
-  // SVG path data: down from the parent, along to above the child, down to it
+  // From the parent, along at turn (a y, or an x left to right), to the child
+  from: Point;
+  to: Point;
+  turn: number;
+  // Of its corners
+  radius: number;
+  // As SVG path data
   d: string;
 }
 
@@ -73,19 +81,22 @@ function pack(contours: Contour[], gap: number): { offsets: number[]; outline: C
 
 const round = (value: number) => Math.round(value * 10) / 10;
 
-// An elbow from (x1, y1) to (x2, y2) turning at y = turn, its corners rounded;
-// vertical: across is x, else y
-function elbow(x1: number, y1: number, x2: number, y2: number, turn: number, vertical: boolean): string {
+// An elbow turning at turn, its corners rounded
+function elbow(from: Point, to: Point, turn: number, vertical: boolean): Pick<Link, 'radius' | 'd'> {
+  // Across the levels, and along them
+  const [x1, y1, x2, y2] = vertical ? [from.x, from.y, to.x, to.y] : [from.y, from.x, to.y, to.x];
   const point = (along: number, across: number) => (vertical ? `${round(across)},${round(along)}` : `${round(along)},${round(across)}`);
   if (Math.abs(x2 - x1) < 0.5) {
-    return `M${point(y1, x1)}L${point(y2, x2)}`;
+    return { radius: 0, d: `M${point(y1, x1)}L${point(y2, x2)}` };
   }
   const r = Math.min(6, Math.abs(x2 - x1) / 2, turn - y1, y2 - turn);
   const side = Math.sign(x2 - x1);
-  return (
-    `M${point(y1, x1)}L${point(turn - r, x1)}Q${point(turn, x1)} ${point(turn, x1 + side * r)}` +
-    `L${point(turn, x2 - side * r)}Q${point(turn, x2)} ${point(turn + r, x2)}L${point(y2, x2)}`
-  );
+  return {
+    radius: r,
+    d:
+      `M${point(y1, x1)}L${point(turn - r, x1)}Q${point(turn, x1)} ${point(turn, x1 + side * r)}` +
+      `L${point(turn, x2 - side * r)}Q${point(turn, x2)} ${point(turn + r, x2)}L${point(y2, x2)}`,
+  };
 }
 
 export function layoutTree(
@@ -163,13 +174,9 @@ export function layoutTree(
     for (const kid of kids) {
       visit(kid, centre);
       const child = boxes.get(kid)!;
-      links.push({
-        parent: node,
-        child: kid,
-        d: vertical
-          ? elbow(position, box.y + height, child.x + child.width / 2, child.y, turn, true)
-          : elbow(position, box.x + width, child.y + child.height / 2, child.x, turn, false),
-      });
+      const from = vertical ? { x: position, y: box.y + height } : { x: box.x + width, y: position };
+      const to = vertical ? { x: child.x + child.width / 2, y: child.y } : { x: child.x, y: child.y + child.height / 2 };
+      links.push({ parent: node, child: kid, from, to, turn, ...elbow(from, to, turn, vertical) });
     }
   };
   roots.forEach((root) => visit(root, 0));

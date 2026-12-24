@@ -3,7 +3,7 @@
 // when a card is pointed at is in a sheet, with what locks or releases a lock.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { MuxRelay, TwistMuxState } from '../../../src/shared/twist_mux.ts';
 import { GamepadIcon, LockIcon, MinusIcon, PlusIcon, UndoIcon, UnlockIcon, WarningIcon } from '../../../src/client/icons.tsx';
@@ -39,27 +39,18 @@ import { MuxFlow, muxScene, type MuxScene } from '../../../src/client/widgets/tw
 import { twistMux, useTwistMux, type TwistMuxConfig } from '../../../src/client/widgets/twist_mux/twist_mux.ts';
 import { defineWidget, type WidgetProps } from '../../../src/client/widgets/types.ts';
 import { Select } from '../fields.tsx';
+import { useReducedMotion } from '../motion.ts';
 import { Message } from '../panels/Reached.tsx';
 import { Button, Dot, Fact, IconButton, Scroll, Tag, Toolbar, Words, type Tone } from '../parts.tsx';
 import { Sheet } from '../sheet.tsx';
 import { SurfaceView, useSurface } from '../surface.tsx';
 import { Icon, type PageIcon } from '../svg.tsx';
-import { useTheme, type Theme } from '../theme.ts';
-import { drawMux, faded } from './twist_mux/draw.ts';
+import { faded, useTheme, type Theme } from '../theme.ts';
+import { drawMux } from './twist_mux/draw.ts';
 
 // Narrower, a lock of one line shows its name only
 const NARROW_LOCK = 140;
 const LINE_TONES: Record<string, Tone> = { ok: 'success', idle: 'muted', warn: 'warning', error: 'danger' };
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    void AccessibilityInfo.isReduceMotionEnabled().then(setReduced);
-    const listening = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduced);
-    return () => listening.remove();
-  }, []);
-  return reduced;
-}
 
 // The card whose sheet is open
 type Card = { kind: 'input' | 'lock'; name: string } | { kind: 'output' };

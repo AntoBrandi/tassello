@@ -2,15 +2,17 @@
 // (src/client/widgets/rosbags/parts.tsx), drawn natively
 
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import type { BagCapabilities, CompressionMode, RecordOptions } from '../../../../src/shared/rosbag.ts';
-import { FolderIcon } from '../../../../src/client/icons.tsx';
-import { baseName, DURATION_UNITS, SIZE_UNITS, storageLabel } from '../../../../src/client/widgets/rosbags/model.ts';
-import { useAmount, useRecordOptions } from '../../../../src/client/widgets/rosbags/options.ts';
+import { ChevronDownIcon, ChevronRightIcon, FolderIcon } from '../../../../src/client/icons.tsx';
+import { baseName, DURATION_UNITS, optionsSummary, SIZE_UNITS, storageLabel } from '../../../../src/client/widgets/rosbags/model.ts';
+import { FALLBACK_CAPABILITIES, useAmount, useRecordOptions } from '../../../../src/client/widgets/rosbags/options.ts';
 import { Field, Select, Toggle } from '../../fields.tsx';
 import { IconButton, Words } from '../../parts.tsx';
 import { RobotFiles } from '../../robot_files.tsx';
+import { Icon } from '../../svg.tsx';
+import { useTheme } from '../../theme.ts';
 
 // A new bag's folder, typed or browsed for (its parent)
 export function BagPathField({ path, onChange }: { path: string; onChange: (path: string) => void }) {
@@ -71,11 +73,33 @@ function AmountField({ label, value, units, placeholder, help, onChange }: {
   );
 }
 
-export function RecordOptionsFields({ options, capabilities, onChange }: {
+interface RecordOptionsProps {
   options: RecordOptions;
+  // null: not told
   capabilities: BagCapabilities | null;
   onChange: (options: RecordOptions) => void;
-}) {
+}
+
+// In a line, unfolded when pressed
+export function AdvancedOptions(props: RecordOptionsProps) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  const { defaultStorage } = props.capabilities ?? FALLBACK_CAPABILITIES;
+  return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} style={styles.advanced} onPress={() => setOpen(!open)}>
+        <Icon of={open ? ChevronDownIcon : ChevronRightIcon} size={14} color={theme.textMuted} />
+        <Words bold>Advanced</Words>
+        <Words size={12} tone="muted" lines={1} style={styles.fills}>
+          {optionsSummary(props.options, defaultStorage)}
+        </Words>
+      </Pressable>
+      {open && <RecordOptionsFields {...props} />}
+    </>
+  );
+}
+
+function RecordOptionsFields({ options, capabilities, onChange }: RecordOptionsProps) {
   const { known, mcap, presets, storages, compressors, help, set } = useRecordOptions(options, capabilities, onChange);
   return (
     <>
@@ -140,6 +164,7 @@ export function RecordOptionsFields({ options, capabilities, onChange }: {
 }
 
 const styles = StyleSheet.create({
+  advanced: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40 },
   fills: { flex: 1 },
   beside: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
   unit: { width: 96 },

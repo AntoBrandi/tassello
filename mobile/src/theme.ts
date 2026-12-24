@@ -75,3 +75,13 @@ export function useTheme(): Theme {
 
 export const RADIUS = 10;
 export const MONO = 'monospace';
+
+// One of its colours, #rrggbb, seen through. In few steps: canvases keep the
+// colours made.
+export function faded(color: string, opacity: number): string {
+  if (opacity >= 1) {
+    return color;
+  }
+  const alpha = Math.min(255, Math.round(Math.max(0, opacity) * 16) * 16);
+  return `${color}${alpha.toString(16).padStart(2, '0')}`;
+}

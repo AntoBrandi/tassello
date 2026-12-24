@@ -10,13 +10,13 @@ import {
   NetworkIcon,
   ShellIcon,
   TreeEditIcon,
-  TreeIcon,
 } from '../../src/client/icons.tsx';
 import { CORE_DISPLAYS } from '../../src/client/widgets/robot_viewer/displays/index.ts';
 import type { TasselloClientPlugin } from '../../src/client/widgets/types.ts';
 import { DisplayRegistry, StatusWidgetRegistry, WidgetRegistry } from '../../src/client/widgets/widget_registry.ts';
 import { applicationsWidget } from './widgets/ApplicationsWidget.tsx';
 import { armTeleopWidget } from './widgets/ArmTeleopWidget.tsx';
+import { behaviorTreeWidget } from './widgets/BehaviorTreeWidget.tsx';
 import { buttonWidget } from './widgets/ButtonWidget.tsx';
 import { cameraWidget } from './widgets/CameraWidget.tsx';
 import { diagnosticsWidget } from './widgets/DiagnosticsWidget.tsx';
@@ -53,6 +53,7 @@ const registry = new WidgetRegistry(
     rosbagsWidget,
     robotViewerWidget,
     twistMuxWidget,
+    behaviorTreeWidget,
     applicationsWidget,
     imageWidget,
     fleetWidget,
@@ -95,7 +96,6 @@ interface PageWidget {
 }
 
 const PAGE_ONLY: Record<string, PageWidget> = {
-  'behavior-tree': { name: 'Behavior Tree Inspector', icon: TreeIcon, minSize: { w: 3, h: 3 } },
   'behavior-tree-editor': { name: 'Behavior Tree Editor', icon: TreeEditIcon, minSize: { w: 4, h: 4 } },
   'file-manager': { name: 'File Manager', icon: FolderIcon, minSize: { w: 4, h: 4 } },
   networking: { name: 'Networking', icon: NetworkIcon, minSize: { w: 3, h: 3 } },

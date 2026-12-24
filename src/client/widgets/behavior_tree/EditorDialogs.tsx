@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Modal } from '../../dialogs.tsx';
 import { FileBrowser } from '../../editor/FileInput.tsx';
 import { useConnection } from '../../target.tsx';
-import { baseName } from './RecordPlayback.tsx';
+import { baseName } from '../rosbags/model.ts';
 import { parseDocument, type XmlDocument } from './xml_document.ts';
 
 // A new file's, of BT.CPP's format

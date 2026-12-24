@@ -8,11 +8,12 @@
 import { memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 
 import { TreeIcon } from '../../icons.tsx';
-import { GAPS, Links, measure } from './BehaviorTreeGraph.tsx';
+import { Links, nodeTextWidth } from './BehaviorTreeGraph.tsx';
 import { dropTarget, newNodeTarget, type DropTarget, type EditorGraph as Graph, type GraphNode } from './editor_model.ts';
 import { layoutTree, type Box, type Direction } from './layout.ts';
 import { usePanZoom, type Point } from './pan_zoom.ts';
 import { KindIcon, kindLabel } from './parts.tsx';
+import { GAPS, nodeSizes } from './tree_graph.ts';
 
 // The empty tree's slot, where its first node goes
 const SLOT = -1;
@@ -142,7 +143,7 @@ export function EditorGraph({
   const empty = children[0].length === 0;
   // Room for the problems' mark
   const sizes = useMemo(
-    () => measure(nodes, showPorts).map((size, index) => (nodes[index].problems.length > 0 ? { ...size, width: size.width + PROBLEM_PX } : size)),
+    () => nodeSizes(nodes, showPorts, nodeTextWidth).map((size, index) => (nodes[index].problems.length > 0 ? { ...size, width: size.width + PROBLEM_PX } : size)),
     [nodes, showPorts],
   );
   const layout = useMemo(
@@ -183,13 +184,12 @@ export function EditorGraph({
     return moved === null ? newNodeTarget(graph, boxes, point, vertical) : dropTarget(graph, boxes, point, moved, vertical);
   };
 
-  const keepRef = useRef<(node: number) => void>(() => {});
   const onTap = (target: Element) => {
     const toggle = target.closest('[data-fold]');
     const card = target.closest('[data-node]');
     if (toggle) {
       const node = Number(toggle.getAttribute('data-fold'));
-      keepRef.current(node);
+      view.graph.keepInPlace(node);
       onFold(nodes[node].key);
       return;
     }
@@ -236,7 +236,6 @@ export function EditorGraph({
       }
     },
   });
-  keepRef.current = view.keepInPlace;
 
   useImperativeHandle(
     ref,
@@ -255,28 +254,28 @@ export function EditorGraph({
     if (!drag) {
       return;
     }
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && (view.cancelDrag(), setDrag(null));
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && (view.graph.cancelDrag(), setDrag(null));
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [drag !== null, view.cancelDrag]);
+  }, [drag !== null, view.graph]);
 
   // Only when asked, not when the functions change
   useEffect(() => {
     const node = focus && indices.get(focus.key);
     if (node !== undefined && node !== null) {
-      view.reveal([shownAs(node)], false);
+      view.graph.reveal([shownAs(node)], false);
     }
   }, [focus]);
 
   useEffect(() => {
     if (selectedIndex !== null && covered > 0) {
-      view.reveal([shownAs(selectedIndex)], false);
+      view.graph.reveal([shownAs(selectedIndex)], false);
     }
   }, [selectedIndex, covered]);
 
   useEffect(() => {
     if (fitRequest > 0) {
-      view.fit(true);
+      view.graph.fit(true);
     }
   }, [fitRequest]);
 

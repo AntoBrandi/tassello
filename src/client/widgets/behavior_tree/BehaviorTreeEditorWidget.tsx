@@ -33,6 +33,7 @@ import {
 import { notify } from '../../notifications.tsx';
 import { downloadText } from '../../download.ts';
 import { useConnection, useTarget } from '../../target.tsx';
+import { baseName } from '../rosbags/model.ts';
 import { defineWidget, type WidgetProps } from '../types.ts';
 import { EditorGraph, type EditorGraphHandle } from './EditorGraph.tsx';
 import { FileDialog, newTreeText, XmlView } from './EditorDialogs.tsx';
@@ -60,7 +61,6 @@ import { NodePalette, type PaletteItem } from './NodePalette.tsx';
 import { NodePicker, NodeProperties, TreeProperties, type NodeActions } from './NodeProperties.tsx';
 import type { Point } from './pan_zoom.ts';
 import { KindIcon } from './parts.tsx';
-import { baseName } from './RecordPlayback.tsx';
 import {
   cloneNode,
   insertNode,
