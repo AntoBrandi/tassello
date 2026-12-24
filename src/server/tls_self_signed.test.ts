@@ -60,7 +60,12 @@ test('A certificate is a self-signed server certificate for those names', () => 
       'IP Address:192.168.1.20, IP Address:0:0:0:0:0:0:0:1',
   );
   assert.deepEqual(new Date(certificate.validFrom), new Date('2026-12-23T12:00:00Z'));
-  assert.deepEqual(new Date(certificate.validTo), new Date(now.getTime() + 825 * 86_400_000));
+  // 825 days from the first to the last, so 824 from now
+  assert.deepEqual(new Date(certificate.validTo), new Date(now.getTime() + 824 * 86_400_000));
+  assert.equal(
+    Date.parse(certificate.validTo) - Date.parse(certificate.validFrom),
+    825 * 86_400_000,
+  );
   assert.equal(certificate.ca, false);
   // Node calls the extended key usage keyUsage
   assert.deepEqual(certificate.keyUsage, ['1.3.6.1.5.5.7.3.1']);

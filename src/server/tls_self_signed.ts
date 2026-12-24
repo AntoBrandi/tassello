@@ -22,7 +22,7 @@ export interface CertificateNames {
 }
 
 const DAY = 86_400_000;
-// The longest a browser or phone accepts from a server certificate
+// Apple refuses a server certificate whose whole validity, first day to last, is longer
 const VALID_DAYS = 825;
 // A BIT STRING of digitalSignature alone: its one bit, then 7 unused ones, as strict DER wants
 const DIGITAL_SIGNATURE = Buffer.from([0x03, 0x02, 0x07, 0x80]);
@@ -93,7 +93,7 @@ export function makeCertificate(key: KeyObject, names: CertificateNames, now: Da
   const name = sequence(set(sequence(oid('2.5.4.3'), utf8(names.dns[0]))));
   // A day early, for a client whose clock is behind
   const from = new Date(now.getTime() - DAY);
-  const to = new Date(now.getTime() + VALID_DAYS * DAY);
+  const to = new Date(from.getTime() + VALID_DAYS * DAY);
 
   const alternativeNames = sequence(
     ...names.dns.map((dns) => implicit(2, Buffer.from(dns, 'ascii'))),
