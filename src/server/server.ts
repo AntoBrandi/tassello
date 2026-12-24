@@ -53,6 +53,7 @@ import { Session } from './session.ts';
 import { SystemMonitor } from './system.ts';
 import { SystemdServices } from './systemd.ts';
 import { Terminals } from './terminals.ts';
+import { ownCertificate } from './tls_self_signed.ts';
 import { TokenStore } from './tokens.ts';
 import { UserStore } from './users.ts';
 import {
@@ -84,8 +85,9 @@ export interface ServerOptions {
   authDir?: string;
   // Hours without a request or a message after which a session ends
   sessionIdleHours: number;
-  // HTTPS with this certificate and its key (PEM files), else HTTP
-  tls?: { cert: string; key: string };
+  // HTTPS with this certificate and its key (PEM files: --tls-cert, --tls-key)
+  // or with Tassello's own (--tls), else HTTP
+  tls?: { cert: string; key: string } | 'self-signed';
   // Who has not signed in: a viewer, or nobody (null, the default)
   anonymousRole?: 'viewer' | null;
   // The sites that may frame the page (util.ts checkFrameAncestors)
@@ -179,7 +181,22 @@ export async function startServer(options: ServerOptions): Promise<void> {
     auth: options.auth,
     hub: isHub,
   };
-  const tls = options.tls && { cert: readFileSync(options.tls.cert), key: readFileSync(options.tls.key) };
+  const files = typeof options.tls === 'object' ? options.tls : undefined;
+  const tlsDir = path.join(authDir, 'tls');
+  const own = options.tls === 'self-signed' ? await ownCertificate(tlsDir) : undefined;
+  // PEM, whichever certificate it is
+  const tls = own
+    ? { cert: own.cert, key: own.key }
+    : files && { cert: readFileSync(files.cert), key: readFileSync(files.key) };
+  if (own) {
+    logger.info(`HTTPS with Tassello's own certificate, SHA-256 ${own.fingerprint} (${tlsDir})`);
+    if (own.made === 'renewed' || own.made === 'new-key') {
+      const reason = own.made === 'new-key' ? 'The kept key could not be used, so a new one was made. ' : '';
+      logger.warn(
+        `${reason}A new certificate: hubs and phones that pinned the old one must pair with this robot again (hubs: tassello robots add … --fingerprint ${own.fingerprint})`,
+      );
+    }
+  }
   const auth = new Auth({
     enabled: options.auth,
     users: new UserStore(path.join(authDir, 'users.json')),
@@ -211,7 +228,7 @@ export async function startServer(options: ServerOptions): Promise<void> {
     logger.warn('Sign-in is turned off (--no-auth): anyone who opens the page can do anything');
   }
   if (!options.tls && auth.enabled) {
-    logger.warn('Served over HTTP: passwords and sessions cross the network readable, use HTTPS (--tls-cert, --tls-key) or a proxy');
+    logger.warn('Served over HTTP: passwords and sessions cross the network readable, use HTTPS (--tls, or --tls-cert and --tls-key) or a proxy');
   }
   // The ports a hub's robots reach through its links: of its command line
   // and its plugins. Kept by a server that is not a hub, never used
@@ -348,7 +365,8 @@ export async function startServer(options: ServerOptions): Promise<void> {
     logger,
     plugins: host,
     auth,
-    tls: options.tls !== undefined,
+    // Browsers would refuse Tassello's own certificate outright once told HSTS
+    hsts: files !== undefined,
     frameAncestors: options.frameAncestors,
     uploadsDir,
     info,

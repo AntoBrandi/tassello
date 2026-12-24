@@ -11,7 +11,7 @@ import { DASHBOARD_CLIENT_HEADER } from '../shared/protocol.ts';
 import { Auth } from './auth.ts';
 import { DeviceStore } from './devices.ts';
 import { MobileModules } from './mobile_code.ts';
-import { apiRole, createRequestHandler } from './http.ts';
+import { apiRole, createRequestHandler, type HttpServices } from './http.ts';
 import { checkFrameAncestors, frameHeaders } from './util.ts';
 import { PanelStore } from './panels.ts';
 import type { PluginHost } from './plugins.ts';
@@ -63,7 +63,7 @@ test('the server: its page for anyone, the API for its users by role, never fram
   await users.add({ username: 'vic', role: 'viewer', password: PASSWORD });
   const plugins = { info: () => [], clientDir: () => null } as unknown as PluginHost;
   const server = createServer(
-    createRequestHandler({ store, wwwDir: www, topics: async () => [], uploadsDir: path.join(dir, 'images'), plugins, auth, tls: false, logger: silent, robot: ROBOT, status: async () => STATUS, mobile: new MobileModules(dir, '1.0.0', [], silent) }),
+    createRequestHandler({ store, wwwDir: www, topics: async () => [], uploadsDir: path.join(dir, 'images'), plugins, auth, hsts: false, logger: silent, robot: ROBOT, status: async () => STATUS, mobile: new MobileModules(dir, '1.0.0', [], silent) }),
   );
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -135,6 +135,20 @@ test('the server: its page for anyone, the API for its users by role, never fram
     await auth.stop();
     // Again if a last save lands meanwhile
     await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
+  }
+});
+
+test('HSTS: for a day with the certificate given, none without', async () => {
+  for (const [hsts, header] of [[true, 'max-age=86400'], [false, null]] as const) {
+    // /api/identity, answered to anyone, needs no more than this
+    const server = createServer(createRequestHandler({ hsts, robot: ROBOT, logger: silent } as unknown as HttpServices));
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/identity`);
+      assert.equal(response.headers.get('strict-transport-security'), header);
+    } finally {
+      server.close();
+    }
   }
 });
 
