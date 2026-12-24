@@ -35,7 +35,8 @@ export const PANELS: Panel[] = [
   ]),
   panel('robot', 'Robot', [
     widget('viewer', 'robot-model', 0, 0, 6, 7, {
-      fixedFrame: 'map',
+      // The robot stays in view, its rooms go by
+      fixedFrame: 'base_footprint',
       displays: [display('grid'), display('robot-model', { highlightMotion: false }), display('laser-scan'), display('path')],
     }),
     widget('speed', 'speedometer', 0, 7, 3, 3, { maxSpeed: 0.8 }),
