@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Tassello's panels and widgets for phones: built into dist/mobile/index.js, which the server gives the Tassello app",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.demo.config.ts",
     "typecheck": "tsc -p ."
   },
   "devDependencies": {

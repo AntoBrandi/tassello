@@ -213,6 +213,13 @@ export interface MobileEntry {
   native: object;
 }
 
+// The demo robot's module (dist/demo/demo.js): the app holds it, with
+// Tassello's own, for who has no robot at hand. The host it makes of the app's
+// answers as a robot would.
+export interface MobileDemo {
+  demoHost(app: MobileHost): MobileHost;
+}
+
 // Of Tassello's own module, and what it exports
 export const VIEWER_PART = 'viewer.js';
 export interface MobileViewer {

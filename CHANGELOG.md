@@ -19,6 +19,7 @@ noted here.
   - **Plugins' widgets on phones**: written with `tassello/native`, built with `tasselloMobile()`
     of `tassello/vite`, in `tassello create-plugin`'s template (see
     [docs/plugins.md](docs/plugins.md#on-phones)).
+  - A **demo robot** for the app to hold, simulated (`dist/demo`), for who has none at hand.
 
 - **Laser scans and point clouds stay on the walls while the robot turns** (Navigation, Robot
   Viewer): each is placed where its sensor was when it was taken, not where it is when it comes.

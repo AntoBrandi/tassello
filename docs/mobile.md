@@ -158,3 +158,11 @@ runs no other, and the server warns about them.
 
 While the panels are not on the screen, the phone's connections to the robot are closed: a robot is
 not driven from a pocket. A pad held when they leave it is let go first, which stops the robot.
+
+## A robot that is not there
+
+For who has none at hand, the app holds a demo robot: Tassello's own widgets, as a robot serves
+them, and `dist/demo/demo.js` (`mobile/demo/`), which stands for the robot. Its `demoHost(app)`
+answers what the widgets ask, where a robot's server would: a small simulated robot drives about a
+few rooms, with a camera, a lidar, a map and goals. `npm run build:mobile` builds both; no robot
+serves it.

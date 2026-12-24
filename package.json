@@ -73,7 +73,7 @@
     "build:mobile": "npm --prefix mobile run build",
     "build:node": "node scripts/clean.ts dist/server dist/shared dist/vite dist/types && tsc -p tsconfig.build.json && tsc -p tsconfig.sdk.json",
     "typecheck": "tsc -p src/client && tsc -p src/server && tsc -p mobile",
-    "test": "node --test 'src/**/*.test.ts' 'mobile/src/**/*.test.ts'",
+    "test": "node --test 'src/**/*.test.ts' 'mobile/{src,demo}/**/*.test.ts'",
     "prepack": "npm run typecheck && npm test && npm run build"
   },
   "dependencies": {
