@@ -25,7 +25,9 @@ noted here.
   Viewer): each is placed where its sensor was when it was taken, not where it is when it comes.
 
 - **Robot Viewer**: the points of scans and clouds are of the size asked for on high-density
-  screens too, where they were twice as large.
+  screens too, where they were twice as large. A robot's meshes load faster, and without holding up
+  the rest of the panel: each file is read once, however many links show it, and STL files a little
+  at a time.
 
 - **File Manager**: an entry stays selected once it is renamed, or moved, where the selection was
   lost.

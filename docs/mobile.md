@@ -144,6 +144,12 @@ use. three.js being large, it is in a part of the module, `viewer.js`, which the
 is first shown: the other panels open as fast without it. The **Terminal**'s emulator, xterm.js, is in
 another, `terminal.js`.
 
+A phone's engine is slow at reading a robot's meshes, and nothing else runs meanwhile, a joystick on
+the same panel included. So each file is read once, however many links show it, and STL files in short
+turns (`src/client/widgets/robot_viewer/displays/mesh_files.ts`). Collada, OBJ and text STL files are
+read by three.js, in one go: one of 15 MB holds a phone up for seconds. Prefer binary STL files, or
+lighter ones.
+
 **A plugin's** exports a plugin as its client module does, its widgets made with `tassello/native`
 (`mobile/src/native.ts`) and React Native's components: see
 [On phones](plugins.md#on-phones) in the plugins' guide.
@@ -158,6 +164,11 @@ runs no other, and the server warns about them.
 
 While the panels are not on the screen, the phone's connections to the robot are closed: a robot is
 not driven from a pocket. A pad held when they leave it is let go first, which stops the robot.
+
+Over Wi-Fi, a phone's commands may pause for a quarter of a second, then come all at once. A base that
+stops by itself when its commands do should wait 500 ms or more before it does (`cmd_vel_timeout` for
+ros2_control's `diff_drive_controller`, 500 ms by default): with less, it may stop and start again
+while a pad is held.
 
 ## A robot that is not there
 
