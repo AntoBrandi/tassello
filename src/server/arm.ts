@@ -417,6 +417,7 @@ export class ArmWatcher {
           name,
           controller: controller.name,
           position: position === undefined ? null : round(position),
+          prismatic: this.urdf.get(name)?.type === 'prismatic',
           lower: range.lower === null ? null : round(range.lower),
           upper: range.upper === null ? null : round(range.upper),
           located: calibration ? calibration.located : true,

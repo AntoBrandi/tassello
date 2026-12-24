@@ -894,6 +894,8 @@ export interface ArmJointState {
   controller: string;
   // rad (m for prismatic joints), null until known
   position: number | null;
+  // It slides
+  prismatic: boolean;
   // Where it may go now: its limits, lifted while calibrating; null if none
   lower: number | null;
   upper: number | null;

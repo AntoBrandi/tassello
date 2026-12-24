@@ -6,7 +6,6 @@ import type { ComponentType, SVGProps } from 'react';
 
 import type { MobilePluginModule } from '../../src/shared/mobile.ts';
 import {
-  ArmIcon,
   FolderIcon,
   NetworkIcon,
   ShellIcon,
@@ -17,6 +16,7 @@ import { CORE_DISPLAYS } from '../../src/client/widgets/robot_viewer/displays/in
 import type { TasselloClientPlugin } from '../../src/client/widgets/types.ts';
 import { DisplayRegistry, StatusWidgetRegistry, WidgetRegistry } from '../../src/client/widgets/widget_registry.ts';
 import { applicationsWidget } from './widgets/ApplicationsWidget.tsx';
+import { armTeleopWidget } from './widgets/ArmTeleopWidget.tsx';
 import { buttonWidget } from './widgets/ButtonWidget.tsx';
 import { cameraWidget } from './widgets/CameraWidget.tsx';
 import { diagnosticsWidget } from './widgets/DiagnosticsWidget.tsx';
@@ -39,6 +39,7 @@ import { webPageWidget } from './widgets/WebPageWidget.tsx';
 const registry = new WidgetRegistry(
   [
     teleopWidget,
+    armTeleopWidget,
     cameraWidget,
     navigationWidget,
     speedometerWidget,
@@ -94,7 +95,6 @@ interface PageWidget {
 }
 
 const PAGE_ONLY: Record<string, PageWidget> = {
-  'arm-teleop': { name: 'Arm Teleop', icon: ArmIcon, minSize: { w: 3, h: 3 } },
   'behavior-tree': { name: 'Behavior Tree Inspector', icon: TreeIcon, minSize: { w: 3, h: 3 } },
   'behavior-tree-editor': { name: 'Behavior Tree Editor', icon: TreeEditIcon, minSize: { w: 4, h: 4 } },
   'file-manager': { name: 'File Manager', icon: FolderIcon, minSize: { w: 4, h: 4 } },

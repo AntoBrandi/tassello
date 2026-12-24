@@ -26,6 +26,9 @@ noted here.
 - **Robot Viewer**: the points of scans and clouds are of the size asked for on high-density
   screens too, where they were twice as large.
 
+- **Arm Teleop**: joints that slide (a gripper, a lift) read in millimetres, where they read as if
+  they turned; long names lose what they all start with, where they were all cut to it.
+
 - `tassello/vite` builds plugins right whatever `NODE_ENV` is: not `production`, their widgets
   failed in the page.
 
