@@ -76,6 +76,10 @@ test('a tree as the graph shows it: kinds, ports, what is wrong', () => {
       ['Oops', 'Oops', 'action', 5, 0],
     ],
   );
+  assert.deepEqual(
+    graph.nodes.map((node) => node.from),
+    ['This file', 'BT.CPP', null, 'This file', 'BT.CPP', 'This file', null],
+  );
   assert.deepEqual(graph.nodes[2].ports, { goal: '{goal}' });
   assert.deepEqual(graph.nodes[3].ports, { ID: 'Recover', _autoremap: 'true' });
   assert.deepEqual(graph.children, [[1], [2, 3, 4, 5], [], [], [], [6], []]);
@@ -86,6 +90,9 @@ test('a tree as the graph shows it: kinds, ports, what is wrong', () => {
   const missing = treeGraph(parseDocument('<root><BehaviorTree ID="A"><SubTree ID="Nowhere"/><Spin/></BehaviorTree></root>').root.children.filter(isNode)[0], catalog);
   assert.deepEqual(missing.nodes[0].problems, ['A tree has one node at its root, not 2']);
   assert.deepEqual(missing.nodes[1].problems, ['No tree Nowhere, in the file nor its includes']);
+  assert.equal(missing.nodes[1].from, null);
+  const included = treeGraph(parseDocument('<root><BehaviorTree ID="A"><SubTree ID="Elsewhere"/></BehaviorTree></root>').root.children.filter(isNode)[0], catalog);
+  assert.equal(included.nodes[1].from, 'other.xml');
 });
 
 test('where nodes may go', () => {

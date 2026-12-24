@@ -1,7 +1,7 @@
 // A robot's panels: those its user sees, one shown at a time
 
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { host } from 'tassello/host';
 
 import type { MobilePluginModule } from '../../../src/shared/mobile.ts';
@@ -14,13 +14,15 @@ import { notify } from '../../../src/client/notifications.tsx';
 import { parseHash } from '../../../src/client/panel_hash.ts';
 import { localRobot, robotName, startRobots, useRobotList } from '../../../src/client/robots.ts';
 import { PanelTargetProvider, useConnectionStatusOf } from '../../../src/client/target.tsx';
+import { unsavedEditors } from '../../../src/client/widgets/behavior_tree/editor_state.ts';
+import { unsavedFiles } from '../../../src/client/widgets/file_manager/session.ts';
 import { panelsSpan } from '../insets.ts';
 import { Notes } from '../notes.tsx';
 import { registerPlugins } from '../registry.ts';
 import { onGoTo, useSession } from '../session.ts';
 import { useTheme } from '../theme.ts';
 import { Board, StatusBar } from './Board.tsx';
-import { DialogsProvider } from './dialogs.tsx';
+import { DialogsProvider, useDialogs } from './dialogs.tsx';
 import { Message } from './Reached.tsx';
 import { Transfers } from './Transfers.tsx';
 
@@ -108,7 +110,7 @@ export function Panels({ plugins }: { plugins: MobilePluginModule[] }) {
   );
 }
 
-function Header({ status }: { status?: string | null }) {
+function Header({ status, onBack = () => host.close() }: { status?: string | null; onBack?: () => void }) {
   const theme = useTheme();
   return (
     <View style={styles.header}>
@@ -117,7 +119,7 @@ function Header({ status }: { status?: string | null }) {
         accessibilityLabel="Back to the robots"
         hitSlop={8}
         style={({ pressed }) => [styles.back, { opacity: pressed ? 0.5 : 1 }]}
-        onPress={() => host.close()}
+        onPress={onBack}
       >
         <Text style={[styles.backText, { color: theme.accent }]}>‹</Text>
       </Pressable>
@@ -131,6 +133,34 @@ function Header({ status }: { status?: string | null }) {
       )}
     </View>
   );
+}
+
+// Back to the robots, by the header or the phone's back button: what is not
+// saved stays in the panels, which go with them
+function useLeave(): () => void {
+  const { confirm } = useDialogs();
+  const leave = useCallback(async () => {
+    const sure =
+      !(unsavedFiles() || unsavedEditors()) ||
+      (await confirm({
+        title: 'Leave without saving?',
+        message: `Files changed here are not saved on ${host.robot.name}: their changes would be lost.`,
+        confirmLabel: 'Leave',
+        danger: true,
+      }));
+    if (sure) {
+      host.close();
+    }
+  }, [confirm]);
+  // Before the widgets', which are asked first
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      void leave();
+      return true;
+    });
+    return () => back.remove();
+  }, [leave]);
+  return leave;
 }
 
 // The list, and the panel chosen, as they change on the page (App.tsx)
@@ -209,6 +239,7 @@ function Shown() {
   // The robots chosen, for the panels that ask (a hub's), by panel
   const [picks, setPicks] = useState<Record<string, string>>({});
   const picked = (id !== null && picks[id]) || null;
+  const leave = useLeave();
 
   // A row of a hub's robots opens another panel, for its robot
   useEffect(
@@ -235,7 +266,7 @@ function Shown() {
 
   return (
     <View style={styles.whole} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
-      <Header status={status === 'open' ? null : status === 'closed' ? 'Connection lost' : 'Connecting…'} />
+      <Header status={status === 'open' ? null : status === 'closed' ? 'Connection lost' : 'Connecting…'} onBack={leave} />
       {panels && panels.length > 1 && (
         <Choices
           items={panels.map((p) => ({ id: p.id, label: p.name }))}

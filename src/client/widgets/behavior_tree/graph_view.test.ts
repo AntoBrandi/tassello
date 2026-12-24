@@ -190,3 +190,34 @@ test('dragged by an edge, the view follows', () => {
   run(160);
   assert.equal(graph.view!.x, stopped);
 });
+
+test('held to drag: a press moved at once pans, one held drags from there', () => {
+  const dragged: string[] = [];
+  const { graph, told } = graphOf({
+    holdToDrag: true,
+    onDragStart: (target) => (dragged.push(`start ${target}`), target !== 'root'),
+    onDragMove: ({ x, y }) => dragged.push(`${Math.round(x)},${Math.round(y)}`),
+    onDragEnd: (point) => dragged.push(point ? 'dropped' : 'cancelled'),
+  });
+  const at = { x: 150, y: 150 };
+  graph.press(1, at, 'node');
+  graph.move(1, { x: 190, y: 150 });
+  // Too late: it pans
+  graph.hold();
+  graph.lift(1, false);
+  assert.deepEqual([told, dragged], [['pan'], []]);
+
+  const { x, y } = graph.toLayout(at)!;
+  graph.press(1, at, 'node');
+  graph.hold();
+  graph.move(1, { x: 170, y: 160 });
+  graph.lift(1, false);
+  assert.deepEqual(dragged, ['start node', `${x},${y}`, `${x + 20},${y + 10}`, 'dropped']);
+  assert.deepEqual(told, ['pan']);
+
+  // One that does not move is still tapped, or pans
+  graph.press(1, at, 'root');
+  graph.hold();
+  graph.lift(1, false);
+  assert.deepEqual(told, ['pan', 'tap root']);
+});

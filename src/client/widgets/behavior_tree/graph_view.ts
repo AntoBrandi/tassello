@@ -43,12 +43,14 @@ export interface GraphViewOptions<Target> {
   // their top, and the running node when followed
   minFirstZoom: number;
   reducedMotion: () => boolean;
-  onTap: (target: Target) => void;
+  // Where it was pressed, in the view
+  onTap: (target: Target, at: Point) => void;
   // The user moved the view
   onPan: () => void;
-  // A press on target moved: whether it drags it (then followed, at points
-  // of the layout), else it pans
+  // A press on target moved, or was held if so asked: whether it drags it
+  // (then followed, at points of the layout), else it pans
   onDragStart?: (target: Target) => boolean;
+  holdToDrag?: boolean;
   onDragMove?: (point: Point) => void;
   // Where it was dropped; null: cancelled
   onDragEnd?: (point: Point | null) => void;
@@ -252,7 +254,7 @@ export class GraphView<Target> {
     this.pointers.set(id, point);
     const pressed = this.gesture;
     if (pressed?.kind === 'press' && Math.hypot(point.x - pressed.start.x, point.y - pressed.start.y) > DRAG_PX) {
-      if (this.options.onDragStart?.(pressed.target)) {
+      if (!this.options.holdToDrag && this.options.onDragStart?.(pressed.target)) {
         this.gesture = { kind: 'drag', at: point };
       } else {
         this.gesture = { kind: 'pan' };
@@ -275,6 +277,15 @@ export class GraphView<Target> {
     }
   }
 
+  // Pressed for a while without moving
+  hold(): void {
+    const { gesture } = this;
+    if (gesture?.kind === 'press' && this.options.holdToDrag && this.options.onDragStart?.(gesture.target)) {
+      this.gesture = { kind: 'drag', at: gesture.start };
+      this.dragged(gesture.start);
+    }
+  }
+
   // cancelled: taken by the system, not lifted
   lift(id: number, cancelled: boolean): void {
     const point = this.pointers.get(id);
@@ -284,7 +295,7 @@ export class GraphView<Target> {
     this.pointers.delete(id);
     const { gesture } = this;
     if (gesture?.kind === 'press' && !cancelled) {
-      this.options.onTap(gesture.target);
+      this.options.onTap(gesture.target, gesture.start);
     } else if (gesture?.kind === 'drag') {
       this.endDrag(cancelled ? null : this.toLayout(point));
     }

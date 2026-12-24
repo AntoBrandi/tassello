@@ -3,8 +3,9 @@
 What a robot's Tassello does for a native app on phones: it is found on the network, gives each
 phone a key of its own, says how the robot is, and serves the code of its widgets. The app itself
 is in the making, in a repository of its own; nothing here is needed to use the dashboard in a
-phone's browser, which works as before. The app shows a robot's panels with the four status widgets
-and Tassello's others, but for the Behavior Tree Editor, which says so and opens the robot's page.
+phone's browser, which works as before. The app shows a robot's panels with all of Tassello's
+widgets, drawn natively. A plugin's that has no module for phones says so, and opens the robot's
+page.
 
 The app keeps a list of robots and connects to each directly. It holds no widget: each robot
 serves its own, Tassello's and its plugins', as it serves browsers the page. So an app shows robots

@@ -2,7 +2,7 @@
 // graph_view.ts) under fingers: they move the layer of nodes, on the phone's
 // side, without React
 
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Animated, type LayoutChangeEvent } from 'react-native';
 
 import { GraphView, useGraphView, type GraphViewOptions } from '../../../../src/client/widgets/behavior_tree/graph_view.ts';
@@ -13,6 +13,8 @@ import { touchedAt, type Touched } from './touched.ts';
 // The first view is no smaller: phones are held close, but text is read
 const MIN_FIRST_ZOOM = 0.75;
 const TOP_MARGIN = 16;
+// A finger still for this long holds what it is on
+const HOLD_MS = 350;
 
 export interface PanZoomOptions
   extends Omit<GraphViewOptions<Touched | null>, 'top' | 'minFirstZoom' | 'reducedMotion' | 'covered'> {
@@ -35,14 +37,21 @@ export function usePanZoom(options: PanZoomOptions) {
 
   const latest = useRef(options);
   latest.current = options;
+  const holding = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(holding.current), []);
   const gesture = usePointers({
     down: (id, point) => {
+      clearTimeout(holding.current);
+      holding.current = setTimeout(() => graph.hold(), HOLD_MS);
       const { layout, folds, vertical } = latest.current;
       const at = graph.toLayout(point);
       graph.press(id, point, at && graph.view ? touchedAt(layout.boxes, folds, at, graph.view.k, vertical) : null);
     },
     move: (id, point) => graph.move(id, point),
-    up: (id, cancelled) => graph.lift(id, cancelled),
+    up: (id, cancelled) => {
+      clearTimeout(holding.current);
+      graph.lift(id, cancelled);
+    },
   });
   return {
     graph,

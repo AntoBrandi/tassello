@@ -31,7 +31,6 @@ import {
 } from '../../../src/client/widgets/status/status_widgets.ts';
 import { defineStatusWidget, type StatusWidgetProps } from '../../../src/client/widgets/types.ts';
 import { StatusReadout } from '../panels/StatusReadout.tsx';
-import { drawn } from '../svg.tsx';
 import { useTheme } from '../theme.ts';
 
 

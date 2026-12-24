@@ -15,8 +15,7 @@ import { usePanelTarget, useReach } from '../../../src/client/target.tsx';
 import { resolveConfig } from '../../../src/client/widgets/widget_registry.ts';
 import type { Panel, StatusWidgetInstance, WidgetInstance } from '../../../src/shared/panel.ts';
 import { IconButton } from '../parts.tsx';
-import { minSize, pageWidget, statusWidgetDefinition, widgetDefinition } from '../registry.ts';
-import { Icon } from '../svg.tsx';
+import { minSize, statusWidgetDefinition, widgetDefinition } from '../registry.ts';
 import { RADIUS, useTheme } from '../theme.ts';
 import { Message, Reached } from './Reached.tsx';
 import { StatusWidth } from './StatusReadout.tsx';
@@ -197,24 +196,21 @@ function CardTitle({ instance: { id, title, robot, domainId }, name, whole, onWh
   );
 }
 
-// A widget the phone does not draw: Tassello's, not made for phones yet, or a
-// plugin's without its module for them
+// A widget the phone does not draw: a plugin's without its module for phones
 function PageOnly({ type, panelId }: { type: string; panelId: string }) {
   const theme = useTheme();
   const { picked } = usePanelTarget();
-  const known = pageWidget(type);
   const { address } = host.robot;
   const page = `${address.startsWith('https://') ? address : `http://${address}`}/${panelHash(panelId, picked)}`;
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`${known?.name ?? type}: only in the browser. Open it there`}
+      accessibilityLabel={`${type}: only in the browser. Open it there`}
       style={({ pressed }) => [styles.pageOnly, { opacity: pressed ? 0.6 : 1 }]}
       onPress={() => host.openUrl(page)}
     >
-      {known && <Icon of={known.icon} size={24} color={theme.textMuted} />}
       <Text numberOfLines={2} style={[styles.pageOnlyName, { color: theme.text }]}>
-        {known?.name ?? type}
+        {type}
       </Text>
       <Text style={[styles.pageOnlyLink, { color: theme.accent }]}>Open in the browser</Text>
     </Pressable>

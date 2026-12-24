@@ -102,14 +102,16 @@ const NodeCard = memo(function NodeCard({
 });
 
 // Of a node: its icon, its type, and its name if it has one of its own
-export function NodeHead({ node, color, children }: {
+export function NodeHead({ node, icon, color, children }: {
   node: Pick<BtNode, 'kind' | 'type' | 'name'>;
+  // Instead of its kind's
+  icon?: ReactNode;
   color: string;
   children?: ReactNode;
 }) {
   return (
     <View style={styles.head}>
-      <KindIcon node={node} color={color} />
+      {icon ?? <KindIcon node={node} color={color} />}
       <View style={styles.labels}>
         <Words size={12} bold lines={1} style={styles.type}>
           {node.type}

@@ -42,6 +42,10 @@ noted here.
 - **Behavior Tree Inspector**: following the running nodes, the view stays on those that keep
   running, where a planner ticked every second moved it back and forth.
 
+- **Behavior Tree Editor**: a double click on a node at the graph's edge opens it, where the first
+  click brought its properties over it and the second fell on them; a subtree of a tree the file
+  has is no longer drawn as a node in no library, and says which file it is in.
+
 - `tassello/vite` builds plugins right whatever `NODE_ENV` is: not `production`, their widgets
   failed in the page.
 

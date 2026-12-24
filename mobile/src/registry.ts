@@ -2,15 +2,13 @@
 // for phones, whose types are the page's. To add one: its component, and the
 // page's definition of it (a WidgetBase), listed here.
 
-import type { ComponentType, SVGProps } from 'react';
-
 import type { MobilePluginModule } from '../../src/shared/mobile.ts';
-import { TreeEditIcon } from '../../src/client/icons.tsx';
 import { CORE_DISPLAYS } from '../../src/client/widgets/robot_viewer/displays/index.ts';
 import type { TasselloClientPlugin } from '../../src/client/widgets/types.ts';
 import { DisplayRegistry, StatusWidgetRegistry, WidgetRegistry } from '../../src/client/widgets/widget_registry.ts';
 import { applicationsWidget } from './widgets/ApplicationsWidget.tsx';
 import { armTeleopWidget } from './widgets/ArmTeleopWidget.tsx';
+import { behaviorTreeEditorWidget } from './widgets/BehaviorTreeEditorWidget.tsx';
 import { behaviorTreeWidget } from './widgets/BehaviorTreeWidget.tsx';
 import { buttonWidget } from './widgets/ButtonWidget.tsx';
 import { cameraWidget } from './widgets/CameraWidget.tsx';
@@ -52,6 +50,7 @@ const registry = new WidgetRegistry(
     robotViewerWidget,
     twistMuxWidget,
     behaviorTreeWidget,
+    behaviorTreeEditorWidget,
     applicationsWidget,
     networkingWidget,
     fileManagerWidget,
@@ -88,22 +87,6 @@ export function registerPlugins(modules: MobilePluginModule[]): string[] {
   });
 }
 
-// Tassello's widgets that phones do not draw yet: what is shown of them, and
-// their least size, which places them as on the page
-interface PageWidget {
-  name: string;
-  icon: ComponentType<SVGProps<SVGSVGElement>>;
-  minSize: { w: number; h: number };
-}
-
-const PAGE_ONLY: Record<string, PageWidget> = {
-  'behavior-tree-editor': { name: 'Behavior Tree Editor', icon: TreeEditIcon, minSize: { w: 4, h: 4 } },
-};
-
-export function pageWidget(type: string): PageWidget | null {
-  return Object.hasOwn(PAGE_ONLY, type) ? PAGE_ONLY[type] : null;
-}
-
 export function minSize(type: string): { w: number; h: number } {
-  return widgetDefinition(type)?.minSize ?? pageWidget(type)?.minSize ?? { w: 1, h: 1 };
+  return widgetDefinition(type)?.minSize ?? { w: 1, h: 1 };
 }
