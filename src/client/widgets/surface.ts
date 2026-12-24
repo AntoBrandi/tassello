@@ -21,6 +21,7 @@ export type Context2D = Pick<
   | 'rect'
   | 'fill'
   | 'stroke'
+  | 'fillRect'
   | 'fillStyle'
   | 'strokeStyle'
   | 'lineWidth'

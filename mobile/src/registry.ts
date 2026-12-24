@@ -5,7 +5,7 @@
 import type { ComponentType, SVGProps } from 'react';
 
 import type { MobilePluginModule } from '../../src/shared/mobile.ts';
-import { ShellIcon, TreeEditIcon } from '../../src/client/icons.tsx';
+import { TreeEditIcon } from '../../src/client/icons.tsx';
 import { CORE_DISPLAYS } from '../../src/client/widgets/robot_viewer/displays/index.ts';
 import type { TasselloClientPlugin } from '../../src/client/widgets/types.ts';
 import { DisplayRegistry, StatusWidgetRegistry, WidgetRegistry } from '../../src/client/widgets/widget_registry.ts';
@@ -30,6 +30,7 @@ import { speedometerWidget } from './widgets/SpeedometerWidget.tsx';
 import { cpuStatusWidget, diskStatusWidget, rosDomainStatusWidget, wifiStatusWidget } from './widgets/status.tsx';
 import { systemMonitorWidget } from './widgets/SystemMonitorWidget.tsx';
 import { teleopWidget } from './widgets/TeleopWidget.tsx';
+import { terminalWidget } from './widgets/TerminalWidget.tsx';
 import { twistMuxWidget } from './widgets/TwistMuxWidget.tsx';
 import { webPageWidget } from './widgets/WebPageWidget.tsx';
 
@@ -54,6 +55,7 @@ const registry = new WidgetRegistry(
     applicationsWidget,
     networkingWidget,
     fileManagerWidget,
+    terminalWidget,
     imageWidget,
     fleetWidget,
     webPageWidget,
@@ -96,7 +98,6 @@ interface PageWidget {
 
 const PAGE_ONLY: Record<string, PageWidget> = {
   'behavior-tree-editor': { name: 'Behavior Tree Editor', icon: TreeEditIcon, minSize: { w: 4, h: 4 } },
-  terminal: { name: 'Terminal', icon: ShellIcon, minSize: { w: 3, h: 3 } },
 };
 
 export function pageWidget(type: string): PageWidget | null {

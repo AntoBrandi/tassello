@@ -267,10 +267,27 @@ const crypto = {
   },
 };
 
+// The app is closed by Android when it needs the room, not by its user: what a
+// page keeps for as long as its tab is kept as the rest
+function storage(prefix: string) {
+  return {
+    getItem: (key: string) => host.kept(prefix + key),
+    setItem(key: string, text: string) {
+      if (!host.keep(prefix + key, String(text))) {
+        throw new Error('The phone keeps no more of this robot');
+      }
+    },
+    removeItem: (key: string) => void host.keep(prefix + key, null),
+  };
+}
+
 const provided: Record<string, unknown> = {
+  localStorage: storage(''),
+  sessionStorage: storage('session:'),
   crypto,
   location,
-  navigator: { clipboard },
+  // The terminal's emulator asks what it runs on
+  navigator: { clipboard, userAgent: 'Android', platform: 'Android' },
   isSecureContext: true,
   document: page,
   WebSocket: RobotSocket,

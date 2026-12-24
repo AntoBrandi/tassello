@@ -17,6 +17,7 @@ import {
   type SkFont,
   type SkImage,
   type SkPaint,
+  type SkParagraph,
   type SkPath,
   type SkPathBuilder,
   type SkRect,
@@ -79,22 +80,86 @@ function colorOf(style: unknown): SkColor {
 }
 
 // As the page writes them, [bold] <size>px <family>: the phone's own two
+function faceOf(css: string): { family: 'monospace' | 'sans-serif'; weight: 400 | 700; size: number } {
+  const [, bold, size, family] = /^(bold |600 )?([\d.]+)px (.*)$/.exec(css) ?? [null, '', '10', ''];
+  return { family: /mono/i.test(family) ? 'monospace' : 'sans-serif', weight: bold ? 700 : 400, size: Number(size) };
+}
+
 const fonts = new Map<string, SkFont>();
 function fontOf(css: string): SkFont {
   let font = fonts.get(css);
   if (!font) {
-    const [, bold, size, family] = /^(bold |600 )?([\d.]+)px (.*)$/.exec(css) ?? [null, '', '10', ''];
-    const face = Skia.FontMgr.System().matchFamilyStyle(/mono/i.test(family) ? 'monospace' : 'sans-serif', { weight: bold ? 700 : 400 });
-    font = Skia.Font(face, Number(size));
+    const { family, weight, size } = faceOf(css);
+    font = Skia.Font(Skia.FontMgr.System().matchFamilyStyle(family, { weight }), size);
     font.setSubpixel(true);
+    // Phones have no bold one of these
+    font.setEmbolden(weight > 400 && family === 'monospace');
     fonts.set(css, font);
   }
   return font;
 }
 
+const PLAIN = /^[ -~]*$/;
+// Whether one of them has all of a text's characters: arrows, symbols and
+// other scripts are in others, which a paragraph finds
+const covered = new Map<string, boolean>();
+function hasAll(text: string, css: string): boolean {
+  if (PLAIN.test(text)) {
+    return true;
+  }
+  const { family } = faceOf(css);
+  const key = `${family} ${text}`;
+  let has = covered.get(key);
+  if (has === undefined) {
+    has = !fontOf(css).getGlyphIDs(text).includes(0);
+    keep(covered, key, has);
+  }
+  return has;
+}
+
+// The latest few hundred of what is made to draw
+const MOST_KEPT = 600;
+function keep<T>(all: Map<string, T>, key: string, value: T, drop?: (value: T) => void): void {
+  if (all.size >= MOST_KEPT) {
+    for (const [oldest, old] of [...all].slice(0, MOST_KEPT / 2)) {
+      all.delete(oldest);
+      drop?.(old);
+    }
+  }
+  all.set(key, value);
+}
+
+interface Paragraph {
+  paragraph: SkParagraph;
+  width: number;
+  baseline: number;
+}
+
+const paragraphs = new Map<string, Paragraph>();
+function paragraphOf(text: string, css: string, color: string): Paragraph {
+  const key = `${css} ${color} ${text}`;
+  let made = paragraphs.get(key);
+  if (!made) {
+    const { family, weight, size } = faceOf(css);
+    const builder = Skia.ParagraphBuilder.Make();
+    builder.pushStyle({ color: colorOf(color), fontFamilies: [family], fontSize: size, fontStyle: { weight } });
+    const paragraph = builder.addText(text).build();
+    paragraph.layout(100_000);
+    made = { paragraph, width: paragraph.getLongestLine(), baseline: paragraph.getLineMetrics()[0]?.baseline ?? size };
+    keep(paragraphs, key, made, (old) => old.paragraph.dispose());
+  }
+  return made;
+}
+
 // Of text in one of them
 export function textWidth(text: string, css: string): number {
-  return fontOf(css).getTextWidth(text);
+  return hasAll(text, css) ? fontOf(css).getTextWidth(text) : paragraphOf(text, css, '#000').width;
+}
+
+// From the line it is written on
+export function fontHeight(css: string): { above: number; below: number } {
+  const { ascent, descent } = fontOf(css).getMetrics();
+  return { above: -ascent, below: descent };
 }
 
 const toDegrees = (radians: number) => (radians * 180) / Math.PI;
@@ -275,15 +340,26 @@ export class SkiaContext implements Context2D, State {
     const font = fontOf(this.font);
     const { textAlign, textBaseline } = this;
     const { ascent, descent } = font.getMetrics();
-    const left = textAlign === 'center' ? x - font.getTextWidth(text) / 2 : textAlign === 'right' ? x - font.getTextWidth(text) : x;
+    const left = textAlign === 'center' ? x - textWidth(text, this.font) / 2 : textAlign === 'right' ? x - textWidth(text, this.font) : x;
     const down = textBaseline === 'middle' ? -(ascent + descent) / 2 : textBaseline === 'top' ? -ascent : 0;
-    this.placed(() => this.canvas.drawText(text, left, y + down, this.paint, font));
+    if (hasAll(text, this.font)) {
+      this.placed(() => this.canvas.drawText(text, left, y + down, this.paint, font));
+      return;
+    }
+    const { paragraph, baseline } = paragraphOf(text, this.font, String(this.fillStyle));
+    this.placed(() => paragraph.paint(this.canvas, left, y + down - baseline));
   }
 
   fill(): void {
     this.paint.setStyle(PaintStyle.Fill);
     this.paint.setColor(colorOf(this.fillStyle));
     this.drawPath();
+  }
+
+  fillRect(x: number, y: number, width: number, height: number): void {
+    this.paint.setStyle(PaintStyle.Fill);
+    this.paint.setColor(colorOf(this.fillStyle));
+    this.placed(() => this.canvas.drawRect(Skia.XYWHRect(x, y, width, height), this.paint));
   }
 
   stroke(): void {
@@ -345,6 +421,10 @@ export class SkiaContext implements Context2D, State {
 
   private placed(draw: () => void): void {
     const { a, b, c, d, e, f } = this.matrix;
+    if (!this.clipped && a === 1 && b === 0 && c === 0 && d === 1 && e === 0 && f === 0) {
+      draw();
+      return;
+    }
     this.canvas.save();
     if (this.clipped) {
       this.canvas.clipRect(this.clipped, ClipOp.Intersect, true);

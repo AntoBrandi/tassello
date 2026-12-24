@@ -4,8 +4,7 @@ What a robot's Tassello does for a native app on phones: it is found on the netw
 phone a key of its own, says how the robot is, and serves the code of its widgets. The app itself
 is in the making, in a repository of its own; nothing here is needed to use the dashboard in a
 phone's browser, which works as before. The app shows a robot's panels with the four status widgets
-and most of Tassello's others. Not yet, each of which says so and opens the robot's page:
-Behavior Tree Editor and Terminal.
+and Tassello's others, but for the Behavior Tree Editor, which says so and opens the robot's page.
 
 The app keeps a list of robots and connects to each directly. It holds no widget: each robot
 serves its own, Tassello's and its plugins', as it serves browsers the page. So an app shows robots
@@ -127,7 +126,8 @@ sensor of the phone. The key stays with the app, which adds it to what they ask.
 **Tassello's own** (`mobile/`) draws the panels: the tabs, the status bar, the widgets where their
 phone's or tablet's layout has them. It reaches the robot with the page's own modules
 (`src/client/connection.ts`, `target.tsx`, `api.ts`), unchanged: `mobile/src/browser.ts` stands in
-for the little of a browser they use. A widget is the page's but for its drawing, so the two share a
+for the little of a browser they use, its `localStorage` too: the app keeps up to 256,000 characters
+for each robot, and forgets them with it. A widget is the page's but for its drawing, so the two share a
 file without markup: `src/client/widgets/speedometer/speedometer.ts`, drawn by
 `SpeedometerWidget.tsx` for the page and by `mobile/src/widgets/SpeedometerWidget.tsx` for phones.
 What is drawn on a canvas is shared too: a widget draws on a `Surface`
@@ -140,7 +140,8 @@ app's WebGL 2 (`tassello/gl`, over OpenGL ES 3) as they do through a browser's. 
 `page_screen.ts` for the page, `mobile/src/viewer/screen.ts` for phones, where fingers are told as the
 page's pointers and `mobile/src/viewer/` stands in for the little of a document that three.js's loaders
 use. three.js being large, it is in a part of the module, `viewer.js`, which the app runs when a viewer
-is first shown: the other panels open as fast without it.
+is first shown: the other panels open as fast without it. The **Terminal**'s emulator, xterm.js, is in
+another, `terminal.js`.
 
 **A plugin's** exports a plugin as its client module does, its widgets made with `tassello/native`
 (`mobile/src/native.ts`) and React Native's components: see

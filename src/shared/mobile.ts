@@ -154,6 +154,11 @@ export interface MobileHost {
   open(path: string, listener: MobileSocketListener): MobileSocket;
   // So many bytes that nobody can guess, up to 1024
   random(size: number): ArrayBuffer;
+  // What the robot's code had the phone keep, by its name; null: nothing. The
+  // app forgets it with the robot.
+  kept(key: string): string | null;
+  // null: no longer. false: not kept, 256 K characters being the most of all.
+  keep(key: string, text: string | null): boolean;
   // To the phone's clipboard
   copy(text: string): void;
   // The text there, '' if none

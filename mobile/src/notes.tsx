@@ -6,12 +6,13 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useNotifications } from '../../src/client/notifications.tsx';
 import { RADIUS, useTheme } from './theme.ts';
 
-// bottom: what the phone's bar takes
-export function Notes({ bottom = 0 }: { bottom?: number }) {
+// bottom: what the phone's bar takes. top: there instead, clear of what is
+// written at the bottom
+export function Notes({ bottom = 0, top }: { bottom?: number; top?: number }) {
   const theme = useTheme();
   const notes = useNotifications();
   return (
-    <View pointerEvents="none" style={[styles.notes, { bottom: bottom + 16 }]} accessibilityLiveRegion="polite">
+    <View pointerEvents="none" style={[styles.notes, top === undefined ? { bottom: bottom + 16 } : { top }]} accessibilityLiveRegion="polite">
       {notes.map(({ id, message, kind }) => (
         <Text
           key={id}

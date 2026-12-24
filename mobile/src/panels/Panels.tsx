@@ -14,7 +14,7 @@ import { notify } from '../../../src/client/notifications.tsx';
 import { parseHash } from '../../../src/client/panel_hash.ts';
 import { localRobot, robotName, startRobots, useRobotList } from '../../../src/client/robots.ts';
 import { PanelTargetProvider, useConnectionStatusOf } from '../../../src/client/target.tsx';
-import { panelsEnd } from '../insets.ts';
+import { panelsSpan } from '../insets.ts';
 import { Notes } from '../notes.tsx';
 import { registerPlugins } from '../registry.ts';
 import { onGoTo, useSession } from '../session.ts';
@@ -76,7 +76,7 @@ export function Panels({ plugins }: { plugins: MobilePluginModule[] }) {
   const waiting = started !== starts;
   const whole = useRef<ComponentRef<typeof View>>(null);
   const { width } = useWindowDimensions();
-  const laidOut = () => whole.current?.measureInWindow((_x, y, _width, height) => panelsEnd(width, y + height));
+  const laidOut = () => whole.current?.measureInWindow((_x, y, _width, height) => panelsSpan(width, y, y + height));
   // The app's "Loading…" goes once there is something to see
   const seen = signedOut || problem !== null || !waiting;
   useEffect(() => {

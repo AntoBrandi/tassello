@@ -19,7 +19,9 @@ declare module '@shopify/react-native-skia' {
   export interface SkFont extends Disposable {
     getTextWidth(text: string): number;
     getMetrics(): { ascent: number; descent: number };
+    getGlyphIDs(text: string): number[];
     setSubpixel(subpixel: boolean): void;
+    setEmbolden(embolden: boolean): void;
   }
   export type SkColor = Float32Array;
   export type SkPath = Disposable;
@@ -69,6 +71,7 @@ declare module '@shopify/react-native-skia' {
     scale(x: number, y: number): void;
     concat(matrix: number[]): void;
     drawPath(path: SkPath, paint: SkPaint): void;
+    drawRect(rect: SkRect, paint: SkPaint): void;
     drawText(text: string, x: number, y: number, paint: SkPaint, font: SkFont): void;
     clipRect(rect: SkRect, op: ClipOp, antiAlias: boolean): void;
     drawSvg(svg: SkSVG, width?: number, height?: number): void;
@@ -80,6 +83,18 @@ declare module '@shopify/react-native-skia' {
       mipmap: MipmapMode,
       paint?: SkPaint | null,
     ): void;
+  }
+  export interface SkParagraph extends Disposable {
+    layout(width: number): void;
+    paint(canvas: SkCanvas, x: number, y: number): void;
+    getLongestLine(): number;
+    getLineMetrics(): { baseline: number }[];
+  }
+  // Its types give it a dispose() it has not
+  export interface SkParagraphBuilder {
+    pushStyle(style: { color?: SkColor; fontFamilies?: string[]; fontSize?: number; fontStyle?: { weight?: number } }): SkParagraphBuilder;
+    addText(text: string): SkParagraphBuilder;
+    build(): SkParagraph;
   }
   export enum PaintStyle {
     Fill,
@@ -117,6 +132,7 @@ declare module '@shopify/react-native-skia' {
     PictureRecorder(): { beginRecording(bounds?: SkRect): SkCanvas; finishRecordingAsPicture(): SkPicture };
     Font(typeface?: SkTypeface, size?: number): SkFont;
     FontMgr: { System(): { matchFamilyStyle(name: string, style: { weight?: number }): SkTypeface } };
+    ParagraphBuilder: { Make(): SkParagraphBuilder };
     Data: { fromBytes(bytes: Uint8Array): SkData };
     Image: { MakeImageFromEncoded(data: SkData): SkImage | null };
     SVG: { MakeFromData(data: SkData): SkSVG | null };

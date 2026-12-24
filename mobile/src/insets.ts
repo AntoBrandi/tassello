@@ -7,10 +7,17 @@ import { Keyboard, useWindowDimensions } from 'react-native';
 // Where the panels end, by the window's width: held upright, or on its side.
 // The lowest seen: they end higher while the keyboard is there.
 const ends = new Map<number, number>();
+// Where they begin, under the phone's bar
+const starts = new Map<number, number>();
 
-export function panelsEnd(windowWidth: number, y: number): void {
+export function panelsSpan(windowWidth: number, start: number, end: number): void {
   const key = Math.round(windowWidth);
-  ends.set(key, Math.max(ends.get(key) ?? 0, y));
+  starts.set(key, start);
+  ends.set(key, Math.max(ends.get(key) ?? 0, end));
+}
+
+export function useTopInset(): number {
+  return starts.get(Math.round(useWindowDimensions().width)) ?? 0;
 }
 
 // height: of the modal's window

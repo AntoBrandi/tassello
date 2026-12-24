@@ -1,6 +1,6 @@
 // What is filled in and chosen on phones
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -16,6 +16,7 @@ import { GestureDetector } from 'react-native-gesture-handler';
 
 import { CheckIcon, ChevronDownIcon, CloseIcon, SearchIcon } from '../../src/client/icons.tsx';
 import type { MenuItem } from '../../src/client/menu.ts';
+import { useAutoFocus } from './keyboard.ts';
 import { IconButton, Words } from './parts.tsx';
 import { usePointers } from './pointers.ts';
 import { Sheet } from './sheet.tsx';
@@ -52,6 +53,8 @@ export interface FieldProps {
 export function Field({ value, onChange, label, help, problem, mono = false, lines = 1, secret = false, ...props }: FieldProps) {
   const theme = useTheme();
   const { placeholder, disabled = false, autoFocus, selected, keyboard, onSubmit, onBlur, style } = props;
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const asking = useAutoFocus(input, autoFocus);
   return (
     <View style={[styles.field, style]}>
       {label !== undefined && (
@@ -60,13 +63,13 @@ export function Field({ value, onChange, label, help, problem, mono = false, lin
         </Words>
       )}
       <TextInput
+        ref={input}
         value={value}
         onChangeText={onChange}
         accessibilityLabel={label ?? placeholder}
         placeholder={placeholder}
         placeholderTextColor={theme.textMuted}
         editable={!disabled}
-        autoFocus={autoFocus}
         selectTextOnFocus={selected}
         multiline={lines > 1}
         secureTextEntry={secret}
@@ -75,7 +78,11 @@ export function Field({ value, onChange, label, help, problem, mono = false, lin
         autoCorrect={!mono && !secret}
         spellCheck={!mono && !secret}
         onSubmitEditing={onSubmit}
-        onBlur={onBlur}
+        onBlur={() => {
+          if (!asking.current) {
+            onBlur?.();
+          }
+        }}
         style={[
           styles.input,
           mono && styles.mono,

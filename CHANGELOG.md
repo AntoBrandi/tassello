@@ -32,6 +32,10 @@ noted here.
 - **Arm Teleop**: joints that slide (a gripper, a lift) read in millimetres, where they read as if
   they turned; long names lose what they all start with, where they were all cut to it.
 
+- **Terminal**: a full screen program (htop, tmux) is found as it was once the page is reloaded,
+  where it no longer followed the mouse, and showed the cursor it had hidden; a terminal restarted
+  from one has its cursor back.
+
 - **Networking**: its Share dialog’s button to show the password is an icon, where its word was
   written down the dialog.
 

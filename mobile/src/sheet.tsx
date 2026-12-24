@@ -6,12 +6,12 @@ import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } 
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { CloseIcon } from '../../src/client/icons.tsx';
-import { useBottomInset } from './insets.ts';
+import { useBottomInset, useTopInset } from './insets.ts';
 import { Notes } from './notes.tsx';
 import { IconButton, Words } from './parts.tsx';
 import { useTheme } from './theme.ts';
 
-// Its buttons', which the notes leave in sight
+// The height of its buttons, which the notes leave in sight
 const FOOTER = 64;
 
 export interface SheetProps {
@@ -65,6 +65,27 @@ export function Sheet({ title, tools, open, onClose, tall = false, footer, child
             {footer && <View style={[styles.footer, { borderColor: theme.border }]}>{footer}</View>}
           </View>
           <Notes bottom={inset + (footer ? FOOTER : 0)} />
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
+    </Modal>
+  );
+}
+
+// The whole of the phone, for what is worked in at length, as a terminal: it
+// has its own buttons, one of which closes it
+export function Cover({ background, onClose, children }: { background: string; onClose: () => void; children: ReactNode }) {
+  const [height, setHeight] = useState(0);
+  const [top, bottom] = [useTopInset(), useBottomInset(height)];
+  return (
+    <Modal visible animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      <GestureHandlerRootView style={styles.fills}>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={[styles.fills, { backgroundColor: background }]}
+          onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+        >
+          <View style={[styles.fills, { paddingTop: top, paddingBottom: bottom }]}>{children}</View>
+          <Notes top={top + FOOTER} />
         </KeyboardAvoidingView>
       </GestureHandlerRootView>
     </Modal>

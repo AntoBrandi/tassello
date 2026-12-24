@@ -96,6 +96,29 @@ test('a page that comes back gets what it missed, a new page the screen', async 
   }
 });
 
+test('a page gets the screen of a full screen program as it left it: no cursor, the mouse as it asked', async () => {
+  const terminals = new Terminals(logger);
+  try {
+    // As htop starts
+    const command = "printf '\\033[?1049h\\033[?25l\\033[?1006h\\033[?1000hready'; read a; printf '\\033[?25h\\033[?1000l\\033[?1006ldone'; sleep 30";
+    const first = new Page();
+    const view = terminals.open(request('full', command), first);
+    await until('ready', () => first.text.includes('ready'));
+    const second = new Page();
+    terminals.open(request('full', command), second);
+    for (const mode of ['1049h', '25l', '1006h', '1000h']) {
+      assert.ok(second.text.includes(`\x1b[?${mode}`), mode);
+    }
+    view.input('\r');
+    await until('done', () => first.text.includes('done'));
+    const third = new Page();
+    terminals.open(request('full', command), third);
+    assert.doesNotMatch(third.text, /\x1b\[\?(25l|1006h|1000h)/);
+  } finally {
+    terminals.stopAll();
+  }
+});
+
 test('a restart runs the program anew; so does a change of command', async () => {
   const terminals = new Terminals(logger);
   try {
