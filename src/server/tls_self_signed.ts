@@ -37,6 +37,10 @@ const DAY = 86_400_000;
 const VALID_DAYS = 825;
 // A kept certificate with less time left than this is made anew
 const RENEW_DAYS = 30;
+// No clock is right before this day: moved forward at each release. A board with
+// no clock battery starts in the past: a certificate dated then would have expired
+// once the clock is set, and its successor would not be the one hubs and phones pinned
+export const EARLIEST = new Date('2026-12-26T00:00:00Z');
 // A BIT STRING of digitalSignature alone: its one bit, then 7 unused ones, as strict DER wants
 const DIGITAL_SIGNATURE = Buffer.from([0x03, 0x02, 0x07, 0x80]);
 
@@ -193,6 +197,7 @@ export async function ownCertificate(
     interfaces?: NodeJS.Dict<NetworkInterfaceInfo[]>;
   } = {},
 ): Promise<OwnCertificate> {
+  const today = now < EARLIEST ? EARLIEST : now;
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await chmod(dir, 0o700);
   const keyFile = path.join(dir, 'key.pem');
@@ -208,13 +213,13 @@ export async function ownCertificate(
     await writePrivateFile(keyFile, keyPem);
   } else {
     const cert = await readIfThere(certFile);
-    const kept = cert === undefined ? undefined : reusable(cert, key, now);
+    const kept = cert === undefined ? undefined : reusable(cert, key, today);
     if (cert !== undefined && kept) {
       return { cert, key: keyPem, fingerprint: kept.fingerprint256, made: 'kept' };
     }
   }
 
-  const cert = makeCertificate(key, certificateNames(hostname, interfaces), now);
+  const cert = makeCertificate(key, certificateNames(hostname, interfaces), today);
   await writePrivateFile(certFile, cert);
   return { cert, key: keyPem, fingerprint: new X509Certificate(cert).fingerprint256, made };
 }

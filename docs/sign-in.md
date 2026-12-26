@@ -214,6 +214,7 @@ for the next upgrade.
 - [ ] HTTPS with `--tls` and `--tls-cert`, and behind a proxy (nginx, Caddy): cookie `Secure`,
       WebSocket upgrades
 - [ ] `--tls`: no `Strict-Transport-Security`, the same fingerprint after a restart
+- [ ] `EARLIEST` in `src/server/tls_self_signed.ts` moved to the day of the release
 - [ ] Phones: the sign-in page, password managers filling it, the account menu
 - [ ] The CHANGELOG's breaking change is at the top of the release notes, with the one-line
       `tassello users add` for those who upgrade

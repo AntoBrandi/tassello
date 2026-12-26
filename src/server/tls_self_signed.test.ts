@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir, type NetworkInterfaceInfo } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { certificateNames, ipBytes, makeCertificate, ownCertificate } from './tls_self_signed.ts';
+import { certificateNames, EARLIEST, ipBytes, makeCertificate, ownCertificate } from './tls_self_signed.ts';
 
 function address(family: 'IPv4' | 'IPv6', ip: string, internal = false): NetworkInterfaceInfo {
   const common = { address: ip, netmask: '', mac: '00:00:00:00:00:00', internal, cidr: null };
@@ -151,6 +151,21 @@ test('A certificate is kept by a clock set before it is valid', async (t) => {
   const earlier = await ownCertificate(dir, { ...host, now: daysLater(-5 * 365) });
 
   assert.equal(earlier.made, 'kept');
+});
+
+test('A first start with the clock in the past makes a certificate that lasts once it is set', async (t) => {
+  for (const past of ['1970-01-01T00:01:00Z', '2023-06-01T00:00:00Z']) {
+    const { dir } = await newFolder(t);
+    const first = await ownCertificate(dir, { ...host, now: new Date(past) });
+    const { validFrom, validTo } = new X509Certificate(first.cert);
+
+    assert.equal(first.made, 'first');
+    assert.equal(Date.parse(validFrom), EARLIEST.getTime() - 86_400_000);
+    assert.equal(Date.parse(validTo) - Date.parse(validFrom), 825 * 86_400_000);
+    const clockSet = await ownCertificate(dir, { ...host, now: new Date(EARLIEST.getTime() + 365 * 86_400_000) });
+    assert.equal(clockSet.made, 'kept');
+    assert.equal(clockSet.fingerprint, first.fingerprint);
+  }
 });
 
 test('A missing or broken certificate is made again with the same key', async (t) => {
