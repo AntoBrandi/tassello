@@ -798,7 +798,9 @@ How it is protected:
   then), kept in `tls/` in the sign-in folder (`~/.local/share/tassello/auth/tls/`). Each browser
   warns once: compare the certificate's SHA-256 with the one printed at start. No HSTS is sent
   with it. It is renewed, with the same key, when under 30 days are left (about every 26 months):
-  browsers then warn again, and hubs and paired phones must pair with the robot again. For a page
+  browsers then warn again, and hubs and paired phones must pair with the robot again. A hub that
+  reached the robot over HTTP must add it again once it serves HTTPS
+  ([how](docs/fleet.md#https)). For a page
   with no warning, serve HTTPS with `--tls-cert` and `--tls-key` (a certificate for the robot's
   name, e.g. from your organization's CA, or `mkcert`), or put Tassello behind a reverse proxy
   that does (it serves everything under `/`, its WebSockets at `/ws`, `/hub-link` and a hub's

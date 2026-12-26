@@ -96,6 +96,23 @@ robot's certificate changes (remove the robot and add it again). `--tls`'s certi
 from one start to the next (in `~/.local/share/tassello/auth/tls/`) and renewed about every 26
 months: the hub must then add the robot again.
 
+**A robot of the hub turned to HTTPS** (`--tls` or `--tls-cert` on one added as `http://…`): its
+port no longer answers HTTP, so the hub no longer reaches it until it is added again at its
+`https://` address. Under the same id, the hub's panels find it as before; its name, tags and who
+reaches it are given again.
+
+```bash
+# On the hub, before the robot is restarted: the robot forgets the hub's token
+tassello robots remove tb1
+# Once it is restarted with --tls: the SHA-256 it printed at start
+tassello robots add tb1 https://10.0.0.21:8080 --user admin --fingerprint <sha256>
+```
+
+Removed after the restart, the robot cannot be told to forget the token: remove it there
+(`tassello tokens list`, `tassello tokens remove hub-…`). With one token for the whole fleet, do
+remove the robot after its restart: it keeps the token, and is added again with it
+(`--token-stdin`). Turned back to HTTP, the robot must likewise be added again.
+
 ### Versions
 
 The hub relays the pages' messages as they are: the hub and its robots run versions of Tassello
