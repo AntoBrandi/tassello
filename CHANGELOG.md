@@ -4,6 +4,16 @@ Tassello follows [semantic versioning](https://semver.org): before 1.0, a new mi
 change the plugin API (`tassello/sdk`, `tassello/viewer`, `tassello/server`, `tassello/vite`), as
 noted here.
 
+## Unreleased
+
+- **HTTPS with no files to make** (`--tls`): at its first start Tassello makes a key and a
+  self-signed certificate, and keeps them in the sign-in folder (`tls/`). Browsers warn once per
+  device: compare the SHA-256 printed at start. No HSTS is sent with it. The certificate is renewed
+  with the same key about every 26 months, when hubs and paired phones must pair with the robot
+  again. A page with no warning still takes `--tls-cert` and `--tls-key`, or a proxy. A hub that
+  reaches the robot over HTTP must add it again, at its `https://` address (see
+  [docs/fleet.md](docs/fleet.md#https)).
+
 ## 2.1.0
 
 - **For a native app on phones**, [in the making](https://github.com/AntoBrandi/tassello-mobile) (see

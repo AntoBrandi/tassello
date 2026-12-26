@@ -117,8 +117,8 @@ export interface HttpServices {
   uploadsDir: string;
   plugins: PluginHost;
   auth: Auth;
-  // Served over HTTPS
-  tls: boolean;
+  // Tells browsers to come back over HTTPS (HSTS): with --tls-cert only
+  hsts: boolean;
   // checkFrameAncestors'; DEFAULT_FRAME_ANCESTORS if not given
   frameAncestors?: string;
   logger: Logger;
@@ -219,7 +219,7 @@ async function handle(services: HttpServices, req: IncomingMessage, res: ServerR
   })) {
     res.setHeader(name, value);
   }
-  if (services.tls) {
+  if (services.hsts) {
     // A day: a robot whose HTTPS is turned off again is reachable tomorrow
     res.setHeader('Strict-Transport-Security', 'max-age=86400');
   }

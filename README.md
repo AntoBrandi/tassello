@@ -83,6 +83,7 @@ tassello [options] [--ros-args ...]
       --no-auth             no sign-in: anyone who opens the page can do anything
       --auth-dir <dir>      where the users and their sessions are kept (~/.local/share/tassello/auth)
       --session-idle <h>    hours without use after which one signs in again (12)
+      --tls                 serves HTTPS with a certificate it makes and keeps (in the auth dir)
       --tls-cert <file>     serves HTTPS with this certificate (PEM)...
       --tls-key <file>      ...and its private key (PEM)
       --anonymous-role <r>  viewer: anyone not signed in watches, as a viewer
@@ -792,12 +793,20 @@ How it is protected:
   cannot send, and the page cannot be put in another site's frame (`frame-ancestors 'none'`)
   but those of `--frame-ancestors`, e.g. another Tassello's Web Page widget.
 - **HTTPS**: over HTTP, passwords and sessions cross the network readable by whoever is on it.
-  Serve HTTPS with `--tls-cert` and `--tls-key` (a certificate for the robot's name, e.g. from
-  your organization's CA, or `mkcert`), or put Tassello behind a reverse proxy that does (it
-  serves everything under `/`, its WebSockets at `/ws`, `/hub-link` and a hub's `/robots/…/ws`;
-  forward `X-Forwarded-Proto`). A hub's tokens too cross HTTP readable: serve its robots over
-  HTTPS. A robot's certificate no authority vouches for is pinned by the hub, once its fingerprint
-  is confirmed.
+  `tassello --tls` serves HTTPS with no files to make: at its first start it makes a key and a
+  self-signed certificate (for the computer's name, `<name>.local`, `localhost` and its addresses
+  then), kept in `tls/` in the sign-in folder (`~/.local/share/tassello/auth/tls/`). Each browser
+  warns once: compare the certificate's SHA-256 with the one printed at start. No HSTS is sent
+  with it. It is renewed, with the same key, when under 30 days are left (about every 26 months):
+  browsers then warn again, and hubs and paired phones must pair with the robot again. A hub that
+  reached the robot over HTTP must add it again once it serves HTTPS
+  ([how](docs/fleet.md#https)). For a page
+  with no warning, serve HTTPS with `--tls-cert` and `--tls-key` (a certificate for the robot's
+  name, e.g. from your organization's CA, or `mkcert`), or put Tassello behind a reverse proxy
+  that does (it serves everything under `/`, its WebSockets at `/ws`, `/hub-link` and a hub's
+  `/robots/…/ws`; forward `X-Forwarded-Proto`). A hub's tokens too cross HTTP readable: serve its
+  robots over HTTPS. A robot's certificate no authority vouches for is pinned by the hub, once its
+  fingerprint is confirmed.
 
 The root, the home folder and the system's top folders (`/usr`, `/etc`…) are never deleted nor
 moved by the File Manager. Behind a proxy the addresses failed sign-ins slow down are the proxy's.

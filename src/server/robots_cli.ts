@@ -110,7 +110,7 @@ export async function robotsCommand(args: string[]): Promise<number> {
         });
         console.log(`Added ${robotId}: ${paired.info.hostname}, Tassello ${paired.info.version}`);
         if (new URL(paired.url).protocol === 'http:') {
-          console.error('Reached over HTTP: its token crosses the network readable. Use HTTPS (--tls-cert on the robot)');
+          console.error('Reached over HTTP: its token crosses the network readable. Use HTTPS (--tls, or --tls-cert, on the robot)');
         }
         return 0;
       }

@@ -83,15 +83,35 @@ refused the hub.
 ### HTTPS
 
 Over HTTP, the token crosses the network readable, as passwords do: serve the robots over HTTPS
-(`--tls-cert`, `--tls-key`). A certificate no authority vouches for (the robot's own, mkcert's) is
-shown when the robot is added, its fingerprint to check on the robot:
+(`--tls`, or `--tls-cert` and `--tls-key`). A certificate no authority vouches for (`--tls`'s,
+mkcert's) is shown when the robot is added, its fingerprint to check on the robot. With `--tls`,
+the robot prints it at every start; of a file:
 
 ```bash
 openssl x509 -noout -fingerprint -sha256 -in cert.pem
 ```
 
 Confirmed, the hub pins it: it sends its token to that certificate only, and says so if the
-robot's certificate changes (remove the robot and add it again).
+robot's certificate changes (remove the robot and add it again). `--tls`'s certificate is kept
+from one start to the next (in `~/.local/share/tassello/auth/tls/`) and renewed about every 26
+months: the hub must then add the robot again.
+
+**A robot of the hub turned to HTTPS** (`--tls` or `--tls-cert` on one added as `http://…`): its
+port no longer answers HTTP, so the hub no longer reaches it until it is added again at its
+`https://` address. Under the same id, the hub's panels find it as before; its name, tags and who
+reaches it are given again.
+
+```bash
+# On the hub, before the robot is restarted: the robot forgets the hub's token
+tassello robots remove tb1
+# Once it is restarted with --tls: the SHA-256 it printed at start
+tassello robots add tb1 https://10.0.0.21:8080 --user admin --fingerprint <sha256>
+```
+
+Removed after the restart, the robot cannot be told to forget the token: remove it there
+(`tassello tokens list`, `tassello tokens remove hub-…`). With one token for the whole fleet, do
+remove the robot after its restart: it keeps the token, and is added again with it
+(`--token-stdin`). Turned back to HTTP, the robot must likewise be added again.
 
 ### Versions
 

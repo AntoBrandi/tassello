@@ -87,7 +87,7 @@ async function makeRobot(
       uploadsDir: path.join(dir, 'images'),
       plugins,
       auth,
-      tls: false,
+      hsts: false,
       logger: silent,
       info: () => ({ hostname: 'robot', version: '9.9.9', protocol: PROTOCOL_VERSION, hub: false, auth: true, domainId: 5, plugins: {} }),
     }),
@@ -168,7 +168,7 @@ async function makeHub(): Promise<
   });
   await hub.start();
   const server = createServer(
-    createRequestHandler({ store, wwwDir: null, topics: async () => [], uploadsDir: path.join(dir, 'images'), plugins, auth, tls: false, logger: silent, hub }),
+    createRequestHandler({ store, wwwDir: null, topics: async () => [], uploadsDir: path.join(dir, 'images'), plugins, auth, hsts: false, logger: silent, hub }),
   );
   server.on('upgrade', (req, socket, head) => hub.upgrade(req, socket, head));
   return { url: await listen(server), auth, store, server, dir, hub, commands, signedIn, forwards };

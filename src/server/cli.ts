@@ -50,6 +50,7 @@ Options:
                             (~/.local/share/tassello/auth)
       --session-idle <h>    hours without use after which one signs in again
                             (${DEFAULT_IDLE_HOURS})
+      --tls                 serves HTTPS with a certificate it makes and keeps (in the auth dir)
       --tls-cert <file>     serves HTTPS with this certificate (PEM)...
       --tls-key <file>      ...and its private key (PEM)
       --anonymous-role <role>
@@ -133,6 +134,7 @@ async function main(argv: string[]): Promise<void> {
       'no-auth': { type: 'boolean', default: false },
       'auth-dir': { type: 'string' },
       'session-idle': { type: 'string', default: String(DEFAULT_IDLE_HOURS) },
+      tls: { type: 'boolean' },
       'tls-cert': { type: 'string' },
       'tls-key': { type: 'string' },
       'anonymous-role': { type: 'string', default: 'none' },
@@ -173,13 +175,15 @@ async function main(argv: string[]): Promise<void> {
         ? `Invalid port "${values.port}"`
         : !(idle > 0 && idle <= 24 * 365)
           ? `Invalid --session-idle "${values['session-idle']}": hours, more than 0`
-          : (values['tls-cert'] === undefined) !== (values['tls-key'] === undefined)
-            ? '--tls-cert and --tls-key go together'
-            : anonymous !== 'viewer' && anonymous !== 'none'
-              ? `Invalid --anonymous-role "${anonymous}": viewer or none`
-              : wrongName
-                ? `Invalid --name "${values.name}": ${wrongName}`
-                : null;
+          : values.tls && (values['tls-cert'] !== undefined || values['tls-key'] !== undefined)
+            ? '--tls makes its own certificate: give either --tls or --tls-cert and --tls-key'
+            : (values['tls-cert'] === undefined) !== (values['tls-key'] === undefined)
+              ? '--tls-cert and --tls-key go together'
+              : anonymous !== 'viewer' && anonymous !== 'none'
+                ? `Invalid --anonymous-role "${anonymous}": viewer or none`
+                : wrongName
+                  ? `Invalid --name "${values.name}": ${wrongName}`
+                  : null;
   if (problem) {
     console.error(problem);
     console.error(USAGE);
@@ -209,8 +213,9 @@ async function main(argv: string[]): Promise<void> {
     forwards: values.forward.map(parseForward),
     name: values.name?.trim(),
     announce: !values['no-announce'],
-    tls:
-      values['tls-cert'] && values['tls-key']
+    tls: values.tls
+      ? 'self-signed'
+      : values['tls-cert'] && values['tls-key']
         ? { cert: path.resolve(values['tls-cert']), key: path.resolve(values['tls-key']) }
         : undefined,
   });

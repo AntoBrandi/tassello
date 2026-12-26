@@ -74,7 +74,8 @@ a network may announce a copied id. The phone sends 16 random bytes or more (`no
 robot answers with an HMAC that takes the key's hash to make. Over HTTPS the certificate's
 fingerprint is part of it, so that nobody can pass on the robot's answer as their own. **Over HTTP
 someone on the network can**, and can read the key as it goes by: serve robots over HTTPS
-(`--tls-cert`, `--tls-key`) on networks you do not trust.
+(`--tls`, or `--tls-cert` and `--tls-key`) on networks you do not trust. When `--tls` renews its
+certificate (about every 26 months), phones must pair again.
 
 With `--no-auth` there are no keys: a phone does anything without one, as a browser does.
 
